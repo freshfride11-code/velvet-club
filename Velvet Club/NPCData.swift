@@ -20,6 +20,7 @@ struct NPC: Identifiable {
     let facingYaw: Float
     let model: NPCModel
     let dancesOnFloor: Bool
+    let carriesSign: Bool
     let replies: [String]
 }
 
@@ -36,7 +37,7 @@ enum NPCData {
             bodyColor: UIColor(red: 0.85, green: 0.20, blue: 0.45, alpha: 1),
             skinColor: UIColor(red: 0.55, green: 0.36, blue: 0.24, alpha: 1),
             hairColor: UIColor(red: 0.08, green: 0.05, blue: 0.05, alpha: 1),
-            homePosition: SIMD3<Float>(-1.4, 0, 0.4), facingYaw: 0.4, model: .f1, dancesOnFloor: true,
+            homePosition: SIMD3<Float>(-2.6, 0, -2.5), facingYaw: 0.4, model: .f1, dancesOnFloor: true, carriesSign: false,
             replies: [
                 "You picked a good night. The DJ has been building to this set for an hour.",
                 "I come here every Friday. This floor is my reset button.",
@@ -47,7 +48,7 @@ enum NPCData {
             bodyColor: UIColor(red: 0.15, green: 0.45, blue: 0.85, alpha: 1),
             skinColor: UIColor(red: 0.85, green: 0.62, blue: 0.45, alpha: 1),
             hairColor: UIColor(red: 0.25, green: 0.15, blue: 0.08, alpha: 1),
-            homePosition: SIMD3<Float>(1.2, 0, 1.0), facingYaw: -0.5, model: .m1, dancesOnFloor: true,
+            homePosition: SIMD3<Float>(2.4, 0, -1.4), facingYaw: -0.5, model: .m1, dancesOnFloor: true, carriesSign: false,
             replies: [
                 "First time here? You can tell by how people watch the lights.",
                 "The rooftop is quieter if you want an actual conversation later.",
@@ -58,7 +59,7 @@ enum NPCData {
             bodyColor: UIColor(red: 0.55, green: 0.25, blue: 0.85, alpha: 1),
             skinColor: UIColor(red: 0.92, green: 0.72, blue: 0.55, alpha: 1),
             hairColor: UIColor(red: 0.45, green: 0.25, blue: 0.10, alpha: 1),
-            homePosition: SIMD3<Float>(-5.9, 0, -1.6), facingYaw: -1.2, model: .f2, dancesOnFloor: false,
+            homePosition: SIMD3<Float>(-15.8, 0, -3.4), facingYaw: -1.2, model: .f2, dancesOnFloor: false, carriesSign: true,
             replies: [
                 "The bartender remembers everyone's order. Test him.",
                 "I am deciding between one more song and calling it a night. One more song is winning.",
@@ -69,7 +70,7 @@ enum NPCData {
             bodyColor: UIColor(red: 0.10, green: 0.65, blue: 0.45, alpha: 1),
             skinColor: UIColor(red: 0.40, green: 0.26, blue: 0.17, alpha: 1),
             hairColor: UIColor(red: 0.05, green: 0.05, blue: 0.05, alpha: 1),
-            homePosition: SIMD3<Float>(-5.9, 0, 0.6), facingYaw: -1.4, model: .m2, dancesOnFloor: false,
+            homePosition: SIMD3<Float>(-15.8, 0, 2.8), facingYaw: -1.4, model: .m2, dancesOnFloor: false, carriesSign: false,
             replies: [
                 "I used to DJ nights like this. Now I just judge the transitions quietly.",
                 "That drop was clean. Whoever is on tonight knows the room.",
@@ -80,7 +81,7 @@ enum NPCData {
             bodyColor: UIColor(red: 0.95, green: 0.55, blue: 0.15, alpha: 1),
             skinColor: UIColor(red: 0.96, green: 0.78, blue: 0.62, alpha: 1),
             hairColor: UIColor(red: 0.85, green: 0.70, blue: 0.35, alpha: 1),
-            homePosition: SIMD3<Float>(5.6, 0, -2.4), facingYaw: 1.1, model: .f1, dancesOnFloor: false,
+            homePosition: SIMD3<Float>(13.8, 0, -3), facingYaw: 1.1, model: .f1, dancesOnFloor: false, carriesSign: true,
             replies: [
                 "We booked this table for a birthday. Half the group is still on the floor.",
                 "The view from here is the whole point. You see everyone arrive.",
@@ -91,7 +92,7 @@ enum NPCData {
             bodyColor: UIColor(red: 0.90, green: 0.80, blue: 0.20, alpha: 1),
             skinColor: UIColor(red: 0.62, green: 0.42, blue: 0.28, alpha: 1),
             hairColor: UIColor(red: 0.10, green: 0.08, blue: 0.06, alpha: 1),
-            homePosition: SIMD3<Float>(2.6, 0, -3.6), facingYaw: 2.8, model: .m1, dancesOnFloor: false,
+            homePosition: SIMD3<Float>(5.4, 0, -8.6), facingYaw: 2.8, model: .m1, dancesOnFloor: false, carriesSign: false,
             replies: [
                 "Stand here long enough and you feel the bass in your ribs. Best spot in the room.",
                 "I am learning to DJ. Watching a real set up close is the whole education.",

@@ -8,6 +8,14 @@
 //  never blank. Asset files are copied in by copy-assets.sh from
 //  the velvet-club-assets folder before a build.
 //
+//  Animation rule learned on device: a clip extracted from one
+//  USDZ and played on a cloned entity from another file does not
+//  move the character. The character stood in rest pose while the
+//  HUD said the cast loaded. So each clip file now loads as its
+//  own full entity instance, one instance per character per clip,
+//  no cloning, and the clip plays on the exact hierarchy it was
+//  loaded with. State changes swap which instance is visible.
+//
 
 import Foundation
 import RealityKit
@@ -17,62 +25,45 @@ enum AssetLoader {
 
     static let clubName = "velvet-club-opt"
 
-    // Final cast, one USDZ per animation clip. RealityKit
-    // collapses multiple NLA actions in a single USDZ into one
-    // baked animation, so clips ship as separate files and only
-    // the first animation in each file is used. The idle file
-    // doubles as the base model; dance and walk clips play on
-    // it, which needs matching skeleton joint names across the
-    // files or the character stays in rest pose.
-    // NPCs are Rocketbox models: npc-f1, npc-f2, npc-m1, npc-m2,
-    // each with -idle and -dance files. The player is a Mixamo
-    // base: player-female and player-male, each with -idle,
-    // -dance and -walk files. Files land in
-    // velvet-club-assets/final_characters and copy-assets.sh
-    // copies them into the bundle. Any missing file keeps the
-    // capsule fallback for that character.
-    struct LoadedCharacter {
-        let entity: Entity
-        let idle: AnimationResource?
-        let dance: AnimationResource?
-        let walk: AnimationResource?
+    /// Which clip a character shows right now.
+    enum ClipState {
+        case idle, dance, walk
     }
 
-    /// Loads one character from its per-clip files. The idle
-    /// file is the visual base. If it is missing, the dance
-    /// file stands in as the base so the character still shows.
-    /// Returns nil when no file loads, keeping the capsule.
+    /// One character with a separate loaded entity per clip.
+    /// Each entity carries its own mesh, skeleton and animation,
+    /// so playback never crosses files or clones. A missing clip
+    /// file leaves that slot nil and the caller falls back to
+    /// idle, then to the capsule.
+    struct CharacterVisual {
+        var idle: Entity?
+        var dance: Entity?
+        var walk: Entity?
+
+        func entity(for state: ClipState) -> Entity? {
+            switch state {
+            case .idle: return idle ?? dance ?? walk
+            case .dance: return dance ?? idle ?? walk
+            case .walk: return walk ?? idle ?? dance
+            }
+        }
+
+        var hasAny: Bool { idle != nil || dance != nil || walk != nil }
+    }
+
+    /// Loads idle, dance and walk entities for one character.
+    /// Call this once per character on screen, never share the
+    /// result between two characters: each instance owns its
+    /// skeleton and animation playback.
     static func loadCharacter(idleName: String, danceName: String,
-                              walkName: String? = nil) async -> LoadedCharacter? {
-        let idleEntity = await load(named: idleName)
-        let fallbackEntity = idleEntity == nil
-            ? await load(named: danceName) : nil
-        guard let entity = idleEntity ?? fallbackEntity else {
-            return nil
+                              walkName: String? = nil) async -> CharacterVisual {
+        var visual = CharacterVisual()
+        visual.idle = await load(named: idleName)
+        visual.dance = await load(named: danceName)
+        if let walkName {
+            visual.walk = await load(named: walkName)
         }
-        let embedded = animations(in: entity)
-        let idle = idleEntity == nil
-            ? nil
-            : (embedded?.idle ?? entity.availableAnimations.first)
-        let dance = await loadClip(named: danceName) ?? embedded?.dance
-        var walk = embedded?.walk
-        if let walkName, let clip = await loadClip(named: walkName) {
-            walk = clip
-        }
-        return LoadedCharacter(entity: entity, idle: idle,
-                               dance: dance, walk: walk)
-    }
-
-    /// Loads one clip USDZ and returns its first animation.
-    /// The clip entity itself is discarded; the AnimationResource
-    /// is played on the base character.
-    static func loadClip(named name: String) async -> AnimationResource? {
-        guard let entity = await load(named: name) else { return nil }
-        if let clip = entity.availableAnimations.first {
-            return clip
-        }
-        let found = animations(in: entity)
-        return found?.idle ?? found?.dance ?? found?.walk
+        return visual
     }
 
     /// Loads one USDZ from the bundle root. Entity loading is
@@ -89,52 +80,33 @@ enum AssetLoader {
         }
     }
 
-    /// Wraps a loaded club model in a holder scaled so its width
-    /// matches the 16 metre room, centred on the origin with its
-    /// floor at y = 0. Movement clamping already assumes that room.
-    static func makeClubHolder(from model: Entity) -> Entity {
-        let holder = Entity()
-        holder.name = "blenderClub"
-        let bounds = model.visualBounds(relativeTo: nil)
-        let width = max(bounds.extents.x, 0.001)
-        let scale = 16.0 / width
-        model.scale = SIMD3<Float>(repeating: scale)
-        model.position = SIMD3<Float>(-bounds.center.x * scale,
-                                      -bounds.min.y * scale,
-                                      -bounds.center.z * scale)
-        holder.addChild(model)
-        return holder
+    /// Plays the animation that shipped inside this entity, on
+    /// the exact node that owns it. Returns true when a clip
+    /// started. No clip means the caller keeps procedural bob.
+    @discardableResult
+    static func playOwnAnimation(in entity: Entity,
+                                 speed: Float = 1,
+                                 timeOffset: TimeInterval = 0) -> Bool {
+        guard let found = animations(in: entity),
+              let clip = found.clip else {
+            return false
+        }
+        let controller = found.owner.playAnimation(
+            clip.repeat(), transitionDuration: 0.2)
+        controller.speed = speed
+        if timeOffset > 0 {
+            controller.time = timeOffset
+        }
+        return true
     }
 
-    /// Wraps a cloned character model in a holder scaled to about
-    /// 1.75 metres tall with feet at the holder origin, matching
-    /// the capsule avatars it replaces. The game moves the holder;
-    /// the model inside keeps its own skeleton untouched.
-    static func makeCharacterHolder(from model: Entity, heightScale: Float) -> Entity {
-        let holder = Entity()
-        let bounds = model.visualBounds(relativeTo: nil)
-        let height = max(bounds.extents.y, 0.001)
-        let scale = (1.75 / height) * heightScale
-        model.scale = SIMD3<Float>(repeating: scale)
-        model.position = SIMD3<Float>(-bounds.center.x * scale,
-                                      -bounds.min.y * scale,
-                                      -bounds.center.z * scale)
-        holder.addChild(model)
-        return holder
-    }
-
-    /// Finds the first entity in the hierarchy that carries an
-    /// animation clip and returns that clip in the idle slot.
-    /// Exports without clips return nil and the caller keeps
-    /// procedural bob and sway.
+    /// Finds the first node in the hierarchy carrying an
+    /// animation and returns that node with its first clip.
+    /// Per-clip files carry one animation each.
     static func animations(in root: Entity)
-        -> (owner: Entity, idle: AnimationResource?,
-            dance: AnimationResource?, walk: AnimationResource?)? {
-        if !root.availableAnimations.isEmpty {
-            // Per-clip files carry one animation each, so the
-            // first clip is the one the file was exported for.
-            // Callers assign it to idle, dance or walk by file.
-            return (root, root.availableAnimations.first, nil, nil)
+        -> (owner: Entity, clip: AnimationResource?)? {
+        if let clip = root.availableAnimations.first {
+            return (root, clip)
         }
         for child in root.children {
             if let found = animations(in: child) {
@@ -142,5 +114,70 @@ enum AssetLoader {
             }
         }
         return nil
+    }
+
+    /// Wraps a loaded club model in a holder scaled to the
+    /// shared layout: room width from ClubLayout, centred on the
+    /// origin, floor at y = 0. The old code scaled to a 16 metre
+    /// room while characters used the same small coordinates and
+    /// the club mesh sat away from them, so the room rendered
+    /// empty and the cast stood in the void. Now club, cast,
+    /// bounds and camera share one contract.
+    /// Returns the holder and a short bounds note for the HUD,
+    /// so a wrong export is visible on the phone, not guessed.
+    static func makeClubHolder(from model: Entity)
+        -> (holder: Entity, boundsNote: String) {
+        let holder = Entity()
+        holder.name = "blenderClub"
+        let bounds = model.visualBounds(relativeTo: nil)
+        let width = bounds.extents.x
+        // Only trust bounds that look like a room. Anything else
+        // keeps scale 1 and the note says so.
+        var scale: Float = 1
+        if width > 2 && width < 200 {
+            scale = ClubLayout.roomWidth / width
+        }
+        model.scale = SIMD3<Float>(repeating: scale)
+        // Centre x and z on the origin, floor on y = 0. Offsets
+        // are clamped so a stray bounds value cannot throw the
+        // club away from the characters again.
+        let offsetX = clampOffset(-bounds.center.x * scale, limit: 25)
+        let offsetY = clampOffset(-bounds.min.y * scale, limit: 3)
+        let offsetZ = clampOffset(-bounds.center.z * scale, limit: 25)
+        model.position = SIMD3<Float>(offsetX, offsetY, offsetZ)
+        holder.addChild(model)
+        let note = String(
+            format: "club %.0fx%.0fm", bounds.extents.x * scale,
+            bounds.extents.z * scale)
+        return (holder, note)
+    }
+
+    /// Wraps one character clip entity in a holder scaled to
+    /// about 1.75 metres with feet at the holder origin. The
+    /// exported files already stand about 1.75 metres with feet
+    /// at y = 0, so bounds only correct small errors. Wild
+    /// bounds values are ignored instead of moving the character
+    /// off the floor.
+    static func makeCharacterHolder(from model: Entity,
+                                    heightScale: Float) -> Entity {
+        let holder = Entity()
+        let bounds = model.visualBounds(relativeTo: nil)
+        let height = bounds.extents.y
+        var scale = heightScale
+        if height > 0.5 && height < 3.5 {
+            scale = (1.75 / height) * heightScale
+        }
+        model.scale = SIMD3<Float>(repeating: scale)
+        let offsetX = clampOffset(-bounds.center.x * scale, limit: 0.6)
+        let offsetY = clampOffset(-bounds.min.y * scale, limit: 0.4)
+        let offsetZ = clampOffset(-bounds.center.z * scale, limit: 0.6)
+        model.position = SIMD3<Float>(offsetX, offsetY, offsetZ)
+        holder.addChild(model)
+        return holder
+    }
+
+    private static func clampOffset(_ value: Float, limit: Float) -> Float {
+        if value.isNaN || value.isInfinite { return 0 }
+        return min(max(value, -limit), limit)
     }
 }

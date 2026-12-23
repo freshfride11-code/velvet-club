@@ -171,7 +171,7 @@ struct ContentView: View {
                 VStack(spacing: 10) {
                     ProgressView()
                         .tint(.white)
-                    Text("Loading club")
+                    Text(viewModel.assetStatus)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
                 }

@@ -2,11 +2,19 @@
 //  ClubScene.swift
 //  Velvet Club
 //
-//  The Velvet Club room, built procedurally from boxes and unlit neon
-//  strips. Room is 16 metres wide (x -8 to 8) and 12 metres deep
-//  (z -6 to 6). DJ booth on the north wall (z -6), bar on the west
-//  wall, VIP tables on the east side, dance floor in the middle.
-//  No ceiling, so the follow camera never clips through it.
+//  Procedural club at the shared ClubLayout size: 40 by 30
+//  metres, floor y = 0, DJ stage north, bar west, VIP table
+//  sections east and south, dance floor centre. This is the
+//  fallback room when the Blender USDZ is missing, and it is
+//  built to the same contract so characters, bounds and camera
+//  work identically either way.
+//
+//  Animated effects live outside the procedural group: dance
+//  floor tiles, rotating light beams and colour-cycling point
+//  lights stay on even when the Blender club replaces the room,
+//  so the floor always moves with colour and beams sweep the
+//  room. GameViewModel animates them by name: tile_*, beam_*,
+//  clubLight_*.
 //
 
 import RealityKit
@@ -15,30 +23,38 @@ import UIKit
 
 enum ClubScene {
 
-    static let roomHalfWidth: Float = 8
-    static let roomHalfDepth: Float = 6
+    static let neonPink = UIColor(red: 0.95, green: 0.05, blue: 0.42, alpha: 1)
+    static let neonCyan = UIColor(red: 0.0, green: 0.72, blue: 0.95, alpha: 1)
+    static let neonPurple = UIColor(red: 0.42, green: 0.08, blue: 0.95, alpha: 1)
+    static let neonGold = UIColor(red: 1.0, green: 0.72, blue: 0.20, alpha: 1)
+    static let neonGreen = UIColor(red: 0.02, green: 0.95, blue: 0.28, alpha: 1)
+    private static let wallColor = UIColor(red: 0.09, green: 0.07, blue: 0.13, alpha: 1)
+    private static let floorColor = UIColor(red: 0.06, green: 0.05, blue: 0.09, alpha: 1)
+    private static let furnitureColor = UIColor(red: 0.15, green: 0.11, blue: 0.21, alpha: 1)
+    private static let seatColor = UIColor(red: 0.34, green: 0.09, blue: 0.29, alpha: 1)
 
-    private static let neonPink = UIColor(red: 1.0, green: 0.20, blue: 0.55, alpha: 1)
-    private static let neonCyan = UIColor(red: 0.15, green: 0.85, blue: 1.0, alpha: 1)
-    private static let neonPurple = UIColor(red: 0.60, green: 0.25, blue: 1.0, alpha: 1)
-    private static let wallColor = UIColor(red: 0.10, green: 0.08, blue: 0.14, alpha: 1)
-    private static let floorColor = UIColor(red: 0.07, green: 0.06, blue: 0.10, alpha: 1)
-    private static let furnitureColor = UIColor(red: 0.16, green: 0.12, blue: 0.22, alpha: 1)
+    /// Tile and beam colours cycled by GameViewModel.
+    static let fxPalette: [UIColor] = [
+        neonPink, neonCyan, neonPurple, neonGold, neonGreen,
+        UIColor(red: 1.0, green: 0.30, blue: 0.20, alpha: 1)
+    ]
 
-    /// Procedural room plus lights. The room sits in a named group
-    /// so GameViewModel can hide it when the Blender club USDZ
-    /// loads. Lights stay either way, the USDZ carries none.
+    /// Procedural room, animated effects and lights. The room
+    /// sits in a named group so GameViewModel can hide it when
+    /// the Blender club USDZ loads. Effects and lights stay.
     static func build() -> Entity {
         let root = Entity()
         let procedural = Entity()
         procedural.name = "proceduralClub"
         addShell(to: procedural)
-        addDanceFloor(to: procedural)
-        addDJBooth(to: procedural)
+        addDJStage(to: procedural)
         addBar(to: procedural)
-        addVIPTables(to: procedural)
+        addVIPSections(to: procedural)
         addNeonStrips(to: procedural)
+        addTrusses(to: procedural)
         root.addChild(procedural)
+        addDanceFloorTiles(to: root)
+        addBeams(to: root)
         addLights(to: root)
         return root
     }
@@ -46,172 +62,297 @@ enum ClubScene {
     // MARK: - Helpers
 
     private static func box(size: SIMD3<Float>, at position: SIMD3<Float>,
-                            color: UIColor, unlit: Bool = false) -> ModelEntity {
+                            color: UIColor, unlit: Bool = false,
+                            name: String? = nil) -> ModelEntity {
         let material: RealityKit.Material = unlit
             ? UnlitMaterial(color: color)
             : SimpleMaterial(color: color, roughness: 0.85, isMetallic: false)
         let entity = ModelEntity(mesh: .generateBox(size: size), materials: [material])
         entity.position = position
+        if let name { entity.name = name }
         return entity
     }
 
-    // MARK: - Room shell
+    // MARK: - Room shell, 40 by 30, walls 7 high
 
     private static func addShell(to root: Entity) {
-        // Floor
-        root.addChild(box(size: SIMD3<Float>(16, 0.1, 12),
+        let w = ClubLayout.roomWidth
+        let d = ClubLayout.roomDepth
+        let h = ClubLayout.wallHeight
+        root.addChild(box(size: SIMD3<Float>(w, 0.1, d),
                           at: SIMD3<Float>(0, -0.05, 0), color: floorColor))
-        // North and south walls
-        root.addChild(box(size: SIMD3<Float>(16, 3.4, 0.2),
-                          at: SIMD3<Float>(0, 1.7, -6), color: wallColor))
-        root.addChild(box(size: SIMD3<Float>(16, 3.4, 0.2),
-                          at: SIMD3<Float>(0, 1.7, 6), color: wallColor))
-        // West and east walls
-        root.addChild(box(size: SIMD3<Float>(0.2, 3.4, 12),
-                          at: SIMD3<Float>(-8, 1.7, 0), color: wallColor))
-        root.addChild(box(size: SIMD3<Float>(0.2, 3.4, 12),
-                          at: SIMD3<Float>(8, 1.7, 0), color: wallColor))
+        root.addChild(box(size: SIMD3<Float>(w, h, 0.3),
+                          at: SIMD3<Float>(0, h / 2, -d / 2), color: wallColor))
+        root.addChild(box(size: SIMD3<Float>(w, h, 0.3),
+                          at: SIMD3<Float>(0, h / 2, d / 2), color: wallColor))
+        root.addChild(box(size: SIMD3<Float>(0.3, h, d),
+                          at: SIMD3<Float>(-w / 2, h / 2, 0), color: wallColor))
+        root.addChild(box(size: SIMD3<Float>(0.3, h, d),
+                          at: SIMD3<Float>(w / 2, h / 2, 0), color: wallColor))
+        // Dark ceiling so beams and neon read against it
+        root.addChild(box(size: SIMD3<Float>(w, 0.2, d),
+                          at: SIMD3<Float>(0, h, 0),
+                          color: UIColor(red: 0.04, green: 0.03, blue: 0.06, alpha: 1)))
     }
 
-    // MARK: - Dance floor
+    // MARK: - Animated dance floor tiles, 7 by 5 over 14 by 10
 
-    private static func addDanceFloor(to root: Entity) {
-        let tileColors = [
-            UIColor(red: 0.45, green: 0.10, blue: 0.35, alpha: 1),
-            UIColor(red: 0.08, green: 0.35, blue: 0.45, alpha: 1),
-            UIColor(red: 0.30, green: 0.12, blue: 0.50, alpha: 1)
-        ]
-        // 6 by 4 grid of glowing tiles, 1 metre each, centred near origin
-        for column in 0..<6 {
-            for row in 0..<4 {
-                let x = -2.5 + Float(column)
-                let z = -0.5 + Float(row)
-                let color = tileColors[(column + row) % tileColors.count]
-                root.addChild(box(size: SIMD3<Float>(0.92, 0.06, 0.92),
-                                  at: SIMD3<Float>(x, 0.03, z), color: color, unlit: true))
+    private static func addDanceFloorTiles(to root: Entity) {
+        let centre = ClubLayout.danceFloorCentre
+        let columns = 7
+        let rows = 5
+        let tileW = ClubLayout.danceFloorWidth / Float(columns)
+        let tileD = ClubLayout.danceFloorDepth / Float(rows)
+        for column in 0..<columns {
+            for row in 0..<rows {
+                let x = centre.x - ClubLayout.danceFloorWidth / 2
+                    + tileW * (Float(column) + 0.5)
+                let z = centre.z - ClubLayout.danceFloorDepth / 2
+                    + tileD * (Float(row) + 0.5)
+                let color = fxPalette[(column + row) % fxPalette.count]
+                root.addChild(box(
+                    size: SIMD3<Float>(tileW - 0.12, 0.07, tileD - 0.12),
+                    at: SIMD3<Float>(x, 0.035, z), color: color,
+                    unlit: true, name: "tile_\(column)_\(row)"))
             }
         }
+        // Glowing edge frame around the dance floor
+        let frameY: Float = 0.09
+        root.addChild(box(size: SIMD3<Float>(ClubLayout.danceFloorWidth + 0.4, 0.08, 0.18),
+                          at: SIMD3<Float>(centre.x, frameY,
+                                           centre.z - ClubLayout.danceFloorDepth / 2 - 0.1),
+                          color: neonGold, unlit: true))
+        root.addChild(box(size: SIMD3<Float>(ClubLayout.danceFloorWidth + 0.4, 0.08, 0.18),
+                          at: SIMD3<Float>(centre.x, frameY,
+                                           centre.z + ClubLayout.danceFloorDepth / 2 + 0.1),
+                          color: neonGold, unlit: true))
     }
 
-    // MARK: - DJ booth
+    // MARK: - Rotating light beams from ceiling trusses
 
-    private static func addDJBooth(to root: Entity) {
-        // Booth body and top slab
-        root.addChild(box(size: SIMD3<Float>(3.4, 1.15, 1.0),
-                          at: SIMD3<Float>(0, 0.58, -5.3), color: furnitureColor))
-        root.addChild(box(size: SIMD3<Float>(3.6, 0.08, 1.15),
-                          at: SIMD3<Float>(0, 1.19, -5.3), color: neonPurple, unlit: true))
-        // Two deck blocks on top
+    private static func addBeams(to root: Entity) {
+        // Six beam pivots over the dance floor and stage. Each
+        // pivot holds one long thin glowing box angled down.
+        // GameViewModel rotates the pivots, so beams sweep.
+        let pivots: [(Float, Float)] = [
+            (-6, -5), (0, -5), (6, -5), (-6, 1), (0, 1), (6, 1)
+        ]
+        for (index, pivot) in pivots.enumerated() {
+            let holder = Entity()
+            holder.name = "beam_\(index)"
+            holder.position = SIMD3<Float>(pivot.0, 6.6, pivot.1)
+            let color = fxPalette[index % fxPalette.count]
+            let beam = box(size: SIMD3<Float>(0.16, 7.2, 0.16),
+                           at: SIMD3<Float>(0, -3.4, 0), color: color,
+                           unlit: true)
+            holder.addChild(beam)
+            // Fixture head at the pivot
+            holder.addChild(box(size: SIMD3<Float>(0.5, 0.4, 0.5),
+                                at: .zero, color: furnitureColor))
+            root.addChild(holder)
+        }
+    }
+
+    // MARK: - DJ stage, north wall
+
+    private static func addDJStage(to root: Entity) {
+        // Raised stage platform, front edge near z -11
+        root.addChild(box(size: SIMD3<Float>(16, 0.6, 3.6),
+                          at: SIMD3<Float>(0, 0.3, -13), color: furnitureColor))
+        root.addChild(box(size: SIMD3<Float>(16, 0.1, 0.18),
+                          at: SIMD3<Float>(0, 0.62, -11.2), color: neonPink, unlit: true))
+        // DJ booth on the stage
+        root.addChild(box(size: SIMD3<Float>(5.2, 1.25, 1.2),
+                          at: SIMD3<Float>(0, 1.22, -13.4), color: furnitureColor))
+        root.addChild(box(size: SIMD3<Float>(5.5, 0.09, 1.35),
+                          at: SIMD3<Float>(0, 1.89, -13.4), color: neonPurple, unlit: true))
         for side in [-1.0, 1.0] as [Float] {
-            root.addChild(box(size: SIMD3<Float>(0.8, 0.12, 0.6),
-                              at: SIMD3<Float>(0.85 * side, 1.29, -5.3),
+            root.addChild(box(size: SIMD3<Float>(1.1, 0.14, 0.8),
+                              at: SIMD3<Float>(1.25 * side, 2.0, -13.4),
                               color: UIColor(red: 0.05, green: 0.05, blue: 0.08, alpha: 1)))
         }
-        // Speaker stacks either side of the booth
+        // Big screen on the north wall behind the DJ
+        root.addChild(box(size: SIMD3<Float>(11, 3.4, 0.15),
+                          at: SIMD3<Float>(0, 4.6, -14.8), color: neonPurple, unlit: true))
+        root.addChild(box(size: SIMD3<Float>(11.4, 0.22, 0.18),
+                          at: SIMD3<Float>(0, 6.4, -14.8), color: neonPink, unlit: true))
+        // Speaker stacks flanking the stage
         for side in [-1.0, 1.0] as [Float] {
-            root.addChild(box(size: SIMD3<Float>(0.9, 2.4, 0.9),
-                              at: SIMD3<Float>(2.9 * side, 1.2, -5.4), color: furnitureColor))
-            root.addChild(box(size: SIMD3<Float>(0.7, 0.7, 0.06),
-                              at: SIMD3<Float>(2.9 * side, 1.7, -4.92), color: neonPink, unlit: true))
-            root.addChild(box(size: SIMD3<Float>(0.5, 0.5, 0.06),
-                              at: SIMD3<Float>(2.9 * side, 0.8, -4.92), color: neonCyan, unlit: true))
+            root.addChild(box(size: SIMD3<Float>(1.5, 3.6, 1.5),
+                              at: SIMD3<Float>(6.4 * side, 1.8, -13.2), color: furnitureColor))
+            root.addChild(box(size: SIMD3<Float>(1.15, 1.15, 0.08),
+                              at: SIMD3<Float>(6.4 * side, 2.7, -12.42), color: neonPink, unlit: true))
+            root.addChild(box(size: SIMD3<Float>(0.85, 0.85, 0.08),
+                              at: SIMD3<Float>(6.4 * side, 1.25, -12.42), color: neonCyan, unlit: true))
         }
-        // Sign strip above the booth
-        root.addChild(box(size: SIMD3<Float>(4.4, 0.28, 0.08),
-                          at: SIMD3<Float>(0, 2.9, -5.85), color: neonPink, unlit: true))
     }
 
-    // MARK: - Bar
+    // MARK: - Bar, west wall
 
     private static func addBar(to root: Entity) {
-        // Counter along the west wall
-        root.addChild(box(size: SIMD3<Float>(0.9, 1.1, 5.6),
-                          at: SIMD3<Float>(-7.1, 0.55, -0.4), color: furnitureColor))
-        root.addChild(box(size: SIMD3<Float>(1.05, 0.07, 5.8),
-                          at: SIMD3<Float>(-7.1, 1.14, -0.4), color: neonCyan, unlit: true))
-        // Back shelf with glowing bottles
-        root.addChild(box(size: SIMD3<Float>(0.35, 0.06, 5.2),
-                          at: SIMD3<Float>(-7.75, 1.9, -0.4), color: furnitureColor))
-        let bottleColors = [neonPink, neonCyan, neonPurple,
-                            UIColor(red: 0.3, green: 1.0, blue: 0.5, alpha: 1),
-                            UIColor(red: 1.0, green: 0.7, blue: 0.2, alpha: 1)]
-        for index in 0..<10 {
-            let z = -2.7 + Float(index) * 0.52
-            root.addChild(box(size: SIMD3<Float>(0.14, 0.42, 0.14),
-                              at: SIMD3<Float>(-7.75, 2.14, z),
-                              color: bottleColors[index % bottleColors.count], unlit: true))
+        // Long counter with glowing top, front near x -17.4
+        root.addChild(box(size: SIMD3<Float>(1.4, 1.15, 17),
+                          at: SIMD3<Float>(-18.2, 0.58, 0), color: furnitureColor))
+        root.addChild(box(size: SIMD3<Float>(1.6, 0.08, 17.4),
+                          at: SIMD3<Float>(-18.2, 1.19, 0), color: neonCyan, unlit: true))
+        // Back shelves with rows of glowing bottles
+        for shelfY in [2.0, 2.9] as [Float] {
+            root.addChild(box(size: SIMD3<Float>(0.4, 0.07, 16),
+                              at: SIMD3<Float>(-19.5, shelfY, 0), color: furnitureColor))
+            for index in 0..<26 {
+                let z = -7.5 + Float(index) * 0.6
+                let color = fxPalette[index % fxPalette.count]
+                root.addChild(box(size: SIMD3<Float>(0.17, 0.5, 0.17),
+                                  at: SIMD3<Float>(-19.5, shelfY + 0.29, z),
+                                  color: color, unlit: true))
+            }
         }
-        // Stools in front of the counter
-        for index in 0..<5 {
-            let z = -2.4 + Float(index) * 1.05
-            root.addChild(box(size: SIMD3<Float>(0.42, 0.08, 0.42),
-                              at: SIMD3<Float>(-6.35, 0.78, z), color: furnitureColor))
-            root.addChild(box(size: SIMD3<Float>(0.10, 0.74, 0.10),
-                              at: SIMD3<Float>(-6.35, 0.37, z), color: furnitureColor))
-        }
-    }
-
-    // MARK: - VIP tables
-
-    private static func addVIPTables(to root: Entity) {
-        for index in 0..<3 {
-            let z = -3.2 + Float(index) * 2.6
-            // Table
-            root.addChild(box(size: SIMD3<Float>(1.1, 0.08, 1.1),
-                              at: SIMD3<Float>(6.4, 0.72, z), color: furnitureColor))
-            root.addChild(box(size: SIMD3<Float>(0.14, 0.68, 0.14),
-                              at: SIMD3<Float>(6.4, 0.34, z), color: furnitureColor))
-            // Glowing centre piece
-            root.addChild(box(size: SIMD3<Float>(0.22, 0.30, 0.22),
-                              at: SIMD3<Float>(6.4, 0.91, z), color: neonPurple, unlit: true))
-            // Bench seat against the east wall
-            root.addChild(box(size: SIMD3<Float>(0.7, 0.55, 1.8),
-                              at: SIMD3<Float>(7.45, 0.28, z),
-                              color: UIColor(red: 0.35, green: 0.10, blue: 0.30, alpha: 1)))
+        // Drinks on the counter and stools in front
+        for index in 0..<12 {
+            let z = -7.7 + Float(index) * 1.4
+            root.addChild(box(size: SIMD3<Float>(0.16, 0.3, 0.16),
+                              at: SIMD3<Float>(-18.0, 1.38, z),
+                              color: fxPalette[index % fxPalette.count], unlit: true))
+            root.addChild(box(size: SIMD3<Float>(0.55, 0.09, 0.55),
+                              at: SIMD3<Float>(-16.6, 0.8, z), color: seatColor))
+            root.addChild(box(size: SIMD3<Float>(0.12, 0.76, 0.12),
+                              at: SIMD3<Float>(-16.6, 0.38, z), color: furnitureColor))
         }
     }
 
-    // MARK: - Neon strips
+    // MARK: - VIP table sections, east and south
+
+    private static func addVIPSections(to root: Entity) {
+        // East wall booths
+        for index in 0..<4 {
+            let z = -9 + Float(index) * 6
+            addTableSection(to: root, at: SIMD3<Float>(16.5, 0, z),
+                            benchOffset: SIMD3<Float>(2.3, 0, 0), index: index)
+        }
+        // South wall booths either side of the entrance
+        addTableSection(to: root, at: SIMD3<Float>(-12, 0, 12.5),
+                        benchOffset: SIMD3<Float>(0, 0, 2.1), index: 4)
+        addTableSection(to: root, at: SIMD3<Float>(12, 0, 12.5),
+                        benchOffset: SIMD3<Float>(0, 0, 2.1), index: 5)
+        // Standing tables near the dance floor corners
+        for (index, spot) in [(-13.0, -10.0), (13.0, -10.0),
+                              (-11.0, 8.5), (11.0, 8.5)] as [(Float, Float)] {
+            addStandingTable(to: root, at: SIMD3<Float>(spot.0, 0, spot.1),
+                             index: index)
+        }
+    }
+
+    private static func addTableSection(to root: Entity, at centre: SIMD3<Float>,
+                                        benchOffset: SIMD3<Float>, index: Int) {
+        // Raised platform, table, bench seats, drinks, ice bucket glow
+        root.addChild(box(size: SIMD3<Float>(5.4, 0.22, 5.4),
+                          at: SIMD3<Float>(centre.x, 0.11, centre.z), color: furnitureColor))
+        root.addChild(box(size: SIMD3<Float>(5.4, 0.07, 0.16),
+                          at: SIMD3<Float>(centre.x, 0.24, centre.z - 2.7),
+                          color: neonGold, unlit: true))
+        root.addChild(box(size: SIMD3<Float>(1.7, 0.09, 1.7),
+                          at: SIMD3<Float>(centre.x, 0.78, centre.z), color: furnitureColor))
+        root.addChild(box(size: SIMD3<Float>(0.2, 0.72, 0.2),
+                          at: SIMD3<Float>(centre.x, 0.4, centre.z), color: furnitureColor))
+        let bench = centre + benchOffset
+        root.addChild(box(size: SIMD3<Float>(0.9, 0.62, 3.4),
+                          at: SIMD3<Float>(bench.x, 0.42, bench.z), color: seatColor))
+        root.addChild(box(size: SIMD3<Float>(0.35, 1.15, 3.4),
+                          at: SIMD3<Float>(bench.x + benchOffset.x * 0.22, 0.8, bench.z),
+                          color: seatColor))
+        // Bottles and glasses on the table
+        for bottle in 0..<4 {
+            let angle = Float(bottle) * 1.57
+            root.addChild(box(size: SIMD3<Float>(0.15, 0.42, 0.15),
+                              at: SIMD3<Float>(centre.x + cos(angle) * 0.5, 1.04,
+                                               centre.z + sin(angle) * 0.5),
+                              color: fxPalette[(index + bottle) % fxPalette.count],
+                              unlit: true))
+        }
+        root.addChild(box(size: SIMD3<Float>(0.4, 0.3, 0.4),
+                          at: SIMD3<Float>(centre.x, 0.98, centre.z),
+                          color: neonCyan, unlit: true))
+    }
+
+    private static func addStandingTable(to root: Entity, at centre: SIMD3<Float>,
+                                         index: Int) {
+        root.addChild(box(size: SIMD3<Float>(1.1, 0.08, 1.1),
+                          at: SIMD3<Float>(centre.x, 1.08, centre.z), color: furnitureColor))
+        root.addChild(box(size: SIMD3<Float>(0.14, 1.04, 0.14),
+                          at: SIMD3<Float>(centre.x, 0.52, centre.z), color: furnitureColor))
+        for drink in 0..<3 {
+            root.addChild(box(size: SIMD3<Float>(0.14, 0.3, 0.14),
+                              at: SIMD3<Float>(centre.x - 0.3 + Float(drink) * 0.3,
+                                               1.27, centre.z),
+                              color: fxPalette[(index + drink) % fxPalette.count],
+                              unlit: true))
+        }
+    }
+
+    // MARK: - Neon strips and trusses
 
     private static func addNeonStrips(to root: Entity) {
-        // Horizontal strips on north and south walls
-        root.addChild(box(size: SIMD3<Float>(15.6, 0.09, 0.06),
-                          at: SIMD3<Float>(0, 2.45, -5.88), color: neonCyan, unlit: true))
-        root.addChild(box(size: SIMD3<Float>(15.6, 0.09, 0.06),
-                          at: SIMD3<Float>(0, 2.45, 5.88), color: neonPurple, unlit: true))
-        // Horizontal strips on west and east walls
-        root.addChild(box(size: SIMD3<Float>(0.06, 0.09, 11.6),
-                          at: SIMD3<Float>(-7.88, 2.45, 0), color: neonPink, unlit: true))
-        root.addChild(box(size: SIMD3<Float>(0.06, 0.09, 11.6),
-                          at: SIMD3<Float>(7.88, 2.45, 0), color: neonCyan, unlit: true))
-        // Low strips at skirting level
-        root.addChild(box(size: SIMD3<Float>(15.6, 0.07, 0.06),
-                          at: SIMD3<Float>(0, 0.18, -5.88), color: neonPink, unlit: true))
-        root.addChild(box(size: SIMD3<Float>(0.06, 0.07, 11.6),
-                          at: SIMD3<Float>(7.88, 0.18, 0), color: neonPink, unlit: true))
+        let w = ClubLayout.roomWidth
+        let d = ClubLayout.roomDepth
+        for (y, color) in [(4.6, neonCyan), (0.35, neonPink)] as [(Float, UIColor)] {
+            root.addChild(box(size: SIMD3<Float>(w - 0.6, 0.1, 0.08),
+                              at: SIMD3<Float>(0, y, -d / 2 + 0.2), color: color, unlit: true))
+            root.addChild(box(size: SIMD3<Float>(w - 0.6, 0.1, 0.08),
+                              at: SIMD3<Float>(0, y, d / 2 - 0.2), color: color, unlit: true))
+            root.addChild(box(size: SIMD3<Float>(0.08, 0.1, d - 0.6),
+                              at: SIMD3<Float>(-w / 2 + 0.2, y, 0), color: color, unlit: true))
+            root.addChild(box(size: SIMD3<Float>(0.08, 0.1, d - 0.6),
+                              at: SIMD3<Float>(w / 2 - 0.2, y, 0), color: color, unlit: true))
+        }
     }
 
-    // MARK: - Lights
+    private static func addTrusses(to root: Entity) {
+        for z in [-9.0, -3.0, 3.0, 9.0] as [Float] {
+            root.addChild(box(size: SIMD3<Float>(34, 0.28, 0.28),
+                              at: SIMD3<Float>(0, 6.7, z), color: furnitureColor))
+        }
+        // Mirror ball over the dance floor
+        let ball = ModelEntity(
+            mesh: .generateSphere(radius: 0.85),
+            materials: [SimpleMaterial(color: UIColor(white: 0.85, alpha: 1),
+                                       roughness: 0.15, isMetallic: true)])
+        ball.position = SIMD3<Float>(0, 5.9, -2)
+        ball.name = "mirrorBall"
+        root.addChild(ball)
+    }
+
+    // MARK: - Lights, REALISM.md starting values
+    //
+    // Four point lights maximum, no white directional wash.
+    // Green key over the dance floor, magenta and cyan fills,
+    // warm DJ light. GameViewModel pulses intensity on the
+    // beat and keeps these colours. Image based lighting from
+    // club-env-1024.exr is added by GameViewModel as fill.
+    // Previous rig was six 26000 intensity lights cycling
+    // every colour plus a white directional, which washed the
+    // room pastel and flattened the cast.
+
+    static let lightRig: [(name: String, position: SIMD3<Float>,
+                            color: UIColor, intensity: Float,
+                            radius: Float)] = [
+        ("clubLight_0", SIMD3<Float>(0, 6.2, -2),
+         UIColor(red: 0.05, green: 1.0, blue: 0.30, alpha: 1), 4000, 18),
+        ("clubLight_1", SIMD3<Float>(-10, 5.8, -6),
+         UIColor(red: 1.0, green: 0.10, blue: 0.55, alpha: 1), 2200, 15),
+        ("clubLight_2", SIMD3<Float>(10, 5.8, -6),
+         UIColor(red: 0.05, green: 0.75, blue: 1.0, alpha: 1), 2200, 15),
+        ("clubLight_3", SIMD3<Float>(0, 5.6, -11),
+         UIColor(red: 1.0, green: 0.62, blue: 0.25, alpha: 1), 3000, 14)
+    ]
 
     private static func addLights(to root: Entity) {
-        // Soft top light so lit materials read clearly
-        let sun = Entity()
-        sun.components.set(DirectionalLightComponent(color: .white, intensity: 2500))
-        sun.orientation = simd_quatf(angle: -1.1, axis: SIMD3<Float>(1, 0, 0))
-        root.addChild(sun)
-
-        // Coloured point lights over the main areas
-        let spots: [(SIMD3<Float>, UIColor)] = [
-            (SIMD3<Float>(0, 3.1, 1.0), neonPink),
-            (SIMD3<Float>(-6.6, 2.8, -0.4), neonCyan),
-            (SIMD3<Float>(0, 2.9, -4.6), neonPurple),
-            (SIMD3<Float>(6.2, 2.8, 0), neonPurple)
-        ]
-        for (position, color) in spots {
+        for spec in lightRig {
             let light = Entity()
-            light.components.set(PointLightComponent(color: color, intensity: 7000,
-                                                     attenuationRadius: 11))
-            light.position = position
+            light.name = spec.name
+            light.components.set(PointLightComponent(
+                color: spec.color, intensity: spec.intensity,
+                attenuationRadius: spec.radius))
+            light.position = spec.position
             root.addChild(light)
         }
     }
