@@ -43,18 +43,20 @@ enum AssetLoader {
     /// file stands in as the base so the character still shows.
     /// Returns nil when no file loads, keeping the capsule.
     static func loadCharacter(idleName: String, danceName: String,
-                              walkName: String? = nil) -> LoadedCharacter? {
-        let idleEntity = load(named: idleName)
-        guard let entity = idleEntity ?? load(named: danceName) else {
+                              walkName: String? = nil) async -> LoadedCharacter? {
+        let idleEntity = await load(named: idleName)
+        let fallbackEntity = idleEntity == nil
+            ? await load(named: danceName) : nil
+        guard let entity = idleEntity ?? fallbackEntity else {
             return nil
         }
         let embedded = animations(in: entity)
         let idle = idleEntity == nil
             ? nil
             : (embedded?.idle ?? entity.availableAnimations.first)
-        let dance = loadClip(named: danceName) ?? embedded?.dance
+        let dance = await loadClip(named: danceName) ?? embedded?.dance
         var walk = embedded?.walk
-        if let walkName, let clip = loadClip(named: walkName) {
+        if let walkName, let clip = await loadClip(named: walkName) {
             walk = clip
         }
         return LoadedCharacter(entity: entity, idle: idle,
@@ -64,8 +66,8 @@ enum AssetLoader {
     /// Loads one clip USDZ and returns its first animation.
     /// The clip entity itself is discarded; the AnimationResource
     /// is played on the base character.
-    static func loadClip(named name: String) -> AnimationResource? {
-        guard let entity = load(named: name) else { return nil }
+    static func loadClip(named name: String) async -> AnimationResource? {
+        guard let entity = await load(named: name) else { return nil }
         if let clip = entity.availableAnimations.first {
             return clip
         }
@@ -73,14 +75,15 @@ enum AssetLoader {
         return found?.idle ?? found?.dance ?? found?.walk
     }
 
-    /// Loads one USDZ from the bundle root. Returns nil when the
-    /// file is absent or RealityKit cannot parse it.
-    static func load(named name: String) -> Entity? {
+    /// Loads one USDZ from the bundle root. Entity loading is
+    /// asynchronous in RealityKit. Returns nil when the file is
+    /// absent or RealityKit cannot parse it.
+    static func load(named name: String) async -> Entity? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "usdz") else {
             return nil
         }
         do {
-            return try Entity(contentsOf: url)
+            return try await Entity(contentsOf: url)
         } catch {
             return nil
         }
@@ -120,28 +123,18 @@ enum AssetLoader {
         return holder
     }
 
-    /// Finds the first entity in the hierarchy that carries
-    /// animation clips, plus its idle, dance and walk clips when
-    /// the USDZ has them named. Exports without clips return nil
-    /// and the caller keeps procedural bob and sway.
+    /// Finds the first entity in the hierarchy that carries an
+    /// animation clip and returns that clip in the idle slot.
+    /// Exports without clips return nil and the caller keeps
+    /// procedural bob and sway.
     static func animations(in root: Entity)
         -> (owner: Entity, idle: AnimationResource?,
             dance: AnimationResource?, walk: AnimationResource?)? {
         if !root.availableAnimations.isEmpty {
-            var idle: AnimationResource?
-            var dance: AnimationResource?
-            var walk: AnimationResource?
-            for clip in root.availableAnimations {
-                let name = (clip.name ?? "").lowercased()
-                if name.contains("dance") {
-                    dance = clip
-                } else if name.contains("walk") {
-                    walk = clip
-                } else if name.contains("idle") || idle == nil {
-                    idle = clip
-                }
-            }
-            return (root, idle, dance, walk)
+            // Per-clip files carry one animation each, so the
+            // first clip is the one the file was exported for.
+            // Callers assign it to idle, dance or walk by file.
+            return (root, root.availableAnimations.first, nil, nil)
         }
         for child in root.children {
             if let found = animations(in: child) {

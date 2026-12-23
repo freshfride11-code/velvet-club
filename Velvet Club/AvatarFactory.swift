@@ -3,9 +3,10 @@
 //  Velvet Club
 //
 //  Stylized capsule figures built from RealityKit primitive meshes.
-//  No external assets. Conservative APIs only: Entity, ModelEntity,
-//  MeshResource.generateBox / generateSphere / generateCapsule,
-//  SimpleMaterial and UnlitMaterial (all available since iOS 15).
+//  No external assets. MeshResource has no capsule generator, so
+//  capsules are a cylinder with a sphere cap at each end, built
+//  from generateCylinder and generateSphere. SimpleMaterial and
+//  UnlitMaterial cover the colours.
 //
 
 import RealityKit
@@ -27,22 +28,22 @@ enum AvatarFactory {
 
         // Legs
         for side in [-1.0, 1.0] as [Float] {
-            let leg = ModelEntity(mesh: .generateCapsule(height: 0.85, radius: 0.11),
-                                  materials: [legMaterial])
+            let leg = makeCapsule(height: 0.85, radius: 0.11,
+                                  material: legMaterial)
             leg.position = SIMD3<Float>(0.14 * side, 0.43, 0)
             root.addChild(leg)
         }
 
         // Torso
-        let torso = ModelEntity(mesh: .generateCapsule(height: 0.85, radius: 0.27),
-                                materials: [bodyMaterial])
+        let torso = makeCapsule(height: 0.85, radius: 0.27,
+                                material: bodyMaterial)
         torso.position = SIMD3<Float>(0, 1.12, 0)
         root.addChild(torso)
 
         // Arms, angled slightly away from the body
         for side in [-1.0, 1.0] as [Float] {
-            let arm = ModelEntity(mesh: .generateCapsule(height: 0.70, radius: 0.09),
-                                  materials: [bodyMaterial])
+            let arm = makeCapsule(height: 0.70, radius: 0.09,
+                                  material: bodyMaterial)
             arm.position = SIMD3<Float>(0.38 * side, 1.12, 0)
             arm.orientation = simd_quatf(angle: 0.35 * side, axis: SIMD3<Float>(0, 0, 1))
             root.addChild(arm)
@@ -62,9 +63,28 @@ enum AvatarFactory {
         return root
     }
 
-    /// Flat glowing ring disc under the player so they are easy to spot.
-    /// A squashed sphere stands in for a cylinder, whose generator
-    /// availability is less certain across OS versions.
+    /// Capsule from a cylinder plus a sphere cap at each end.
+    /// Total height includes the caps, centred on the origin,
+    /// matching the proportions the avatar layout assumes.
+    private static func makeCapsule(height: Float, radius: Float,
+                                    material: SimpleMaterial) -> Entity {
+        let capsule = Entity()
+        let cylinderHeight = max(height - radius * 2, 0.01)
+        let body = ModelEntity(
+            mesh: .generateCylinder(height: cylinderHeight, radius: radius),
+            materials: [material])
+        capsule.addChild(body)
+        for end in [-1.0, 1.0] as [Float] {
+            let cap = ModelEntity(mesh: .generateSphere(radius: radius),
+                                  materials: [material])
+            cap.position = SIMD3<Float>(0, end * cylinderHeight / 2, 0)
+            capsule.addChild(cap)
+        }
+        return capsule
+    }
+
+    /// Flat glowing disc under the player so they are easy to spot.
+    /// A squashed sphere reads as a soft ring of light.
     static func makePlayerMarker(color: UIColor) -> ModelEntity {
         let marker = ModelEntity(mesh: .generateSphere(radius: 0.45),
                                  materials: [UnlitMaterial(color: color)])

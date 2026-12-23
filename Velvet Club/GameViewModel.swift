@@ -173,11 +173,11 @@ final class GameViewModel: NSObject, ObservableObject {
     /// capsule avatars. Never a blank scene.
     private func loadBlenderAssets() {
         Task { @MainActor in
-            // Let the loading label render before the blocking parse
+            // Let the loading label render before loading starts
             try? await Task.sleep(nanoseconds: 150_000_000)
 
             var clubLoaded = false
-            if let club = AssetLoader.load(named: AssetLoader.clubName),
+            if let club = await AssetLoader.load(named: AssetLoader.clubName),
                let root = sceneRoot {
                 root.addChild(AssetLoader.makeClubHolder(from: club))
                 root.findEntity(named: "proceduralClub")?.isEnabled = false
@@ -189,7 +189,7 @@ final class GameViewModel: NSObject, ObservableObject {
             // at a variant scale.
             var npcAssets: [NPCModel: AssetLoader.LoadedCharacter] = [:]
             for model in NPCModel.allCases {
-                if let asset = AssetLoader.loadCharacter(
+                if let asset = await AssetLoader.loadCharacter(
                     idleName: "npc-\(model.rawValue)-idle",
                     danceName: "npc-\(model.rawValue)-dance") {
                     npcAssets[model] = asset
@@ -211,7 +211,7 @@ final class GameViewModel: NSObject, ObservableObject {
 
             // Mixamo player bases, both kept for the creator toggle
             for gender in [PlayerGender.female, PlayerGender.male] {
-                if let asset = AssetLoader.loadCharacter(
+                if let asset = await AssetLoader.loadCharacter(
                     idleName: "player-\(gender.rawValue)-idle",
                     danceName: "player-\(gender.rawValue)-dance",
                     walkName: "player-\(gender.rawValue)-walk") {
