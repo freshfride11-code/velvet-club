@@ -9,10 +9,34 @@ placeholder lines, labelled as such in the app.
 
 ## Status
 
-Scaffold written locally on a Linux machine. There is no Swift
-compiler or Xcode here, so compilation is UNVERIFIED until the Mac
-runner builds it. Nothing here has been pushed to GitHub and no
-build has been triggered.
+First phone build velvet-adhoc-202612231918 ran on Allen's
+phone 23 Dec 2026. HUD said club and cast loaded at 60 fps, but
+the club rendered empty, characters stood in black void outside
+it in rest pose, and the player slid without a walk animation.
+Fixes after that video: one shared ClubLayout contract (40 by
+30 metre room) for club mesh, cast, bounds and camera; every
+character loads its own entity instance per clip and plays the
+animation inside that instance, no clones and no clips played
+across files; NPCs wander between bar, tables and dance floor;
+animated dance floor tiles, sweeping light beams and cycling
+lights in Swift; camera clamped inside the shell above the
+floor. Compilation of the fixes is unverified until the next
+Mac runner build. Allen stopped the push 23 Dec evening:
+integration stays local, no upload or build until he approves
+screenshots. Lighting and defects keep improving locally.
+
+Big club integration, local only: 40 by 30 venue USDZ with
+named tile, beam, haze, fog and LED groups; crowd of 36
+(24 dancing, 12 idle) from 8 dance and 4 idle variants, each
+person loads its own instance, random offset and speed;
+player hires 2048 diffuse; fx-haze-lasers replaces club beam
+cones; sign-board props grip at the hand joint; bottle
+buckets on tables; image based lighting from
+club-env-1024.exr at intensityExponent 0.6; four point
+lights per REALISM.md, green key 4000, magenta and cyan
+2200, warm DJ 3000, intensity pulsed on the beat, colours
+fixed. Dance floor centre corrected to z -2 from venue
+coordinates. Assets3D is 35 files, 87 MiB.
 
 ## Structure
 
@@ -29,9 +53,11 @@ velvet-club-ios/
     VelvetClubApp.swift         app entry point
     ContentView.swift           scene, HUD, controls, buttons
     GameViewModel.swift         update loop, movement, camera, chat state
-    ClubScene.swift             procedural room: floor, walls, dance
-                                floor tiles, DJ booth, bar, VIP tables,
-                                neon strips, lights
+    ClubLayout.swift            shared 40 by 30 room contract: zones,
+                                bounds, obstacles, waypoints
+    ClubScene.swift             procedural room and animated effects:
+                                tiles, beams, DJ stage, bar, VIP
+                                sections, neon, lights
     AvatarFactory.swift         capsule fallback figures
     AssetLoader.swift           Blender USDZ loading and scaling
     Assets3D/                   copied USDZ files, see copy-assets.sh
@@ -50,16 +76,21 @@ No iOS 27-only APIs are used.
 
 ## What the prototype does
 
-- Dark club room, 16 by 12 metres: emissive dance floor tiles, bar
-  counter with stools and glowing bottles, DJ booth with speaker
-  stacks, three VIP tables, neon strips on the walls.
+- Big club room, 40 by 30 metres, 7 metre walls: animated dance
+  floor tiles cycling colour, sweeping light beams, mirror ball,
+  DJ stage with big screen and speaker stacks, long bar with
+  bottle shelves, drinks and stools, VIP table sections east and
+  south with bottles on the tables, standing tables, neon strips.
 - Player avatar with a glowing marker ring. A Female / Male creator
   toggle in the HUD picks the Mixamo player base, persists in
   UserDefaults, and swaps model and clips live. Female is default.
-- Six NPCs around the dance floor, bar, VIP tables and DJ booth,
-  cycling four Rocketbox models gender-matched: Maya f1, Jordan m1,
-  Sofia f2, Andre m2, Lena f1 again at a smaller scale, Marcus m1
-  again at a larger scale.
+- Six NPCs on the dance floor, at the bar, at VIP tables and near
+  the DJ stage, cycling four Rocketbox models gender-matched:
+  Maya f1, Jordan m1, Sofia f2, Andre m2, Lena f1 again at a
+  smaller scale, Marcus m1 again at a larger scale. They wander
+  between waypoints, pause, dance, and two carry glowing
+  bottle-service signs. The NPC in an open chat stops and faces
+  the player.
 - Left thumbstick moves the player on the floor plane, clamped to the
   room. Dragging elsewhere orbits the camera around the player.
   Camera follows the player and is clamped inside the room shell.
@@ -81,15 +112,25 @@ No iOS 27-only APIs are used.
   NPC roots, the Mixamo base swaps onto the player root. The HUD
   status line shows what is live: Club and cast loaded, a partial
   fallback note, or Procedural fallback.
-- Character scale is normalised from the model bounds to about
-  1.75 metres with feet at the floor. Club scale is normalised to
-  the 16 metre room width, matching movement clamping.
+- Character scale is normalised from model bounds to about 1.75
+  metres with feet at the floor, offsets clamped so bad bounds
+  cannot move a character off the floor. Club scale is normalised
+  to the ClubLayout 40 metre room width, centred on the origin
+  with floor at y = 0, and the HUD status shows the scaled club
+  size so a wrong export is visible on the phone.
 - Animation clips ship one USDZ per clip, because RealityKit
   collapses multiple NLA actions in one USDZ into a single baked
-  animation. The idle file doubles as the base model; dance and
-  walk clips from their own files play on it. That needs matching
-  skeleton joint names across a character's files or it stays in
-  rest pose. Cast files, built in velvet-club-assets/
+  animation. Each clip file loads as its own full entity instance
+  per character and plays the animation inside itself. Playing a
+  clip extracted from one file on a clone from another file left
+  the cast in rest pose on device, so that route is gone. If no
+  clip is found in any loaded cast file, the HUD status says NO
+  CLIPS FOUND instead of failing silently.
+- Export request for the asset worker: npc-f1-walk.usdz,
+  npc-f2-walk.usdz, npc-m1-walk.usdz, npc-m2-walk.usdz, same
+  Rocketbox rigs and walk cycle as the player walk, feet at
+  y = 0, horizontal root motion stripped. Code already loads
+  these names; until they exist NPCs move with idle visuals. Cast files, built in velvet-club-assets/
   final_characters: npc-f1-idle, npc-f1-dance, npc-f2-idle,
   npc-f2-dance, npc-m1-idle, npc-m1-dance, npc-m2-idle,
   npc-m2-dance, player-female-idle, player-female-dance,
@@ -106,10 +147,10 @@ No iOS 27-only APIs are used.
 ## Cast and club assets
 
 Run `./copy-assets.sh` from this folder before building. It copies
-velvet-club-opt.usdz from ../velvet-club-assets and the fourteen
-cast USDZ files from ../velvet-club-assets/final_characters into
-Velvet Club/Assets3D, and removes the old MPFB character files
-from the bundle folder. Their sources stay on disk in
+the big club, named NPC idle/dance/walk, player hires, crowd
+variants, sign and bucket props, FX and the EXR environment
+into Velvet Club/Assets3D, and removes stale files no longer
+shipped. Their sources stay on disk in
 velvet-club-assets. The file-system-synchronized project group
 puts the copies in the app bundle with no project edit. Any
 missing or unparseable file falls back per asset, never a blank
@@ -148,19 +189,18 @@ for the first Mac runner build and Allen's phone.
   `look(at:from:relativeTo:)`. This is the standard RealityKit
   pattern but is unverified in this scaffold. If the first build
   shows a fixed or wrong camera, this is the first place to look.
-- `MeshResource.generateCapsule(height:radius:)` height is assumed
-  to be the total capsule height. If it is the cylinder section
-  height instead, avatars will look taller than intended, not broken.
-- `MeshResource.generateCylinder` was avoided because its
-  availability is less certain. Discs are squashed spheres.
+- Capsule fallback figures are cylinder plus sphere caps.
+  generateCapsule does not exist in MeshResource; that was a
+  first-build compile error, fixed.
 - Emissive look uses `UnlitMaterial` rather than
   `PhysicallyBasedMaterial` emissive properties, which are less
   certain across versions. Neon and tiles are unlit, so they read
   even if the scene lights are weaker than expected.
-- Light intensities (directional 2500, point 7000, attenuation
-  radius 11) are educated values, not measured. The room may render
-  too dark or too bright on first run. One-line changes in
-  `ClubScene.addLights`.
+- Light values come from REALISM.md and are starting values,
+  tune on device. EnvironmentResource(fromImage:) with EXR,
+  ImageBasedLightComponent and receiver, AnimationPlayback
+  Controller speed and time, and Entity.convert(position:from:)
+  are documented RealityKit APIs, compile check still pending.
 - `SimpleMaterial(color:roughness:isMetallic:)` and
   `PointLightComponent(color:intensity:attenuationRadius:)` are
   long-standing RealityKit APIs, expected to compile as written.
