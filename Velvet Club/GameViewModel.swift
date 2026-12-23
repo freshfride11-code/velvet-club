@@ -356,7 +356,6 @@ final class GameViewModel: NSObject, ObservableObject {
             }
 
             assetStatus = "Loading lighting and FX"
-            await loadEnvironmentLighting(into: root)
             if let fx = await AssetLoader.load(named: "fx-haze-lasers") {
                 // FX origin is dance floor centre in venue
                 // space. App dance centre is z -2.
@@ -432,23 +431,6 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         walk(holder)
         clubTileGroups.sort { $0.name < $1.name }
-    }
-
-    /// Image based lighting from the club environment EXR.
-    /// Fill and reflection colour only, intensityExponent 0.6
-    /// per REALISM.md. Failure keeps point lights only.
-    private func loadEnvironmentLighting(into root: Entity) async {
-        guard let url = Bundle.main.url(
-            forResource: "club-env-1024", withExtension: "exr"),
-            let resource = try? await EnvironmentResource(fromImage: url)
-        else { return }
-        let light = Entity()
-        light.name = "clubIBL"
-        light.components.set(ImageBasedLightComponent(
-            source: .single(resource), intensityExponent: 0.6))
-        root.addChild(light)
-        root.components.set(ImageBasedLightReceiverComponent(
-            imageBasedLight: light))
     }
 
     /// Bottle buckets on VIP tables and the bar counter.

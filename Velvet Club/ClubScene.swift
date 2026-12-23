@@ -235,8 +235,8 @@ enum ClubScene {
         addTableSection(to: root, at: SIMD3<Float>(12, 0, 12.5),
                         benchOffset: SIMD3<Float>(0, 0, 2.1), index: 5)
         // Standing tables near the dance floor corners
-        for (index, spot) in [(-13.0, -10.0), (13.0, -10.0),
-                              (-11.0, 8.5), (11.0, 8.5)] as [(Float, Float)] {
+        for (index, spot) in ([(-13.0, -10.0), (13.0, -10.0),
+                              (-11.0, 8.5), (11.0, 8.5)] as [(Float, Float)]).enumerated() {
             addStandingTable(to: root, at: SIMD3<Float>(spot.0, 0, spot.1),
                              index: index)
         }
@@ -326,8 +326,9 @@ enum ClubScene {
     // Four point lights maximum, no white directional wash.
     // Green key over the dance floor, magenta and cyan fills,
     // warm DJ light. GameViewModel pulses intensity on the
-    // beat and keeps these colours. Image based lighting from
-    // club-env-1024.exr is added by GameViewModel as fill.
+    // beat and keeps these colours. No image based lighting:
+    // its initializer differs across OS versions and failed
+    // the run 3 compile, point lights carry the room.
     // Previous rig was six 26000 intensity lights cycling
     // every colour plus a white directional, which washed the
     // room pastel and flattened the cast.
