@@ -301,17 +301,20 @@ def check_swift() -> dict:
     for needle in (
         "DeviceProfile.swift in Sources",
         "MemoryBudget.swift in Sources",
-        "CODE_SIGN_ENTITLEMENTS",
-        "VelvetClub.entitlements",
     ):
         if needle not in pbx:
             result["errors"].append(f"project.pbxproj missing {needle}")
-    entitlements = SWIFT / "VelvetClub.entitlements"
-    if not entitlements.exists():
-        result["errors"].append("VelvetClub.entitlements is missing")
-    elif "com.apple.developer.kernel.increased-memory-limit" not in entitlements.read_text():
+    for forbidden in (
+        "CODE_SIGN_ENTITLEMENTS",
+        "VelvetClub.entitlements",
+        "com.apple.developer.kernel.increased-memory-limit",
+    ):
+        if forbidden in pbx:
+            result["errors"].append(
+                f"project.pbxproj still references {forbidden}")
+    if (SWIFT / "VelvetClub.entitlements").exists():
         result["errors"].append(
-            "entitlements missing increased-memory-limit")
+            "VelvetClub.entitlements must be removed for Ad Hoc signing")
     return result
 
 
