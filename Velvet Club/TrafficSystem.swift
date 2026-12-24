@@ -290,9 +290,8 @@ final class TrafficSystem {
                     if gap < 2.2 { target = 0 }
                 }
             }
-            let stopXs = car.direction > 0
-                ? Self.eastboundStopXs : Self.westboundStopXs
-            let toStop = stopXs
+            let stopLines: [Float] = car.direction > 0 ? Self.eastboundStopXs : Self.westboundStopXs
+            let toStop = stopLines
                 .map { ($0 - car.x) * car.direction
                     - car.length / 2 }
                 .filter { $0 > -1 }
