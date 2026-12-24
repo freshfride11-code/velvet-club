@@ -161,8 +161,8 @@ final class TrafficSystem {
     /// each car owns its hierarchy and wheel pivots.
     func loadMovingWave(
         limit: Int, staggerMs: UInt64,
-        breadcrumb: (String) -> Void,
-        shouldContinue: () -> Bool
+        breadcrumb: @escaping (String) -> Void,
+        shouldContinue: @escaping () -> Bool
     ) async {
         guard !loadingWave else { return }
         loadingWave = true
@@ -244,8 +244,8 @@ final class TrafficSystem {
     /// static street layout never covered.
     func loadParkedCars(
         staggerMs: UInt64,
-        breadcrumb: (String) -> Void,
-        shouldContinue: () -> Bool
+        breadcrumb: @escaping (String) -> Void,
+        shouldContinue: @escaping () -> Bool
     ) async {
         guard !loadingWave else { return }
         loadingWave = true

@@ -331,8 +331,8 @@ final class PlayerCarSystem {
     /// later through loadShowroom. Breadcrumb fires
     /// before the file loads.
     func loadOwnedCar(
-        breadcrumb: (String) -> Void,
-        shouldContinue: () -> Bool
+        breadcrumb: @escaping (String) -> Void,
+        shouldContinue: @escaping () -> Bool
     ) async {
         loadStarted = true
         if !dealershipSignAdded {
@@ -350,8 +350,8 @@ final class PlayerCarSystem {
     /// as traffic, so the bays are never empty.
     func loadShowroom(
         staggerMs: UInt64,
-        breadcrumb: (String) -> Void,
-        shouldContinue: () -> Bool
+        breadcrumb: @escaping (String) -> Void,
+        shouldContinue: @escaping () -> Bool
     ) async {
         guard !loadingShowroom else { return }
         loadingShowroom = true
