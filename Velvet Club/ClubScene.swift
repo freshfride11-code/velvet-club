@@ -142,9 +142,29 @@ enum ClubScene {
         (SIMD3<Float>(10, 5.6, 14.6), SIMD3<Float>(6, 0.14, -9), laserGreen, SIMD3<Float>(-2.0, 0, 1.4), 0.62, 4.6, 0.032)
     ]
 
+    /// Active lasers capped at 16, spread across stage,
+    /// centre, truss, wall and back layers so the whole
+    /// club still reads, with fewer entities and shared
+    /// materials at install time. GameViewModel sweeps
+    /// against this list, never the full rig table.
+    static let laserActiveRig: [(origin: SIMD3<Float>,
+                            target: SIMD3<Float>,
+                            color: UIColor,
+                            sweep: SIMD3<Float>,
+                            speed: Float, phase: Float,
+                            thickness: Float)] =
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 17, 20, 22, 24]
+            .map { laserRig[$0] }
+
     /// Procedural room, animated effects and lights. The room
     /// sits in a named group so GameViewModel can hide it when
     /// the Blender club USDZ loads. Effects and lights stay.
+    /// Launch-safe build: room geometry and two point
+    /// lights only. No tiles, moving heads, lasers or
+    /// layered effects, so no effect shader compiles
+    /// beside the first character skeleton. Effects
+    /// install later, staggered, behind gameplay via
+    /// the add*Effects calls below.
     static func build() -> Entity {
         let root = Entity()
         let procedural = Entity()
@@ -156,12 +176,24 @@ enum ClubScene {
         addNeonStrips(to: procedural)
         addTrusses(to: procedural)
         root.addChild(procedural)
+        addLights(to: root, limit: 2)
+        return root
+    }
+
+    /// Effect installs, one group at a time so the
+    /// caller can breadcrumb and yield between groups.
+    static func addTileAndHeadEffects(to root: Entity) {
         addDanceFloorTiles(to: root)
         addMovingHeads(to: root)
+    }
+
+    static func addLaserEffects(to root: Entity) {
         addLasers(to: root)
+    }
+
+    static func addLayeredEffects(to root: Entity) {
         addLayeredStageLights(to: root)
-        addLights(to: root)
-        return root
+        addLights(to: root, limit: 4, skip: 2)
     }
 
     // MARK: - Helpers
@@ -301,12 +333,21 @@ enum ClubScene {
         let fixtureMaterial = SimpleMaterial(
             color: furnitureColor, roughness: 0.85,
             isMetallic: false)
-        for (index, spec) in laserRig.enumerated() {
+        // Three shared beam materials for all 16 lasers.
+        // One material per beam forced 25 separate
+        // pipeline states at scene build.
+        let beamMaterials: [UIColor: UnlitMaterial] = [
+            laserGreen: UnlitMaterial(color: laserGreen),
+            laserMagenta: UnlitMaterial(color: laserMagenta),
+            laserCyan: UnlitMaterial(color: laserCyan)
+        ]
+        for (index, spec) in laserActiveRig.enumerated() {
             let pivot = Entity()
             pivot.name = String(format: "laser_%02d", index)
             pivot.position = spec.origin
             aim(pivot, from: spec.origin, at: spec.target)
-            let material = UnlitMaterial(color: spec.color)
+            let material = beamMaterials[spec.color]
+                ?? UnlitMaterial(color: spec.color)
             let holder = Entity()
             holder.name = String(
                 format: "laserHolder_%02d", index)
@@ -705,8 +746,10 @@ enum ClubScene {
          UIColor(red: 1.0, green: 0.62, blue: 0.25, alpha: 1), 2200, 12)
     ]
 
-    private static func addLights(to root: Entity) {
-        for spec in lightRig {
+    private static func addLights(to root: Entity,
+                                  limit: Int = 4,
+                                  skip: Int = 0) {
+        for spec in lightRig.dropFirst(skip).prefix(limit - skip) {
             let light = Entity()
             light.name = spec.name
             light.components.set(PointLightComponent(
