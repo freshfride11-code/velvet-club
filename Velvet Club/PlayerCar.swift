@@ -305,7 +305,7 @@ final class PlayerCarSystem {
             holder.name = "showroomCar_\(kind.rawValue)"
             if let model = await AssetLoader.load(
                 named: kind.assetName) {
-                RenderPolish.polishLoadedAsset(model, venue: .street)
+                RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
             } else {
                 holder.addChild(Self.makeFallbackCar(kind: kind))
@@ -340,7 +340,7 @@ final class PlayerCarSystem {
             holder.name = "ownedCar_\(kind.rawValue)"
             if let model = await AssetLoader.load(
                 named: kind.assetName) {
-                RenderPolish.polishLoadedAsset(model, venue: .street)
+                RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
             } else {
                 holder.addChild(Self.makeFallbackCar(kind: kind))
@@ -357,7 +357,10 @@ final class PlayerCarSystem {
 
     private func collectWheels(in root: Entity) {
         func walk(_ entity: Entity) {
-            if entity.name.hasPrefix("TrafficWheel") {
+            if entity.name == "TrafficWheelFL"
+                || entity.name == "TrafficWheelFR"
+                || entity.name == "TrafficWheelRL"
+                || entity.name == "TrafficWheelRR" {
                 wheels.append((
                     entity, entity.orientation,
                     entity.name == "TrafficWheelFL"

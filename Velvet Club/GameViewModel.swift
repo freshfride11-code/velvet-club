@@ -1242,6 +1242,7 @@ final class GameViewModel: NSObject, ObservableObject {
                          daylight: daylight,
                          playerPosition: playerPosition,
                          elapsed: dt)
+        RooftopFire.update(elapsed: elapsed, venue: currentVenue)
         updatePlayer(dt: dt)
         updateNPCs(dt: dt)
         updateEffects()
@@ -1848,6 +1849,9 @@ extension GameViewModel {
                         cityEnvironment.applyTimeOfDay(
                             to: loaded.holder)
                     }
+                    if venue == .rooftop {
+                        RooftopFire.install(on: loaded.holder)
+                    }
                     note = loaded.boundsNote
                 } else {
                     let fallback = VenueScene.makeFallbackRoom(
@@ -1855,6 +1859,9 @@ extension GameViewModel {
                     fallback.isEnabled = false
                     root.addChild(fallback)
                     venueHolders[venue] = fallback
+                    if venue == .rooftop {
+                        RooftopFire.install(on: fallback)
+                    }
                     note = "\(venue.assetName) missing, fallback room"
                 }
             }

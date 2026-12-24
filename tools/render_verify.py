@@ -56,6 +56,13 @@ def add_point(name, loc, colour, energy):
 
 
 def import_usd(path):
+    # Blender's USD importer extracts every car atlas to the same
+    # diffuse.jpg / orm.jpg / normal.jpg names and then reuses the
+    # first image. Rename already-loaded maps so each car keeps its
+    # own paint, glass, and ORM textures.
+    for image in bpy.data.images:
+        if image.name in ("diffuse.jpg", "orm.jpg", "normal.jpg", "alloy-spokes.jpg"):
+            image.name = "kept-" + image.name
     before = set(bpy.data.objects)
     bpy.ops.wm.usd_import(filepath=path)
     return [obj for obj in bpy.data.objects if obj not in before]
@@ -116,19 +123,54 @@ def render(path, cam, look, lens=28, res=(1600, 900)):
     print("WROTE", path, flush=True)
 
 
+def place_car(kind, location, yaw=0.0):
+    objects = import_usd(os.path.join(ASSETS, f"traffic-{kind}.usdz"))
+    return place_roots(objects, location, yaw=yaw)
+
+
+def dress_street_cars():
+    # App parked z maps to Blender y = -z. Mix SUVs, sedans, coupes.
+    place_car("luxury-suv", (-8.4, -4.05, 0.0), yaw=0.0)
+    place_car("luxury-sedan", (-2.6, -4.05, 0.0), yaw=0.0)
+    place_car("coupe", (3.4, -4.05, 0.0), yaw=0.0)
+    place_car("supercar", (8.8, -9.95, 0.0), yaw=3.1416)
+    place_car("suv", (-14.2, -9.95, 0.0), yaw=3.1416)
+
+
 def shot_street_wide():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     import_usd(os.path.join(ASSETS, "venue-street.usdz"))
+    dress_street_cars()
     setup_world()
     add_sun()
     add_point("Neon", (0.0, 3.2, 3.4), (1.0, 0.18, 0.55), 2200)
     add_point("Lamp", (5.5, -2.7, 5.4), (1.0, 0.72, 0.38), 1100)
     add_scale_figure((1.7, 1.5, 0.0))
     render(
-        os.path.join(OUT, "velvet_street_wide_dusk.png"),
+        os.path.join(OUT, "velvet_street_wide_v2.png"),
         cam=(12.5, -11.5, 3.4),
         look=(0.0, 2.4, 2.6),
         lens=24,
+    )
+
+
+def shot_street_cars():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    import_usd(os.path.join(ASSETS, "venue-street.usdz"))
+    place_car("luxury-suv", (-3.6, -4.15, 0.0), yaw=0.15)
+    place_car("luxury-sedan", (1.4, -4.15, 0.0), yaw=0.05)
+    place_car("coupe", (6.2, -4.15, 0.0), yaw=-0.08)
+    place_car("supercar", (2.2, -9.7, 0.0), yaw=3.05)
+    setup_world()
+    add_sun(energy=3.0)
+    add_point("Neon", (0.0, 3.1, 3.2), (1.0, 0.15, 0.55), 1800)
+    add_point("Lamp", (-4.0, -2.7, 5.4), (1.0, 0.72, 0.38), 900)
+    add_scale_figure((-6.4, -1.6, 0.0))
+    render(
+        os.path.join(OUT, "velvet_street_cars_variety.png"),
+        cam=(8.6, -12.4, 2.15),
+        look=(1.2, -4.4, 0.85),
+        lens=28,
     )
 
 
@@ -158,12 +200,22 @@ def shot_rooftop():
     add_sun(energy=2.8, colour=(1.0, 0.58, 0.36), rot=(62, 0, 20))
     add_point("Pool", (-12.0, -2.0, 1.4), (0.15, 0.85, 0.95), 1600)
     add_point("Lantern", (2.0, 1.0, 1.6), (1.0, 0.7, 0.35), 600)
+    # USD Y is Blender Y after import of the Z-up venue. Pits sit at
+    # (0.5, 1.5) and (5.5, -2.5) in the rooftop file.
+    add_point("FireA", (0.5, 1.5, 1.05), (1.0, 0.42, 0.08), 900)
+    add_point("FireB", (5.5, -2.5, 1.05), (1.0, 0.38, 0.06), 900)
     add_scale_figure((0.4, -6.5, 0.0))
     render(
-        os.path.join(OUT, "velvet_rooftop_pool_skyline.png"),
+        os.path.join(OUT, "velvet_rooftop_skyline_v2.png"),
         cam=(11.5, -15.5, 3.6),
         look=(-6.0, -1.0, 1.3),
         lens=26,
+    )
+    render(
+        os.path.join(OUT, "velvet_rooftop_firepits.png"),
+        cam=(8.4, -6.8, 1.85),
+        look=(2.6, -0.4, 0.85),
+        lens=32,
     )
 
 
@@ -186,7 +238,6 @@ def shot_club():
 
 
 if __name__ == "__main__":
+    shot_street_cars()
     shot_street_wide()
-    shot_street_close()
     shot_rooftop()
-    shot_club()

@@ -50,21 +50,34 @@ enum RenderPolish {
     /// shipped chrome-like: cast skin and cloth lose metal,
     /// glass becomes translucent, wet floors keep a tight
     /// roughness so neon and lamps read in the reflection.
-    static func polishLoadedAsset(_ root: Entity, venue: Venue?) {
+    static func polishLoadedAsset(_ root: Entity, venue: Venue?,
+                                  vehicle: Bool = false) {
         walk(root) { model in
             guard var component = model.model else { return }
             component.materials = component.materials.map { material in
-                polish(material, entityName: model.name, venue: venue)
+                polish(material, entityName: model.name, venue: venue,
+                       vehicle: vehicle)
             }
             model.model = component
         }
     }
 
+    /// Cars ship with authored CarPaint. Keep that colour, metal
+    /// and roughness. The cast-skin pass keys off the USD body
+    /// name and would otherwise flatten luxury paint to matte grey.
+    static func preserveCarPaint(_ root: Entity) {
+        polishLoadedAsset(root, venue: .street, vehicle: true)
+    }
+
     private static func polish(_ material: RealityKit.Material,
                                entityName: String,
-                               venue: Venue?) -> RealityKit.Material {
+                               venue: Venue?,
+                               vehicle: Bool) -> RealityKit.Material {
         let label = (entityName + " " + materialName(material)).lowercased()
         if var pbr = material as? PhysicallyBasedMaterial {
+            if vehicle || isVehicleSurface(label) {
+                return pbr
+            }
             if isGlass(label) {
                 pbr.blending = .transparent(
                     opacity: .init(scale: glassOpacity(for: venue)))
@@ -88,6 +101,13 @@ enum RenderPolish {
 
     private static func isGlass(_ label: String) -> Bool {
         label.contains("glass") && !label.contains("window")
+    }
+
+    private static func isVehicleSurface(_ label: String) -> Bool {
+        let keys = ["carpaint", "tirerubber", "alloyrim", "trafficwheel"]
+        if keys.contains(where: { label.contains($0) }) { return true }
+        // Traffic USDZ body prim is named Body. Do not treat it as cast skin.
+        return label.split(separator: " ").contains("body")
     }
 
     private static func isCastSurface(_ label: String) -> Bool {

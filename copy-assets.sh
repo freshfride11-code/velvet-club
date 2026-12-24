@@ -80,7 +80,9 @@ for name in traffic-race.usdz traffic-supercar.usdz \
             traffic-suv.usdz traffic-pickup.usdz \
             traffic-hatchback.usdz traffic-sedan.usdz \
             traffic-convertible.usdz traffic-taxi.usdz \
-            traffic-police.usdz traffic-van.usdz; do
+            traffic-police.usdz traffic-van.usdz \
+            traffic-coupe.usdz traffic-luxury-suv.usdz \
+            traffic-luxury-sedan.usdz; do
     copy_one "$SRC/cars/$name" "$name"
 done
 
