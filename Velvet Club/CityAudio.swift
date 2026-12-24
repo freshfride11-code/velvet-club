@@ -17,7 +17,8 @@ import AVFoundation
 import Foundation
 import simd
 
-final class CityAudio {
+/// All access is from the main queue, matching the game loop.
+final class CityAudio: @unchecked Sendable {
 
     // MARK: - Players
 
@@ -58,20 +59,45 @@ final class CityAudio {
         nightPlayer?.play()
         clubPlayer?.play()
 
+        // `addObserver(..., queue:using:)` takes a
+        // `@Sendable` closure, which Swift 6 treats as
+        // nonisolated even with `queue: .main`. Hop back
+        // onto the main actor before touching players.
         NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: session, queue: .main) { [weak self] note in
-            self?.handleInterruption(note)
+            // Notification is not Sendable. Read the
+            // interruption type before the actor hop.
+            let typeValue = note.userInfo?[
+                AVAudioSessionInterruptionTypeKey] as? UInt
+            Self.runOnMainActor {
+                self?.handleInterruption(typeValue: typeValue)
+            }
         }
         NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification,
             object: session, queue: .main) { [weak self] _ in
-            self?.resume()
+            Self.runOnMainActor {
+                self?.resume()
+            }
         }
     }
 
-    private func handleInterruption(_ note: Notification) {
-        let typeValue = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+    /// `queue: .main` delivers on the main thread, so the
+    /// actor hop can stay synchronous.
+    private static func runOnMainActor(
+        _ body: @escaping @MainActor () -> Void
+    ) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(body)
+        } else {
+            Task { @MainActor in
+                body()
+            }
+        }
+    }
+
+    private func handleInterruption(typeValue: UInt?) {
         let type = typeValue.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
         if type == .ended {
             try? AVAudioSession.sharedInstance().setActive(true)
