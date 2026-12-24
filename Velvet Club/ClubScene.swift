@@ -400,7 +400,7 @@ enum ClubScene {
         // rest, GameViewModel flashes them brief and rare:
         // strobe accent on the beat every few seconds,
         // blinders a short warm wash, never rapid flashing.
-        for (index, x) in [-6.0, 6.0] as [Float] {
+        for (index, x) in ([-6.0, 6.0] as [Float]).enumerated() {
             let panel = box(
                 size: SIMD3<Float>(0.9, 0.28, 0.10),
                 at: SIMD3<Float>(x, 2.7, -11.15),
@@ -408,7 +408,7 @@ enum ClubScene {
                 unlit: true, name: "strobe_\(index)")
             root.addChild(panel)
         }
-        for (index, x) in [-8.0, 8.0] as [Float] {
+        for (index, x) in ([-8.0, 8.0] as [Float]).enumerated() {
             let panel = box(
                 size: SIMD3<Float>(1.3, 0.42, 0.12),
                 at: SIMD3<Float>(x, 6.25, -6),
