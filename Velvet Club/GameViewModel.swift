@@ -1055,7 +1055,7 @@ final class GameViewModel: NSObject, ObservableObject {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 16_000_000)
             guard let root = sceneRoot else { return }
-            func crumb(_ stage: String, _ progress: Double) {
+            @MainActor func crumb(_ stage: String, _ progress: Double) {
                 setLoading(progress, stage)
             }
             func yieldMs(_ ms: UInt64) async {

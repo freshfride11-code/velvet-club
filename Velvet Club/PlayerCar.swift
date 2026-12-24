@@ -254,7 +254,7 @@ final class PlayerCarSystem {
     /// facing east with a clear pull-out into the
     /// eastbound lane. The north curb gaps are parallel
     /// parking slots a car cannot turn out of.
-    static let deliveryBay = SIMD3<Float>(30, 0, 9.95)
+    nonisolated static let deliveryBay = SIMD3<Float>(30, 0, 9.95)
 
     private(set) var state: OwnedCarState
     private(set) var speed: Float = 0
