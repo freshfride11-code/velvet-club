@@ -37,6 +37,13 @@ MAX_TRIS = {
     "npc-": 8_000,
     "crowd-": 5_000,
 }
+ANIMATION_SUFFIXES = ("-walk.usdz", "-dance.usdz", "-sit.usdz", "-signwalk.usdz")
+
+
+def is_animation_clip(name: str) -> bool:
+    if not name.startswith(("npc-", "player-")):
+        return False
+    return any(name.endswith(suffix) for suffix in ANIMATION_SUFFIXES)
 
 
 def budget_for(name: str, table: dict, default: int) -> int:
@@ -138,7 +145,15 @@ def inspect_usdz(path: Path) -> dict:
         item["errors"].append(
             f"skin influences exceed 4 (max {max_inf}, verts {over4})")
     max_tris = budget_for(path.name, MAX_TRIS, 50_000)
-    if tris > max_tris:
+    if is_animation_clip(path.name):
+        if meshes != 0 or tris != 0:
+            item["errors"].append(
+                "animation clip still embeds mesh geometry")
+        anims = sum(1 for prim in stage.Traverse()
+                    if prim.IsA(UsdSkel.Animation))
+        if anims < 1:
+            item["errors"].append("animation clip has no SkelAnimation")
+    elif tris > max_tris:
         item["errors"].append(f"triangle count {tris} exceeds {max_tris}")
     if path.name.startswith("traffic-"):
         needed = {"TrafficWheelFL", "TrafficWheelFR",
@@ -166,6 +181,9 @@ def inspect_usdz(path: Path) -> dict:
                         f"{name} is {image.size}, cap {max_dim}")
     item["textures"] = textures
     item["gpu_tex_mb"] = round(gpu / 1e6, 2)
+    if is_animation_clip(path.name) and textures:
+        item["errors"].append(
+            "animation clip still embeds duplicate textures")
     if path.name.startswith("traffic-"):
         if any(Path(t["name"]).name.lower() in {"diffuse.jpg", "normal.jpg", "orm.jpg"}
                for t in textures):
@@ -212,10 +230,22 @@ def check_swift() -> dict:
             "handleMemoryWarning",
             "venueNPCLoadGeneration",
             "memoryPressureActive",
+            "os_proc_available_memory",
+            "loadAnimationClip",
+            "loadRigClone",
         ],
         "AssetLoader.swift": [
             "loadCarInstance",
             "purgeCarCache",
+            "loadAnimationClip",
+            "loadRigClone",
+        ],
+        "MemoryBudget.swift": [
+            "os_proc_available_memory",
+        ],
+        "ClubScene.swift": [
+            "sharedBoxMesh",
+            "sharedUnlit",
         ],
         "TrafficSystem.swift": [
             "loadCarInstance",
@@ -251,6 +281,13 @@ def check_swift() -> dict:
         result["errors"].append("launch stream is missing post-await club guards")
     if "currentVenue == venue" not in gvm:
         result["errors"].append("venue NPC loads lack venue guards")
+    if "os_proc_available_memory" not in (
+            SWIFT / "MemoryBudget.swift").read_text():
+        result["errors"].append(
+            "MemoryBudget.swift missing os_proc_available_memory")
+    if "hasMemoryHeadroom" not in gvm:
+        result["errors"].append(
+            "launch stream is missing memory headroom checks")
     return result
 
 

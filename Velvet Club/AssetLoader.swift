@@ -8,19 +8,19 @@
 //  never blank. Asset files are copied in by copy-assets.sh from
 //  the velvet-club-assets folder before a build.
 //
-//  Animation rule learned on device: a clip extracted from one
-//  USDZ and played on a cloned entity from another file does not
-//  move the character. The character stood in rest pose while the
-//  HUD said the cast loaded. So each clip file now loads as its
-//  own full entity instance, one instance per character per clip,
-//  no cloning, and the clip plays on the exact hierarchy it was
-//  loaded with. State changes swap which instance is visible.
+//  Character rule: idle USDZ files carry the skinned mesh,
+//  textures and idle clip. Walk, dance, sit and signwalk
+//  packages carry skeleton plus animation only. The loader
+//  parses each idle rig once, clones it per person, extracts
+//  AnimationResource from clip files, then drops the temporary
+//  parsed tree so RealityKit can reclaim parse memory.
 //
 
 import Foundation
 import RealityKit
 import simd
 
+@MainActor
 enum AssetLoader {
 
     static let clubName = "velvet-club-opt"
@@ -30,84 +30,114 @@ enum AssetLoader {
         case idle, dance, walk, sit, signWalk
     }
 
-    /// One character with a separate loaded entity per clip.
-    /// Each entity carries its own mesh, skeleton and animation,
-    /// so playback never crosses files or clones. A missing clip
-    /// file leaves that slot nil and the caller falls back to
-    /// idle, then to the capsule.
+    /// One character with a shared idle rig plus extracted
+    /// animation clips. Clip files no longer stay resident
+    /// as full entity trees.
     struct CharacterVisual {
         var idle: Entity?
-        var dance: Entity?
-        var walk: Entity?
-        var sit: Entity?
-        var signWalk: Entity?
+        var dance: AnimationResource?
+        var walk: AnimationResource?
+        var sit: AnimationResource?
+        var signWalk: AnimationResource?
 
-        func entity(for state: ClipState) -> Entity? {
+        func clip(for state: ClipState) -> AnimationResource? {
             switch state {
-            case .idle: return idle ?? dance ?? walk
-            case .dance: return dance ?? idle ?? walk
-            case .walk: return walk ?? idle ?? dance
-            case .sit: return sit ?? idle ?? dance
-            case .signWalk: return signWalk ?? walk ?? idle
+            case .idle: return nil
+            case .dance: return dance
+            case .walk: return walk
+            case .sit: return sit
+            case .signWalk: return signWalk
             }
         }
 
-        var hasAny: Bool { idle != nil || dance != nil || walk != nil || sit != nil || signWalk != nil }
+        var hasAny: Bool { idle != nil }
     }
 
-    /// Loads idle, dance and walk entities for one character.
-    /// Call this once per character on screen, never share the
-    /// result between two characters: each instance owns its
-    /// skeleton and animation playback.
-    static func loadCharacter(idleName: String, danceName: String,
-                              walkName: String? = nil,
-                              sitName: String? = nil,
-                              signWalkName: String? = nil) async -> CharacterVisual {
-        var visual = CharacterVisual()
-        visual.idle = await load(named: idleName)
-        visual.dance = await load(named: danceName)
-        if let walkName {
-            visual.walk = await load(named: walkName)
-        }
-        if let sitName {
-            visual.sit = await load(named: sitName)
-        }
-        if let signWalkName {
-            visual.signWalk = await load(named: signWalkName)
-        }
-        return visual
-    }
+    /// Rigid and skinned prototypes, parsed once. Clones
+    /// share MeshResource and textures with the prototype.
+    private static var rigPrototypes: [String: Entity] = [:]
+    private static var rigidPrototypes: [String: Entity] = [:]
+    private static var animationClips: [String: AnimationResource] = [:]
+
+    /// Rigid car prototypes, parsed once per street visit.
+    /// RealityKit can clone non-skinned meshes, so traffic,
+    /// parked, showroom and owned cars share one parse per
+    /// kind instead of decoding the same USDZ up to six times.
+    private static var carPrototypes: [String: Entity] = [:]
 
     /// Loads one USDZ from the bundle root. Entity loading is
     /// asynchronous in RealityKit. Returns nil when the file is
     /// absent or RealityKit cannot parse it.
-    @MainActor
     static func load(named name: String) async -> Entity? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "usdz") else {
             return nil
         }
         do {
             let entity = try await Entity(contentsOf: url)
-            // Yield a frame after every USDZ parse. Loading
-            // dozens of skinned files back to back spikes
-            // memory and starves the render loop, which
-            // crashed launch on device. Content is kept,
-            // it simply streams in one file at a time.
-            try? await Task.sleep(nanoseconds: 16_000_000)
+            // Yield after every USDZ parse so the render
+            // loop and Metal reclaim keep up. Clip files
+            // use a longer pause in loadAnimationClip.
+            try? await Task.sleep(nanoseconds: 48_000_000)
             return entity
         } catch {
             return nil
         }
     }
 
-    /// Rigid car prototypes, parsed once per street visit.
-    /// RealityKit can clone non-skinned meshes, so traffic,
-    /// parked, showroom and owned cars share one parse per
-    /// kind instead of decoding the same USDZ up to six times.
-    @MainActor
-    private static var carPrototypes: [String: Entity] = [:]
+    /// Idle / base rig: parse once per file, clone per
+    /// character. Maya and Lena share npc-f1-idle, Jordan
+    /// and Marcus share npc-m1-idle, and venue cast reuse
+    /// the same prototypes.
+    static func loadRigClone(named name: String) async -> Entity? {
+        if let prototype = rigPrototypes[name] {
+            return prototype.clone(recursive: true)
+        }
+        guard let loaded = await load(named: name) else { return nil }
+        rigPrototypes[name] = loaded
+        return loaded.clone(recursive: true)
+    }
 
-    @MainActor
+    /// Rigid props and signs: parse once, clone per instance.
+    static func loadRigidClone(named name: String) async -> Entity? {
+        if let prototype = rigidPrototypes[name] {
+            return prototype.clone(recursive: true)
+        }
+        guard let loaded = await load(named: name) else { return nil }
+        rigidPrototypes[name] = loaded
+        return loaded.clone(recursive: true)
+    }
+
+    /// Parses an animation-only USDZ, keeps the
+    /// AnimationResource, and drops the temporary Entity
+    /// before returning. Never caches the parsed tree.
+    static func loadAnimationClip(named name: String) async -> AnimationResource? {
+        if let cached = animationClips[name] {
+            return cached
+        }
+        guard let url = Bundle.main.url(forResource: name, withExtension: "usdz") else {
+            return nil
+        }
+        do {
+            let entity = try await Entity(contentsOf: url)
+            let clip = animations(in: entity)?.clip
+            // Drop the temporary hierarchy immediately.
+            // Animation USDZ files no longer ship meshes
+            // or textures, but RealityKit still builds a
+            // transient parse graph that must not linger
+            // beside the live cast.
+            for child in Array(entity.children) {
+                child.removeFromParent()
+            }
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            if let clip {
+                animationClips[name] = clip
+            }
+            return clip
+        } catch {
+            return nil
+        }
+    }
+
     static func loadCarInstance(named name: String) async -> Entity? {
         if let prototype = carPrototypes[name] {
             return prototype.clone(recursive: true)
@@ -122,8 +152,17 @@ enum AssetLoader {
     /// Callers on `@objc` selectors or NotificationCenter
     /// callbacks must hop first: those contexts are
     /// `nonisolated` under Swift 6 even on the main thread.
-    @MainActor
     static func purgeCarCache() {
+        carPrototypes.removeAll()
+    }
+
+    /// Drops optional clip and prop prototypes after a
+    /// memory warning. Live clones already in the scene
+    /// keep their shared meshes; the next stream reloads
+    /// from the bundle if headroom returns.
+    static func purgeOptionalCaches() {
+        animationClips.removeAll()
+        rigidPrototypes.removeAll()
         carPrototypes.removeAll()
     }
 
@@ -136,6 +175,24 @@ enum AssetLoader {
                                  timeOffset: TimeInterval = 0) -> Bool {
         return startOwnAnimation(in: entity, speed: speed,
                                  timeOffset: timeOffset) != nil
+    }
+
+    /// Plays an extracted clip on the live idle rig. Joint
+    /// names match across idle / walk / dance / sit /
+    /// signwalk packages for every NPC and player body.
+    @discardableResult
+    static func playClip(_ clip: AnimationResource,
+                         on entity: Entity,
+                         speed: Float = 1,
+                         timeOffset: TimeInterval = 0) -> Bool {
+        let owner = animations(in: entity)?.owner ?? entity
+        let controller = owner.playAnimation(
+            clip.repeat(), transitionDuration: 0.2)
+        controller.speed = speed
+        if timeOffset > 0 {
+            controller.time = timeOffset
+        }
+        return true
     }
 
     /// Same playback, returning the controller so crowd

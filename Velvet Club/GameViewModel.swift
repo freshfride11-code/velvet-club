@@ -19,10 +19,11 @@
 //    16 metre room coordinates put the cast outside the club
 //    mesh that rendered, so the room looked empty and the
 //    characters stood in black void.
-//  - Every character loads its own entity instance per clip
-//    and plays the animation inside that instance. Clips
-//    extracted from one file and played on a clone from
-//    another file left everyone in rest pose, sliding.
+//  - Each character keeps one idle rig. Walk, dance, sit
+//    and signwalk USDZ files now ship skeleton plus clip
+//    only; the loader extracts AnimationResource and drops
+//    the temporary parse tree. Idle rigs clone from one
+//    prototype per file so Maya and Lena share npc-f1.
 //  - Camera is clamped inside the 40 by 30 shell and above
 //    the floor, so it cannot go under the club or through
 //    walls into the void.
@@ -44,54 +45,41 @@ enum PlayerGender: String, Codable {
     case male
 }
 
-/// One character on screen: a root the game moves, one holder
-/// per clip state, only the active holder visible. Playing a
-/// state shows its holder and starts the animation that
-/// shipped inside that holder's own entity.
+/// One character on screen: a root the game moves, one
+/// shared idle rig, and extracted AnimationResources for
+/// walk, dance, sit and signwalk. Clip USDZ trees are
+/// never kept resident.
+@MainActor
 private final class CharacterRig {
     let root = Entity()
-    private var holders: [AssetLoader.ClipState: Entity] = [:]
-    private var clipEntities: [AssetLoader.ClipState: Entity] = [:]
+    private var visualHolder: Entity?
+    private var visualEntity: Entity?
+    private var clips: [AssetLoader.ClipState: AnimationResource] = [:]
     private(set) var state: AssetLoader.ClipState?
     private(set) var hasClipForState = false
     private(set) var anyClipFound = false
     private var capsule: Entity?
 
-    /// Installs loaded clip entities. Returns false when no
-    /// file loaded, so the caller keeps the capsule.
+    /// Installs a cached visual plus any clips already
+    /// extracted. Returns false when no idle rig loaded.
     func install(_ visual: AssetLoader.CharacterVisual,
                  heightScale: Float,
                  polish: Bool = true) -> Bool {
-        guard visual.hasAny else { return false }
-        for child in Array(root.children)
-        where child.name != "clubSign" && child !== capsule {
-            child.removeFromParent()
+        guard let idle = visual.idle else { return false }
+        installIdle(idle, heightScale: heightScale,
+                    polish: polish, startAnimation: false)
+        if let dance = visual.dance {
+            clips[.dance] = dance
         }
-        capsule?.isEnabled = false
-        holders = [:]
-        clipEntities = [:]
-        let pairs: [(AssetLoader.ClipState, Entity?)] = [
-            (.idle, visual.idle), (.dance, visual.dance),
-            (.walk, visual.walk), (.sit, visual.sit),
-            (.signWalk, visual.signWalk)
-        ]
-        for (clipState, entity) in pairs {
-            guard let entity else { continue }
-            let holder = AssetLoader.makeCharacterHolder(
-                from: entity, heightScale: heightScale)
-            holder.isEnabled = false
-            if polish {
-                RenderPolish.polishLoadedAsset(
-                    holder, venue: nil)
-            }
-            root.addChild(holder)
-            holders[clipState] = holder
-            clipEntities[clipState] = entity
-            if AssetLoader.animations(in: entity) != nil {
-                anyClipFound = true
-            }
+        if let walk = visual.walk {
+            clips[.walk] = walk
         }
-        state = nil
+        if let sit = visual.sit {
+            clips[.sit] = sit
+        }
+        if let signWalk = visual.signWalk {
+            clips[.signWalk] = signWalk
+        }
         return true
     }
 
@@ -101,50 +89,80 @@ private final class CharacterRig {
         root.addChild(capsule)
     }
 
-    /// Installs one streamed clip without touching clips
-    /// already resident. Playable-first loading installs
-    /// idle, then walk and dance land behind gameplay.
-    func installClip(_ clipState: AssetLoader.ClipState,
-                     entity: Entity, heightScale: Float,
+    /// Installs the shared idle rig. Walk and other clips
+    /// attach later as AnimationResources on this same mesh.
+    func installIdle(_ entity: Entity, heightScale: Float,
                      polish: Bool = true,
                      startAnimation: Bool = true) {
-        holders[clipState]?.removeFromParent()
+        visualHolder?.removeFromParent()
         let holder = AssetLoader.makeCharacterHolder(
             from: entity, heightScale: heightScale)
-        holder.isEnabled = false
+        holder.isEnabled = true
         if polish {
             RenderPolish.polishLoadedAsset(holder, venue: nil)
         }
         root.addChild(holder)
-        holders[clipState] = holder
-        clipEntities[clipState] = entity
+        visualHolder = holder
+        visualEntity = entity
         capsule?.isEnabled = false
         if AssetLoader.animations(in: entity) != nil {
             anyClipFound = true
+            clips[.idle] = AssetLoader.animations(in: entity)?.clip
         }
         if startAnimation {
-            // Re-show current state so a late dance or walk
-            // clip replaces the idle fallback at once.
+            if let current = state {
+                state = nil
+                show(current)
+            } else {
+                show(.idle)
+            }
+        } else {
+            state = nil
+            holder.isEnabled = true
+        }
+    }
+
+    /// Stores an extracted clip. The temporary animation
+    /// USDZ entity is already gone before this is called.
+    func installAnimation(_ clipState: AssetLoader.ClipState,
+                          clip: AnimationResource,
+                          startAnimation: Bool = true) {
+        clips[clipState] = clip
+        anyClipFound = true
+        if startAnimation {
             if let current = state {
                 state = nil
                 show(current)
             } else {
                 show(clipState)
             }
-        } else {
-            // Launch-safe: only this clip is visible in rest
-            // pose. Leaving every holder enabled stacked two
-            // skinned meshes and doubled GPU skinning work.
-            for (other, otherHolder) in holders {
-                otherHolder.isEnabled = other == clipState
-            }
-            state = nil
-            holder.isEnabled = true
+        }
+    }
+
+    /// Compatibility path used by older call sites that
+    /// still pass a parsed idle entity.
+    func installClip(_ clipState: AssetLoader.ClipState,
+                     entity: Entity, heightScale: Float,
+                     polish: Bool = true,
+                     startAnimation: Bool = true) {
+        if clipState == .idle || visualEntity == nil {
+            installIdle(entity, heightScale: heightScale,
+                        polish: polish,
+                        startAnimation: startAnimation)
+            return
+        }
+        if let clip = AssetLoader.animations(in: entity)?.clip {
+            installAnimation(clipState, clip: clip,
+                             startAnimation: startAnimation)
+        }
+        for child in Array(entity.children) {
+            child.removeFromParent()
         }
     }
 
     func hasClip(_ clipState: AssetLoader.ClipState) -> Bool {
-        holders[clipState] != nil
+        if clipState == .idle { return visualEntity != nil }
+        return clips[clipState] != nil
     }
 
     /// Frees one on-demand clip (dance, sit) after use.
@@ -152,39 +170,36 @@ private final class CharacterRig {
     /// only the LOD and clips in use live in memory.
     func unloadClip(_ clipState: AssetLoader.ClipState) {
         guard clipState != .idle, clipState != .walk,
-              let holder = holders[clipState] else { return }
+              clips[clipState] != nil else { return }
         if state == clipState {
             state = nil
             show(.idle)
         }
-        holder.removeFromParent()
-        holders[clipState] = nil
-        clipEntities[clipState] = nil
+        clips[clipState] = nil
     }
 
     /// Frees every USDZ clip and restores the capsule.
     /// Venue cast unloads on exit and streams back on
     /// entry, so only the current venue cast is resident.
     func unloadClips() {
-        for holder in holders.values {
-            holder.removeFromParent()
-        }
-        holders = [:]
-        clipEntities = [:]
+        visualHolder?.removeFromParent()
+        visualHolder = nil
+        visualEntity = nil
+        clips = [:]
         state = nil
         anyClipFound = false
         hasClipForState = false
         capsule?.isEnabled = true
     }
 
-    /// Shows one clip state and starts its own animation.
-    /// Repeated calls with the same state do nothing, so clips
-    /// are not restarted every frame.
+    /// Shows one clip state and starts its animation on
+    /// the shared idle rig. Repeated calls with the same
+    /// state do nothing, so clips are not restarted every
+    /// frame.
     func show(_ newState: AssetLoader.ClipState) {
         guard newState != state else { return }
         state = newState
-        // Fall back across states when a file is missing: walk
-        // shows idle, dance shows idle, never a blank character.
+        visualHolder?.isEnabled = visualEntity != nil
         let order: [AssetLoader.ClipState]
         switch newState {
         case .walk: order = [.walk, .idle, .dance]
@@ -193,17 +208,16 @@ private final class CharacterRig {
         case .sit: order = [.sit, .idle, .dance]
         case .signWalk: order = [.signWalk, .walk, .idle]
         }
-        var shown: AssetLoader.ClipState?
-        for candidate in order where holders[candidate] != nil {
-            shown = candidate
-            break
-        }
-        for (clipState, holder) in holders {
-            holder.isEnabled = clipState == shown
-        }
         hasClipForState = false
-        if let shown, let entity = clipEntities[shown] {
-            hasClipForState = AssetLoader.playOwnAnimation(in: entity)
+        guard let entity = visualEntity else { return }
+        for candidate in order {
+            if candidate == .idle {
+                hasClipForState = AssetLoader.playOwnAnimation(in: entity)
+                if hasClipForState { return }
+            } else if let clip = clips[candidate] {
+                hasClipForState = AssetLoader.playClip(clip, on: entity)
+                if hasClipForState { return }
+            }
         }
     }
 }
@@ -515,6 +529,8 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         tintOriginalMaterials.removeAll()
         tintOriginalHairScales.removeAll()
+        AssetLoader.purgeOptionalCaches()
+        shedOptionalClubEffects()
         if currentVenue != .street {
             streetLoadGeneration += 1
             traffic.unload()
@@ -804,6 +820,41 @@ final class GameViewModel: NSObject, ObservableObject {
             blue: a.2 + (b.2 - a.2) * blend, alpha: 1)
     }
 
+    /// Live Jetsam headroom in MB from
+    /// `os_proc_available_memory()`. Optional streams
+    /// check this before parsing another USDZ.
+    func availableMemoryMB() -> Double {
+        MemoryBudget.availableMemoryMB()
+    }
+
+    private func hasMemoryHeadroom(
+        for stage: MemoryBudget.Stage) -> Bool {
+        MemoryBudget.allows(stage, residentMB: residentMemoryMB())
+    }
+
+    /// Drops lasers and layered lights under memory
+    /// pressure. Tiles and the four moving-head spots
+    /// stay so the club still reads as a club.
+    private func shedOptionalClubEffects() {
+        for pivot in laserPivots { pivot.removeFromParent() }
+        laserPivots = []
+        for holder in laserHolders { holder.removeFromParent() }
+        laserHolders = []
+        for up in stageUps { up.removeFromParent() }
+        stageUps = []
+        for glow in platformGlows { glow.removeFromParent() }
+        platformGlows = []
+        for halo in ledHalos { halo.removeFromParent() }
+        ledHalos = []
+        for streak in reflections { streak.removeFromParent() }
+        reflections = []
+        for panel in strobes { panel.removeFromParent() }
+        strobes = []
+        for panel in blinders { panel.removeFromParent() }
+        blinders = []
+        clubEffectsInstalled = false
+    }
+
     /// Resident memory of this process in MB, from Mach
     /// task info. The loading screen and optional streams
     /// check this watermark before adding residency:
@@ -867,13 +918,13 @@ final class GameViewModel: NSObject, ObservableObject {
                 onDemandLoading.remove(key)
                 return
             }
-            if let entity = await AssetLoader.load(
+            if hasMemoryHeadroom(for: .secondaryAnimation),
+               let clip = await AssetLoader.loadAnimationClip(
                 named: "player-\(gender.rawValue)-\(stem)"),
                playerGender == gender,
                !memoryPressureActive {
-                playerRig.installClip(
-                    clipState, entity: entity,
-                    heightScale: 1.0, polish: false,
+                playerRig.installAnimation(
+                    clipState, clip: clip,
                     startAnimation: false)
                 applyAppearanceTint()
                 if clipState == .dance, elapsed < danceEndsAt {
@@ -894,22 +945,19 @@ final class GameViewModel: NSObject, ObservableObject {
         guard !npc.carriesSign,
               let brain = npcBrains[npc.id],
               !brain.rig.hasClip(.dance) else { return }
-        let scales: [Float] = [1.0, 1.0, 0.98, 1.02, 0.94, 1.05]
-        let npcIndex = NPCData.all.firstIndex { $0.id == npc.id } ?? 0
-        let heightScale = scales[npcIndex % scales.count]
         let key = "npc-\(npc.id)-dance"
         guard !onDemandLoading.contains(key),
               !memoryPressureActive else { return }
         onDemandLoading.insert(key)
         Task { @MainActor in
-            if let entity = await AssetLoader.load(
+            if hasMemoryHeadroom(for: .secondaryAnimation),
+               let clip = await AssetLoader.loadAnimationClip(
                 named: "npc-\(npc.model.rawValue)-dance"),
                currentVenue == .club,
                !clubResidencyUnloaded,
                !memoryPressureActive,
                let current = npcBrains[npc.id] {
-                current.rig.installClip(.dance, entity: entity,
-                                        heightScale: heightScale)
+                current.rig.installAnimation(.dance, clip: clip)
                 if elapsed < danceEndsAt || npc.dancesOnFloor {
                     current.rig.show(.dance)
                 }
@@ -926,15 +974,14 @@ final class GameViewModel: NSObject, ObservableObject {
         guard !onDemandLoading.contains(key),
               !memoryPressureActive else { return }
         onDemandLoading.insert(key)
-        let scale = brain.placement.scale
         Task { @MainActor in
-            if let entity = await AssetLoader.load(
+            if hasMemoryHeadroom(for: .secondaryAnimation),
+               let clip = await AssetLoader.loadAnimationClip(
                 named: "npc-\(npc.model.rawValue)-dance"),
                venueNPCVenue[npc.id] == currentVenue,
                !memoryPressureActive,
                let current = venueNPCBrains[npc.id] {
-                current.rig.installClip(.dance, entity: entity,
-                                        heightScale: scale)
+                current.rig.installAnimation(.dance, clip: clip)
                 if elapsed < danceEndsAt {
                     current.rig.show(.dance)
                 }
@@ -985,7 +1032,11 @@ final class GameViewModel: NSObject, ObservableObject {
                 root.addChild(loaded.holder)
                 blenderClub = loaded.holder
                 clubUSDZLoaded = true
-                proceduralClub?.isEnabled = false
+                // Drop the procedural room instead of
+                // leaving hundreds of unique box meshes
+                // resident beside the USDZ club.
+                proceduralClub?.removeFromParent()
+                proceduralClub = nil
                 collectClubGroups(in: loaded.holder,
                                   materialPolish: false)
                 clubNote = loaded.boundsNote
@@ -1017,7 +1068,7 @@ final class GameViewModel: NSObject, ObservableObject {
             crumb("Launch: player idle parse "
                 + "player-\(launchGender.rawValue)-idle.usdz",
                 0.22)
-            if let entity = await AssetLoader.load(
+            if let entity = await AssetLoader.loadRigClone(
                 named: "player-\(launchGender.rawValue)-idle"),
                playerGender == launchGender,
                generation == launchStreamGeneration {
@@ -1025,8 +1076,8 @@ final class GameViewModel: NSObject, ObservableObject {
                 var visual = AssetLoader.CharacterVisual()
                 visual.idle = entity
                 playerVisuals = [launchGender: visual]
-                playerRig.installClip(
-                    .idle, entity: entity, heightScale: 1.0,
+                playerRig.installIdle(
+                    entity, heightScale: 1.0,
                     polish: false, startAnimation: false)
                 playerInstalledGender = launchGender
                 await yieldMs(350)
@@ -1040,14 +1091,14 @@ final class GameViewModel: NSObject, ObservableObject {
             crumb("Launch: player walk parse "
                 + "player-\(launchGender.rawValue)-walk.usdz",
                 0.38)
-            if let entity = await AssetLoader.load(
+            if hasMemoryHeadroom(for: .secondaryAnimation),
+               let clip = await AssetLoader.loadAnimationClip(
                 named: "player-\(launchGender.rawValue)-walk"),
                playerInstalledGender == launchGender,
                generation == launchStreamGeneration {
                 crumb("Launch: player walk install", 0.40)
-                playerRig.installClip(
-                    .walk, entity: entity, heightScale: 1.0,
-                    polish: false, startAnimation: false)
+                playerRig.installAnimation(
+                    .walk, clip: clip, startAnimation: false)
                 applyAppearanceTint()
             }
 
@@ -1061,18 +1112,25 @@ final class GameViewModel: NSObject, ObservableObject {
             var castCount = 0
             for npc in sortedCast {
                 guard stillLaunchClub(generation) else { return }
+                if !hasMemoryHeadroom(for: .castIdle) {
+                    crumb("Launch: cast idle deferred, "
+                        + "headroom "
+                        + "\(Int(availableMemoryMB())) MB",
+                        0.50)
+                    break
+                }
                 await yieldMs(300)
                 crumb("Launch: cast idle parse "
                     + "npc-\(npc.model.rawValue)-idle.usdz",
                     0.45)
-                if let entity = await AssetLoader.load(
+                if let entity = await AssetLoader.loadRigClone(
                     named: "npc-\(npc.model.rawValue)-idle"),
                    stillLaunchClub(generation),
                    let brain = npcBrains[npc.id] {
                     crumb("Launch: cast idle install "
                         + npc.id, 0.48)
-                    brain.rig.installClip(
-                        .idle, entity: entity,
+                    brain.rig.installIdle(
+                        entity,
                         heightScale: heightScale(for: npc),
                         polish: false,
                         startAnimation: false)
@@ -1086,23 +1144,28 @@ final class GameViewModel: NSObject, ObservableObject {
             }
             for npc in sortedCast {
                 guard stillLaunchClub(generation) else { return }
+                if !hasMemoryHeadroom(for: .secondaryAnimation) {
+                    crumb("Launch: cast walk deferred, "
+                        + "headroom "
+                        + "\(Int(availableMemoryMB())) MB",
+                        0.62)
+                    break
+                }
                 let stem = npc.carriesSign
                     ? "signwalk" : "walk"
                 await yieldMs(300)
                 crumb("Launch: cast \(stem) parse "
                     + "npc-\(npc.model.rawValue)-\(stem).usdz",
                     0.58)
-                if let entity = await AssetLoader.load(
+                if let clip = await AssetLoader.loadAnimationClip(
                     named: "npc-\(npc.model.rawValue)-\(stem)"),
                    stillLaunchClub(generation),
                    let brain = npcBrains[npc.id] {
                     crumb("Launch: cast \(stem) install "
                         + npc.id, 0.60)
-                    brain.rig.installClip(
+                    brain.rig.installAnimation(
                         npc.carriesSign ? .signWalk : .walk,
-                        entity: entity,
-                        heightScale: heightScale(for: npc),
-                        polish: false,
+                        clip: clip,
                         startAnimation: false)
                 }
             }
@@ -1110,17 +1173,26 @@ final class GameViewModel: NSObject, ObservableObject {
             // Effects last, group by group, after every
             // skeleton is already running.
             guard stillLaunchClub(generation) else { return }
-            await installClubEffectsStaggered(into: root)
+            if hasMemoryHeadroom(for: .effects) {
+                await installClubEffectsStaggered(into: root)
+            } else {
+                crumb("Launch: effects deferred, headroom "
+                    + "\(Int(availableMemoryMB())) MB", 0.70)
+            }
             guard stillLaunchClub(generation) else { return }
 
             crumb("Launch: sign boards parse "
                 + "sign-board.usdz", 0.92)
-            await loadSignBoards()
+            if hasMemoryHeadroom(for: .clubProps) {
+                await loadSignBoards()
+            }
             guard stillLaunchClub(generation) else { return }
             await yieldMs(300)
             crumb("Launch: table props parse "
                 + "bottle-bucket.usdz", 0.96)
-            await loadTableProps(into: root)
+            if hasMemoryHeadroom(for: .clubProps) {
+                await loadTableProps(into: root)
+            }
             guard stillLaunchClub(generation) else { return }
             applyVenueVisibility()
             crumb("Launch: complete", 1.0)
@@ -1142,6 +1214,7 @@ final class GameViewModel: NSObject, ObservableObject {
         guard !clubEffectsInstalled else { return }
         guard currentVenue == .club, !clubResidencyUnloaded
         else { return }
+        guard hasMemoryHeadroom(for: .effects) else { return }
         clubEffectsInstalled = true
         persistBreadcrumb(
             "Effects: tiles and moving heads install",
@@ -1284,7 +1357,7 @@ final class GameViewModel: NSObject, ObservableObject {
         ]
         guard clubPropEntities.isEmpty else { return }
         for spot in spots {
-            if let bucket = await AssetLoader.load(named: "bottle-bucket") {
+            if let bucket = await AssetLoader.loadRigidClone(named: "bottle-bucket") {
                 guard currentVenue == .club,
                       !clubResidencyUnloaded else { return }
                 bucket.name = "clubProp"
@@ -1307,7 +1380,7 @@ final class GameViewModel: NSObject, ObservableObject {
     private func loadSignBoards() async {
         for npc in NPCData.all where npc.carriesSign {
             if signEntities[npc.id] != nil { continue }
-            guard let sign = await AssetLoader.load(named: "sign-board"),
+            guard let sign = await AssetLoader.loadRigidClone(named: "sign-board"),
                   currentVenue == .club,
                   !clubResidencyUnloaded,
                   let brain = npcBrains[npc.id] else { continue }
@@ -1358,7 +1431,11 @@ final class GameViewModel: NSObject, ObservableObject {
             loadPlayerBody(playerGender)
             return
         }
-        if playerRig.install(visual, heightScale: 1.0) {
+        var swapped = visual
+        if let idle = visual.idle {
+            swapped.idle = idle.clone(recursive: true)
+        }
+        if playerRig.install(swapped, heightScale: 1.0) {
             playerInstalledGender = playerGender
             // Tint originals stay cached by entity. Both
             // gender models are reused on swap, so clearing
@@ -1375,7 +1452,7 @@ final class GameViewModel: NSObject, ObservableObject {
         guard loadingPlayerGender != gender else { return }
         loadingPlayerGender = gender
         Task { @MainActor in
-            if let entity = await AssetLoader.load(
+            if let entity = await AssetLoader.loadRigClone(
                 named: "player-\(gender.rawValue)-idle") {
                 var visual = AssetLoader.CharacterVisual()
                 visual.idle = entity
@@ -1400,11 +1477,11 @@ final class GameViewModel: NSObject, ObservableObject {
             for (clipState, stem) in rest {
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 guard playerGender == gender,
-                      let entity = await AssetLoader.load(
+                      hasMemoryHeadroom(for: .secondaryAnimation),
+                      let clip = await AssetLoader.loadAnimationClip(
                         named: "player-\(gender.rawValue)-\(stem)")
                 else { continue }
-                playerRig.installClip(clipState, entity: entity,
-                                      heightScale: 1.0)
+                playerRig.installAnimation(clipState, clip: clip)
                 applyAppearanceTint()
             }
             if loadingPlayerGender == gender {
@@ -2752,21 +2829,24 @@ extension GameViewModel {
             guard shouldContinue() else { return }
             persistVenueBreadcrumb(
                 "Street traffic: remaining cars")
-            if !memoryPressureActive {
+            if !memoryPressureActive,
+               hasMemoryHeadroom(for: .streetTraffic) {
                 await traffic.loadMovingWave(
                     limit: Int.max, staggerMs: 350,
                     breadcrumb: breadcrumb,
                     shouldContinue: shouldContinue)
             }
             guard shouldContinue() else { return }
-            if !memoryPressureActive {
+            if !memoryPressureActive,
+               hasMemoryHeadroom(for: .streetTraffic) {
                 await traffic.loadParkedCars(
                     staggerMs: 300,
                     breadcrumb: breadcrumb,
                     shouldContinue: shouldContinue)
             }
             guard shouldContinue() else { return }
-            if !memoryPressureActive {
+            if !memoryPressureActive,
+               hasMemoryHeadroom(for: .streetTraffic) {
                 await playerCar.loadShowroom(
                     staggerMs: 300,
                     breadcrumb: breadcrumb,
@@ -2813,7 +2893,8 @@ extension GameViewModel {
                 root.addChild(loaded.holder)
                 blenderClub = loaded.holder
                 clubUSDZLoaded = true
-                proceduralClub?.isEnabled = false
+                proceduralClub?.removeFromParent()
+                proceduralClub = nil
                 for tile in tiles { tile.isEnabled = false }
                 mirrorBall?.isEnabled = false
                 collectClubGroups(in: loaded.holder,
@@ -2834,12 +2915,13 @@ extension GameViewModel {
                 persistVenueBreadcrumb(
                     "Club return cast idle: "
                     + "npc-\(npc.model.rawValue)-idle.usdz")
-                if let entity = await AssetLoader.load(
+                if hasMemoryHeadroom(for: .castIdle),
+                   let entity = await AssetLoader.loadRigClone(
                     named: "npc-\(npc.model.rawValue)-idle"),
                    stillClub(),
                    let brain = npcBrains[npc.id] {
-                    brain.rig.installClip(
-                        .idle, entity: entity,
+                    brain.rig.installIdle(
+                        entity,
                         heightScale: heightScale(for: npc),
                         polish: false,
                         startAnimation: false)
@@ -2857,15 +2939,14 @@ extension GameViewModel {
                 persistVenueBreadcrumb(
                     "Club return cast \(stem): "
                     + "npc-\(npc.model.rawValue)-\(stem).usdz")
-                if let entity = await AssetLoader.load(
+                if hasMemoryHeadroom(for: .secondaryAnimation),
+                   let clip = await AssetLoader.loadAnimationClip(
                     named: "npc-\(npc.model.rawValue)-\(stem)"),
                    stillClub(),
                    let brain = npcBrains[npc.id] {
-                    brain.rig.installClip(
+                    brain.rig.installAnimation(
                         npc.carriesSign ? .signWalk : .walk,
-                        entity: entity,
-                        heightScale: heightScale(for: npc),
-                        polish: false,
+                        clip: clip,
                         startAnimation: false)
                 }
                 try? await Task.sleep(
@@ -2976,11 +3057,12 @@ extension GameViewModel {
                       let brain = venueNPCBrains[npc.id]
                 else { continue }
                 loadingVenueNPCIDs.insert(npc.id)
-                if let entity = await AssetLoader.load(
+                if hasMemoryHeadroom(for: .castIdle),
+                   let entity = await AssetLoader.loadRigClone(
                     named: "npc-\(npc.model.rawValue)-idle") {
                     if generation == venueNPCLoadGeneration,
                        currentVenue == venue {
-                        brain.rig.installClip(.idle, entity: entity,
+                        brain.rig.installIdle(entity,
                                               heightScale: placement.scale)
                         brain.rig.show(.idle)
                         loadedVenueNPCIDs.insert(npc.id)
@@ -2997,12 +3079,14 @@ extension GameViewModel {
                       let brain = venueNPCBrains[npc.id]
                 else { continue }
                 if memoryPressureActive { continue }
-                if let entity = await AssetLoader.load(
+                if !hasMemoryHeadroom(for: .secondaryAnimation) {
+                    continue
+                }
+                if let clip = await AssetLoader.loadAnimationClip(
                     named: "npc-\(npc.model.rawValue)-walk") {
                     guard generation == venueNPCLoadGeneration,
                           currentVenue == venue else { continue }
-                    brain.rig.installClip(.walk, entity: entity,
-                                          heightScale: placement.scale)
+                    brain.rig.installAnimation(.walk, clip: clip)
                 }
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 // Dance is on demand here too, loaded by
