@@ -190,11 +190,16 @@ enum ClubScene {
             let holder = Entity()
             holder.name = "movingHead_\(index)"
             holder.position = spec.position
-            holder.components.set(SpotLightComponent(
-                color: spec.color, intensity: spec.intensity,
-                innerAngleInDegrees: 17,
-                outerAngleInDegrees: 31,
-                attenuationRadius: 17))
+            // Mobile LOD light budget: four real moving
+            // spots, the other two fixtures stay emissive
+            // only. Gobo pools still sweep for all six.
+            if index < 4 {
+                holder.components.set(SpotLightComponent(
+                    color: spec.color, intensity: spec.intensity,
+                    innerAngleInDegrees: 17,
+                    outerAngleInDegrees: 31,
+                    attenuationRadius: 17))
+            }
             // Fixture body and glowing lens
             holder.addChild(box(size: SIMD3<Float>(0.42, 0.34, 0.42),
                                 at: .zero, color: furnitureColor))

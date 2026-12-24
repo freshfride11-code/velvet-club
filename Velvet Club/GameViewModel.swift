@@ -917,10 +917,12 @@ final class GameViewModel: NSObject, ObservableObject {
             // impostors upgrade one by one while headroom
             // lasts. Under pressure they stay impostors
             // and the club stays full either way.
+            // HDRI image based lighting is off by default
+            // in the mobile LOD tier: environment compile
+            // is a launch spike and the spot/point rig
+            // already carries the club. Function kept in
+            // RenderPolish for a later opt-in quality tier.
             try? await Task.sleep(nanoseconds: 600_000_000)
-            if residentMemoryMB() < 600 {
-                await RenderPolish.applyImageBasedLighting(to: root)
-            }
             await upgradeCrowdImpostors(into: root)
         }
     }
@@ -1023,8 +1025,8 @@ final class GameViewModel: NSObject, ObservableObject {
 
     /// Crowd, two residency tiers like a streaming LOD
     /// system. All 36 people are placed and visible so
-    /// the club is full: 18 real skinned dancers and
-    /// idlers resident at launch, 18 three-mesh
+    /// the club is full: 12 real skinned dancers and
+    /// idlers resident at launch, 24 three-mesh
     /// impostors in club colours. Impostors upgrade to
     /// the real files one by one behind gameplay only
     /// while the memory watermark allows. Nobody is
@@ -1092,7 +1094,7 @@ final class GameViewModel: NSObject, ObservableObject {
         for (index, spec) in specs.enumerated() {
             crowdPositions.append(SIMD2<Float>(
                 spec.position.x, spec.position.z))
-            if index % 2 == 0,
+            if index % 3 == 0,
                let entity = await AssetLoader.load(named: spec.file) {
                 let holder = AssetLoader.makeCharacterHolder(
                     from: entity, heightScale: spec.scale)
@@ -1194,7 +1196,7 @@ final class GameViewModel: NSObject, ObservableObject {
         guard !crowdUpgradeStarted else { return }
         crowdUpgradeStarted = true
         while let spec = crowdImpostorSpecs.first {
-            guard residentMemoryMB() < 620 else { return }
+            guard residentMemoryMB() < 520 else { return }
             guard spec.index < crowdEntities.count,
                   let entity = await AssetLoader.load(
                       named: spec.file) else {
