@@ -183,17 +183,25 @@ enum ClubScene {
     /// Effect installs, one group at a time so the
     /// caller can breadcrumb and yield between groups.
     static func addTileAndHeadEffects(to root: Entity) {
-        addDanceFloorTiles(to: root)
-        addMovingHeads(to: root)
+        if root.findEntity(named: "tile_0_0") == nil {
+            addDanceFloorTiles(to: root)
+        }
+        if root.findEntity(named: "movingHead_0") == nil {
+            addMovingHeads(to: root)
+        }
     }
 
     static func addLaserEffects(to root: Entity) {
-        addLasers(to: root)
+        if root.findEntity(named: "laser_00") == nil {
+            addLasers(to: root)
+        }
     }
 
     static func addLayeredEffects(to root: Entity) {
-        addLayeredStageLights(to: root)
-        addLights(to: root, limit: 4, skip: 2)
+        if root.findEntity(named: "clubLight_2") == nil {
+            addLayeredStageLights(to: root)
+            addLights(to: root, limit: 4, skip: 2)
+        }
     }
 
     // MARK: - Helpers
@@ -750,6 +758,7 @@ enum ClubScene {
                                   limit: Int = 4,
                                   skip: Int = 0) {
         for spec in lightRig.dropFirst(skip).prefix(limit - skip) {
+            if root.findEntity(named: spec.name) != nil { continue }
             let light = Entity()
             light.name = spec.name
             light.components.set(PointLightComponent(

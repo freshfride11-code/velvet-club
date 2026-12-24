@@ -69,7 +69,7 @@ enum Collider {
                 (point.y - minZ, SIMD2<Float>(point.x, minZ - radius)),
                 (maxZ - point.y, SIMD2<Float>(point.x, maxZ + radius))
             ]
-            return exits.min { $0.0 < $1.0 }!.1
+            return exits.min { $0.0 < $1.0 }?.1 ?? point
         case let .circle(x, z, r):
             let dx = point.x - x
             let dz = point.y - z

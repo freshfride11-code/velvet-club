@@ -53,7 +53,7 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .hatchback: return "Velvet Hatch"
-        case .sedan: return "Velvet Executive"
+        case .sedan: return "Velvet Luxury Sedan"
         case .taxi: return "Velvet Taxi"
         case .convertible: return "Velvet Convertible"
         case .suv: return "Velvet Luxury SUV"
@@ -61,7 +61,7 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         case .van: return "Velvet Van"
         case .police: return "Velvet Patrol"
         case .supercar: return "Velvet Supercar"
-        case .race: return "Velvet GT Race"
+        case .race: return "Velvet Coupe"
         }
     }
     var price: Int {
@@ -81,7 +81,7 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .hatchback: return "Small, nimble, easy to park"
-        case .sedan: return "Executive calm, smooth steering"
+        case .sedan: return "Burgundy luxury, smooth steering"
         case .taxi: return "City cab, tight turning circle"
         case .convertible: return "Open top, light and playful"
         case .suv: return "Tall luxury, strong and steady"
@@ -89,27 +89,39 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         case .van: return "Room for everyone, gentle pace"
         case .police: return "Patrol spec, brakes and grip"
         case .supercar: return "Low, wide, very fast"
-        case .race: return "GT wing, diffuser, track grip"
+        case .race: return "Candy red coupe, sharp and low"
         }
     }
-    var assetName: String { "traffic-\(rawValue)" }
+    /// Showroom and owned cars use the sculpted painted
+    /// USDZ files. Sedan, SUV and the former race slot
+    /// load the luxury sedan, pearl SUV and candy coupe.
+    var assetName: String {
+        switch self {
+        case .sedan: return "traffic-luxury-sedan"
+        case .suv: return "traffic-luxury-suv"
+        case .race: return "traffic-coupe"
+        default: return "traffic-\(rawValue)"
+        }
+    }
     var length: Float {
         switch self {
         case .hatchback: return 4.25
-        case .sedan, .taxi: return 4.95
+        case .sedan: return 5.10
+        case .taxi: return 4.95
         case .convertible: return 4.65
-        case .suv: return 5.05
+        case .suv: return 5.20
         case .pickup: return 5.35
         case .van: return 5.15
         case .police: return 5.00
         case .supercar: return 4.70
-        case .race: return 4.85
+        case .race: return 4.62
         }
     }
     var width: Float {
         switch self {
         case .hatchback: return 1.82
-        case .race, .suv, .van: return 2.02
+        case .suv, .van: return 2.36
+        case .race: return 2.17
         case .pickup: return 2.05
         case .supercar: return 1.98
         default: return 1.90
@@ -367,7 +379,7 @@ final class PlayerCarSystem {
                 + "\(kind.assetName).usdz")
             let holder = Entity()
             holder.name = "showroomCar_\(kind.rawValue)"
-            if let model = await AssetLoader.load(
+            if let model = await AssetLoader.loadCarInstance(
                 named: kind.assetName) {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
@@ -415,7 +427,7 @@ final class PlayerCarSystem {
                 + "\(kind.assetName).usdz")
             let holder = Entity()
             holder.name = "ownedCar_\(kind.rawValue)"
-            if let model = await AssetLoader.load(
+            if let model = await AssetLoader.loadCarInstance(
                 named: kind.assetName) {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
@@ -744,6 +756,9 @@ final class PlayerCarSystem {
                        people: [SIMD2<Float>],
                        trafficColliders: [Collider]) -> Bool {
         guard let kind = activeKind else { return false }
+        guard dt.isFinite, dt > 0,
+              throttle.isFinite, brake.isFinite, steer.isFinite
+        else { return false }
 
         // Steering eases toward the input and the lock
         // shrinks with speed, so full lock at speed
@@ -829,7 +844,13 @@ final class PlayerCarSystem {
             }
         }
 
-        wheelSpin -= speed / kind.wheelRadius * dt
+        let radius = max(kind.wheelRadius, 0.05)
+        wheelSpin -= speed / radius * dt
+        if !wheelSpin.isFinite { wheelSpin = 0 }
+        if !speed.isFinite { speed = 0 }
+        if !state.x.isFinite { state.x = 0 }
+        if !state.z.isFinite { state.z = 0 }
+        if !state.heading.isFinite { state.heading = 0 }
         syncWheels()
         setBrakeLights(brake > 0.01 || speed < -0.1)
         placeOwnedCar()

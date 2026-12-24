@@ -81,6 +81,7 @@ enum AssetLoader {
     /// Loads one USDZ from the bundle root. Entity loading is
     /// asynchronous in RealityKit. Returns nil when the file is
     /// absent or RealityKit cannot parse it.
+    @MainActor
     static func load(named name: String) async -> Entity? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "usdz") else {
             return nil
@@ -97,6 +98,28 @@ enum AssetLoader {
         } catch {
             return nil
         }
+    }
+
+    /// Rigid car prototypes, parsed once per street visit.
+    /// RealityKit can clone non-skinned meshes, so traffic,
+    /// parked, showroom and owned cars share one parse per
+    /// kind instead of decoding the same USDZ up to six times.
+    @MainActor
+    private static var carPrototypes: [String: Entity] = [:]
+
+    @MainActor
+    static func loadCarInstance(named name: String) async -> Entity? {
+        if let prototype = carPrototypes[name] {
+            return prototype.clone(recursive: true)
+        }
+        guard let loaded = await load(named: name) else { return nil }
+        carPrototypes[name] = loaded
+        return loaded.clone(recursive: true)
+    }
+
+    @MainActor
+    static func purgeCarCache() {
+        carPrototypes.removeAll()
     }
 
     /// Plays the animation that shipped inside this entity, on

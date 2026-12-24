@@ -421,15 +421,10 @@ enum VenueLayout {
             box(-65, -51, 35, 43),
             box(31, 45, 35, 43),
             box(69, 83, 35, 43),
-            // City v2 parked cars
-            box(-78.45, -73.55, 3.05, 5.05),
-            box(-68.45, -63.55, 3.05, 5.05),
-            box(57.55, 62.45, 3.05, 5.05),
-            box(83.55, 88.45, 3.05, 5.05),
-            box(92.55, 97.45, 3.05, 5.05),
-            box(-74.45, -69.55, 8.95, 10.95),
-            box(61.55, 66.45, 8.95, 10.95),
-            box(85.55, 90.45, 8.95, 10.95),
+            // Parked curb cars are streamed by TrafficSystem
+            // from the sculpted USDZ files. Static boxes here
+            // would leave invisible blockers after the baked
+            // procedural StreetCars mesh was removed.
             // City v2 trees, lamps, benches, cafe, planters
             disc(-82, -2.7, 0.45),
             disc(-70, -2.7, 0.45),

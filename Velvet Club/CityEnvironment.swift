@@ -1130,17 +1130,27 @@ final class CityEnvironmentController {
     ) -> UnlitMaterial {
         var material = UnlitMaterial(
             applyPostProcessToneMap: false)
-        let colourTexture = texture(named: name)
-            ?? fallbackTextures().colour
+        let fallback = fallbackTextures()
+        let colourTexture = texture(named: name) ?? fallback?.colour
         let opacityTexture = texture(
             named: name + "-opacity", raw: true)
-            ?? fallbackTextures().opacity
-        material.color = .init(
-            tint: Self.uiColour(tint, alpha: alpha),
-            texture: .init(colourTexture))
-        material.blending = .transparent(
-            opacity: PhysicallyBasedMaterial.Opacity(
-                texture: .init(opacityTexture)))
+            ?? fallback?.opacity
+        if let colourTexture {
+            material.color = .init(
+                tint: Self.uiColour(tint, alpha: alpha),
+                texture: .init(colourTexture))
+        } else {
+            material.color = .init(
+                tint: Self.uiColour(tint, alpha: alpha))
+        }
+        if let opacityTexture {
+            material.blending = .transparent(
+                opacity: PhysicallyBasedMaterial.Opacity(
+                    texture: .init(opacityTexture)))
+        } else {
+            material.blending = .transparent(
+                opacity: .init(floatLiteral: alpha))
+        }
         material.opacityThreshold = 0
         material.faceCulling = .none
         material.readsDepth = true
@@ -1175,7 +1185,7 @@ final class CityEnvironmentController {
     /// is missing, so a bundle mistake can never bring
     /// back solid sphere clouds or white rectangles.
     private func fallbackTextures()
-        -> (colour: TextureResource, opacity: TextureResource)
+        -> (colour: TextureResource, opacity: TextureResource)?
     {
         if let fallbackCloudTextures {
             return fallbackCloudTextures
@@ -1240,21 +1250,43 @@ final class CityEnvironmentController {
         // Texture creation from a valid CGImage is the
         // documented route. The white 1x1 last resort
         // only guards a broken graphics context.
-        let fallback = (
-            colour: colour ?? Self.whiteTexture(),
-            opacity: opacity ?? Self.whiteTexture())
-        fallbackCloudTextures = fallback
-        return fallback
+        let white = Self.whiteTexture()
+        if let colourTex = colour ?? white,
+           let opacityTex = opacity ?? white {
+            let fallback = (colour: colourTex, opacity: opacityTex)
+            fallbackCloudTextures = fallback
+            return fallback
+        }
+        if let colour {
+            let fallback = (colour: colour, opacity: colour)
+            fallbackCloudTextures = fallback
+            return fallback
+        }
+        if let opacity {
+            let fallback = (colour: opacity, opacity: opacity)
+            fallbackCloudTextures = fallback
+            return fallback
+        }
+        if let white {
+            let fallback = (colour: white, opacity: white)
+            fallbackCloudTextures = fallback
+            return fallback
+        }
+        return nil
     }
 
-    private static func whiteTexture() -> TextureResource {
-        let image = makeCGImage(
-            pixels: [255, 255, 255, 255], width: 1, height: 1)
-        // A 1x1 RGBA image always creates. Force try is
-        // contained to this unreachable guard.
-        return try! TextureResource(
-            image: image!, options: .init(semantic: .color))
+    private static func whiteTexture() -> TextureResource? {
+        if let cached = cachedWhiteTexture { return cached }
+        guard let image = makeCGImage(
+            pixels: [255, 255, 255, 255], width: 1, height: 1),
+              let texture = try? TextureResource(
+                image: image, options: .init(semantic: .color))
+        else { return nil }
+        cachedWhiteTexture = texture
+        return texture
     }
+
+    private static var cachedWhiteTexture: TextureResource?
 
     private static func makeCGImage(
         pixels: [UInt8], width: Int, height: Int
