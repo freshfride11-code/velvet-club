@@ -77,6 +77,9 @@ struct ContentView: View {
     // MARK: - 3D scene
 
     private var scene: some View {
+        // RealityView exposes no frame rate setting.
+        // The 30 FPS cap lives on the CADisplayLink and
+        // software gate in GameViewModel.startLoop/step.
         RealityView { content in
             // Built synchronously, so the club is there on frame one.
             content.add(viewModel.buildScene())
@@ -151,7 +154,7 @@ struct ContentView: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(viewModel.framesPerSecond) fps")
+                    Text("\(viewModel.framesPerSecond)/\(viewModel.frameRateCap) fps cap")
                     Text(viewModel.assetStatus)
                         .font(.caption2)
                         .opacity(0.7)

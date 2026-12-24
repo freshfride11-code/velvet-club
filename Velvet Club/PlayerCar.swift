@@ -257,9 +257,17 @@ final class PlayerCarSystem {
     private var headlight: Entity?
     private var headlightDiscs: [ModelEntity] = []
     private var wheelSpin: Float = 0
-    private var loaded = false
-    private var loading = false
+    // Staged streaming state, same contract as
+    // TrafficSystem: owned car first, showroom cars
+    // one file at a time behind gameplay, generation
+    // token cancels a load whose street visit ended.
+    private var loadStarted = false
+    private var loadGeneration = 0
+    private var nextShowroomIndex = 0
+    private var loadingShowroom = false
+    private var dealershipSignAdded = false
     private var ownedLoading = false
+    private(set) var fullyLoaded = false
 
     init() {
         state = PlayerCarStore.load()
@@ -292,15 +300,13 @@ final class PlayerCarSystem {
 
     // MARK: - Loading
 
-    /// Loads the ten showroom cars, their signs and
-    /// the owned car if one is active. Each car is its
-    /// own USDZ instance, never a clone. A missing file
-    /// falls back to a procedural car, same rule as
-    /// traffic, so the bays are never empty.
     /// Frees showroom and owned car entities when
     /// leaving the street. Ownership state persists and
     /// cars reload on next entry. No content is lost.
+    /// Bumping the generation cancels any staged load
+    /// still in flight from this visit.
     func unload() {
+        loadGeneration += 1
         for child in Array(root.children) {
             child.removeFromParent()
         }
@@ -310,16 +316,55 @@ final class PlayerCarSystem {
         brakeLights = []
         headlight = nil
         headlightDiscs = []
-        loaded = false
-        loading = false
+        loadStarted = false
+        nextShowroomIndex = 0
+        loadingShowroom = false
+        dealershipSignAdded = false
         ownedLoading = false
+        fullyLoaded = false
         root.isEnabled = false
     }
 
-    func loadIfNeeded() async {
-        guard !loaded, !loading else { return }
-        loading = true
-        for kind in PlayerCarKind.allCases {
+    /// First street stage for this system: the owned
+    /// car only, so Enter Car works soon after the
+    /// street turns playable. Showroom cars stream
+    /// later through loadShowroom. Breadcrumb fires
+    /// before the file loads.
+    func loadOwnedCar(
+        breadcrumb: (String) -> Void,
+        shouldContinue: () -> Bool
+    ) async {
+        loadStarted = true
+        if !dealershipSignAdded {
+            root.addChild(makeDealershipSign())
+            dealershipSignAdded = true
+        }
+        await reloadOwnedCar(breadcrumb: breadcrumb,
+                             shouldContinue: shouldContinue)
+    }
+
+    /// Streams the ten showroom cars one file at a
+    /// time, yielding between files. Each car is its
+    /// own USDZ instance, never a clone. A missing
+    /// file falls back to a procedural car, same rule
+    /// as traffic, so the bays are never empty.
+    func loadShowroom(
+        staggerMs: UInt64,
+        breadcrumb: (String) -> Void,
+        shouldContinue: () -> Bool
+    ) async {
+        guard !loadingShowroom else { return }
+        loadingShowroom = true
+        loadStarted = true
+        let generation = loadGeneration
+        let kinds = PlayerCarKind.allCases
+        while nextShowroomIndex < kinds.count {
+            guard generation == loadGeneration,
+                  shouldContinue() else { break }
+            let kind = kinds[nextShowroomIndex]
+            breadcrumb("Street showroom "
+                + "\(nextShowroomIndex + 1)/\(kinds.count): "
+                + "\(kind.assetName).usdz")
             let holder = Entity()
             holder.name = "showroomCar_\(kind.rawValue)"
             if let model = await AssetLoader.load(
@@ -329,6 +374,8 @@ final class PlayerCarSystem {
             } else {
                 holder.addChild(Self.makeFallbackCar(kind: kind))
             }
+            guard generation == loadGeneration,
+                  shouldContinue() else { break }
             holder.position = kind.displayPosition
             holder.orientation = simd_quatf(
                 angle: 0, axis: SIMD3<Float>(0, 1, 0))
@@ -336,21 +383,27 @@ final class PlayerCarSystem {
             displayCars.append((kind, holder))
             root.addChild(makeBayMarker(kind: kind))
             root.addChild(makeSign(kind: kind))
+            nextShowroomIndex += 1
+            try? await Task.sleep(
+                nanoseconds: staggerMs * 1_000_000)
         }
-        root.addChild(makeDealershipSign())
-        await reloadOwnedCar()
-        loaded = true
-        loading = false
+        loadingShowroom = false
+        fullyLoaded = nextShowroomIndex >= kinds.count
     }
 
     /// Rebuilds the owned car entity for the active
-    /// kind. Called after a purchase or a switch.
-    func reloadOwnedCar() async {
+    /// kind. Called after a purchase or a switch, and
+    /// as the first street streaming stage.
+    func reloadOwnedCar(
+        breadcrumb: ((String) -> Void)? = nil,
+        shouldContinue: (() -> Bool)? = nil
+    ) async {
         // Buying from a sheet outside the street must not
         // load car meshes into a club scene. The owned
         // car builds when the street streams in.
-        guard loaded, !ownedLoading else { return }
+        guard loadStarted, !ownedLoading else { return }
         ownedLoading = true
+        let generation = loadGeneration
         ownedEntity?.removeFromParent()
         ownedEntity = nil
         wheels = []
@@ -358,6 +411,8 @@ final class PlayerCarSystem {
         headlight = nil
         headlightDiscs = []
         if let kind = activeKind {
+            breadcrumb?("Street owned car: "
+                + "\(kind.assetName).usdz")
             let holder = Entity()
             holder.name = "ownedCar_\(kind.rawValue)"
             if let model = await AssetLoader.load(
@@ -367,12 +422,17 @@ final class PlayerCarSystem {
             } else {
                 holder.addChild(Self.makeFallbackCar(kind: kind))
             }
-            collectWheels(in: holder)
-            addLights(to: holder, kind: kind)
-            holder.addChild(makeOwnedMarker(kind: kind))
-            root.addChild(holder)
-            ownedEntity = holder
-            placeOwnedCar()
+            // Street visit ended while the file parsed:
+            // drop the entity, never add it after unload.
+            if generation == loadGeneration,
+               shouldContinue?() ?? true {
+                collectWheels(in: holder)
+                addLights(to: holder, kind: kind)
+                holder.addChild(makeOwnedMarker(kind: kind))
+                root.addChild(holder)
+                ownedEntity = holder
+                placeOwnedCar()
+            }
         }
         ownedLoading = false
     }
@@ -430,8 +490,10 @@ final class PlayerCarSystem {
                 materials: [UnlitMaterial(color: UIColor(
                     red: 0.55, green: 0.03, blue: 0.03, alpha: 1))])
             brake.name = "ownedBrakeLight"
+            // Behind the authored taillight unit at
+            // -length/2 - 0.045 in the USDZ.
             brake.position = SIMD3<Float>(
-                -kind.length / 2 - 0.03, 0.82, side)
+                -kind.length / 2 - 0.11, 0.82, side)
             holder.addChild(brake)
             brakeLights.append(brake)
         }
@@ -589,7 +651,9 @@ final class PlayerCarSystem {
         -> PlayerCarKind? {
         var best: PlayerCarKind?
         var bestDistance: Float = 3.4
-        for kind in PlayerCarKind.allCases {
+        // Only cars already streamed in offer a prompt;
+        // a bay still loading is not an invisible car.
+        for kind in displayCars.map { $0.kind } {
             let d = simd_distance(
                 SIMD2<Float>(kind.displayPosition.x,
                              kind.displayPosition.z),
@@ -605,7 +669,8 @@ final class PlayerCarSystem {
     /// True when the player stands by the owned car
     /// door and can get in.
     func isNearOwnedCar(_ player: SIMD3<Float>) -> Bool {
-        guard activeKind != nil else { return false }
+        guard activeKind != nil, ownedEntity != nil
+        else { return false }
         return simd_distance(
             SIMD2<Float>(state.x, state.z),
             SIMD2<Float>(player.x, player.z)) < 3.4
@@ -880,7 +945,8 @@ final class PlayerCarSystem {
         let root = Entity()
         let body = ModelEntity(
             mesh: .generateBox(
-                size: SIMD3<Float>(kind.length - 0.25, 0.62, 1.84),
+                size: SIMD3<Float>(kind.length - 0.25, 0.62,
+                                   kind.width * 0.92),
                 cornerRadius: 0.12),
             materials: [SimpleMaterial(
                 color: kind.accentColor, roughness: 0.25,
@@ -899,13 +965,16 @@ final class PlayerCarSystem {
         root.addChild(cabin)
         let names = ["TrafficWheelFL", "TrafficWheelFR",
                      "TrafficWheelRL", "TrafficWheelRR"]
-        let spots = [SIMD3<Float>(1.48, 0.36, -0.86),
-                     SIMD3<Float>(1.48, 0.36, 0.86),
-                     SIMD3<Float>(-1.48, 0.36, -0.86),
-                     SIMD3<Float>(-1.48, 0.36, 0.86)]
+        let axle = kind.wheelbase / 2
+        let side = kind.width / 2 - 0.10
+        let spots = [SIMD3<Float>(axle, kind.wheelRadius, -side),
+                     SIMD3<Float>(axle, kind.wheelRadius, side),
+                     SIMD3<Float>(-axle, kind.wheelRadius, -side),
+                     SIMD3<Float>(-axle, kind.wheelRadius, side)]
         for (name, spot) in zip(names, spots) {
             let wheel = ModelEntity(
-                mesh: .generateCylinder(height: 0.26, radius: 0.36),
+                mesh: .generateCylinder(
+                    height: 0.26, radius: kind.wheelRadius),
                 materials: [SimpleMaterial(
                     color: UIColor(red: 0.03, green: 0.03,
                                    blue: 0.03, alpha: 1),

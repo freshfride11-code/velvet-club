@@ -3,7 +3,9 @@
 //  Velvet City
 //
 //  Moving traffic for Velvet Street. Modelled cars from
-//  traffic-<kind> USDZ, mixed luxury kinds, two
+//  traffic-<kind> USDZ (only the ten shipped kinds:
+//  hatchback, sedan, taxi, convertible, suv, pickup,
+//  van, police, supercar, race), two
 //  lanes with right-hand traffic: eastbound at z 8.1,
 //  westbound at z 5.9, parked cars at both curbs. Wheels
 //  spin from road speed, headlights come on at night,
@@ -47,8 +49,19 @@ final class TrafficSystem {
     }
 
     private var cars: [Car] = []
-    private var loaded = false
-    private var loading = false
+    private var parkedColliders: [Collider] = []
+    // Staged streaming state. Cars load one file at a
+    // time after the street is already playable: first
+    // wave capped at six moving cars, the rest and the
+    // parked cars staggered behind gameplay. The
+    // generation token cancels a load whose street
+    // visit already ended, so a late file can never
+    // re-add cars after unload.
+    private var loadGeneration = 0
+    private var nextMovingIndex = 0
+    private var nextParkedIndex = 0
+    private var loadingWave = false
+    private(set) var fullyLoaded = false
 
     // Lane and intersection contract, app coordinates.
     // Road z 3 to 11, cross street x 34 to 42.
@@ -68,107 +81,235 @@ final class TrafficSystem {
         root.isEnabled = false
     }
 
-    /// Loads one USDZ instance per car. Never clones: each
-    /// car owns its hierarchy and wheel pivots. A missing
-    /// file falls back to a procedural car so traffic is
-    /// never invisible.
     /// Frees every traffic and parked car entity when
     /// leaving the street. Files stay in the bundle and
     /// reload on next entry, so no content is lost.
+    /// Bumping the generation cancels any staged load
+    /// still in flight from this visit.
     func unload() {
+        loadGeneration += 1
         for child in Array(root.children) {
             child.removeFromParent()
         }
         cars = []
-        loaded = false
-        loading = false
+        parkedColliders = []
+        nextMovingIndex = 0
+        nextParkedIndex = 0
+        loadingWave = false
+        fullyLoaded = false
         root.isEnabled = false
     }
 
-    func loadIfNeeded() async {
-        guard !loaded, !loading else { return }
-        loading = true
-        // kind, direction, start x, cruise m/s, length, wheel r
-        // Lengths measured from the traffic blend files:
-        // lengths per kind measured from blends.
-        let specs: [(String, Float, Float, Float, Float, Float)] = [
-            ("hatchback", 1, -82, 8.0, 4.25, 0.33),
-            ("coupe", 1, -58, 11.2, 4.62, 0.34),
-            ("luxury-suv", 1, -34, 7.4, 5.20, 0.42),
-            ("taxi", 1, -10, 8.5, 4.95, 0.355),
-            ("luxury-sedan", 1, 16, 8.2, 5.10, 0.355),
-            ("convertible", 1, 46, 9.5, 4.65, 0.35),
-            ("suv", 1, 76, 7.5, 5.05, 0.40),
-            ("police", -1, 92, 9.0, 5.00, 0.37),
-            ("supercar", -1, 62, 11.0, 4.70, 0.35),
-            ("sedan", -1, 34, 8.5, 4.95, 0.355),
-            ("luxury-suv", -1, 2, 7.4, 5.20, 0.42),
-            ("coupe", -1, -30, 10.8, 4.62, 0.34),
-            ("luxury-sedan", -1, -62, 8.2, 5.10, 0.355)
-        ]
-        for spec in specs {
+    // kind, direction, start x, cruise m/s, length, wheel r.
+    // Lengths and wheel radii measured from build_cars.py,
+    // the same numbers PlayerCarKind drives with. Every
+    // kind here has a shipped traffic-<kind>.usdz; the
+    // old coupe/luxury-suv/luxury-sedan specs named files
+    // that do not exist, so most traffic silently fell
+    // back to procedural boxes with floating lights.
+    private struct MovingSpec {
+        var kind: String
+        var direction: Float
+        var x: Float
+        var cruise: Float
+        var length: Float
+        var wheelRadius: Float
+    }
+
+    private static let movingSpecs: [MovingSpec] = [
+        MovingSpec(kind: "hatchback", direction: 1, x: -82,
+                   cruise: 8.0, length: 4.25, wheelRadius: 0.33),
+        MovingSpec(kind: "race", direction: 1, x: -58,
+                   cruise: 11.2, length: 4.85, wheelRadius: 0.34),
+        MovingSpec(kind: "suv", direction: 1, x: -34,
+                   cruise: 7.4, length: 5.05, wheelRadius: 0.42),
+        MovingSpec(kind: "taxi", direction: 1, x: -10,
+                   cruise: 8.5, length: 4.90, wheelRadius: 0.355),
+        MovingSpec(kind: "sedan", direction: 1, x: 16,
+                   cruise: 8.2, length: 4.95, wheelRadius: 0.355),
+        MovingSpec(kind: "convertible", direction: 1, x: 46,
+                   cruise: 9.5, length: 4.65, wheelRadius: 0.35),
+        MovingSpec(kind: "van", direction: 1, x: 76,
+                   cruise: 7.5, length: 5.15, wheelRadius: 0.38),
+        MovingSpec(kind: "police", direction: -1, x: 92,
+                   cruise: 9.0, length: 5.00, wheelRadius: 0.37),
+        MovingSpec(kind: "supercar", direction: -1, x: 62,
+                   cruise: 11.0, length: 4.70, wheelRadius: 0.35),
+        MovingSpec(kind: "sedan", direction: -1, x: 34,
+                   cruise: 8.5, length: 4.95, wheelRadius: 0.355),
+        MovingSpec(kind: "suv", direction: -1, x: 2,
+                   cruise: 7.4, length: 5.05, wheelRadius: 0.42),
+        MovingSpec(kind: "race", direction: -1, x: -30,
+                   cruise: 10.8, length: 4.85, wheelRadius: 0.34),
+        MovingSpec(kind: "pickup", direction: -1, x: -62,
+                   cruise: 8.2, length: 5.35, wheelRadius: 0.43)
+    ]
+
+    /// Loading order: nearest the club-door spawn first,
+    /// so the first wave is the traffic the player sees.
+    private static var movingLoadOrder: [MovingSpec] {
+        movingSpecs.sorted { abs($0.x) < abs($1.x) }
+    }
+
+    /// Loads moving cars one file at a time until
+    /// `limit` moving cars are resident, yielding
+    /// between files so the street stays playable.
+    /// First call caps at six; a later call with a
+    /// larger limit streams the rest, staggered.
+    /// Breadcrumb fires before each file loads, so a
+    /// crash names the exact car file. Never clones:
+    /// each car owns its hierarchy and wheel pivots.
+    func loadMovingWave(
+        limit: Int, staggerMs: UInt64,
+        breadcrumb: (String) -> Void,
+        shouldContinue: () -> Bool
+    ) async {
+        guard !loadingWave else { return }
+        loadingWave = true
+        let generation = loadGeneration
+        let order = Self.movingLoadOrder
+        while nextMovingIndex < min(limit, order.count) {
+            guard generation == loadGeneration,
+                  shouldContinue() else { break }
+            let spec = order[nextMovingIndex]
+            breadcrumb("Street traffic "
+                + "\(nextMovingIndex + 1)/\(order.count): "
+                + "traffic-\(spec.kind).usdz")
             let holder = Entity()
-            holder.name = "trafficCar_\(spec.0)"
+            holder.name = "trafficCar_\(spec.kind)"
             if let model = await AssetLoader.load(
-                named: "traffic-\(spec.0)") {
+                named: "traffic-\(spec.kind)") {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
             } else {
-                holder.addChild(Self.makeFallbackCar(kind: spec.0))
+                holder.addChild(Self.makeFallbackCar(
+                    kind: spec.kind, length: spec.length,
+                    wheelRadius: spec.wheelRadius))
             }
+            // Street visit ended while the file parsed:
+            // drop the entity, never add it after unload.
+            guard generation == loadGeneration,
+                  shouldContinue() else { break }
             var car = Car(
-                entity: holder, kind: spec.0, direction: spec.1,
-                laneZ: spec.1 > 0 ? Self.eastboundLaneZ
-                                  : Self.westboundLaneZ,
-                x: spec.2, cruiseSpeed: spec.3,
-                length: spec.4, wheelRadius: spec.5)
-            car.speed = spec.3
+                entity: holder, kind: spec.kind,
+                direction: spec.direction,
+                laneZ: spec.direction > 0
+                    ? Self.eastboundLaneZ
+                    : Self.westboundLaneZ,
+                x: freeSlotX(for: spec),
+                cruiseSpeed: spec.cruise,
+                length: spec.length,
+                wheelRadius: spec.wheelRadius)
+            car.speed = spec.cruise
             collectWheels(in: holder, into: &car)
             addLights(to: &car)
             place(car)
             root.addChild(holder)
             cars.append(car)
+            nextMovingIndex += 1
+            try? await Task.sleep(
+                nanoseconds: staggerMs * 1_000_000)
         }
-        await loadParkedCars()
-        loaded = true
-        loading = false
+        loadingWave = false
+        updateFullyLoaded()
     }
 
-    /// Parked luxury cars along both Velvet Street curbs.
-    /// The venue USDZ no longer ships the old blocky StreetCars
-    /// mesh, so these USDZ instances are what the player sees.
-    private func loadParkedCars() async {
-        let spots: [(String, Float, Float, Float)] = [
-            ("luxury-suv", -76.0, 4.05, 0),
-            ("luxury-sedan", -66.0, 4.05, 0),
-            ("coupe", -72.0, 9.95, .pi),
-            ("supercar", 60.0, 4.05, 0),
-            ("suv", 86.0, 4.05, 0),
-            ("sedan", 95.0, 4.05, 0),
-            ("luxury-sedan", 64.0, 9.95, .pi),
-            ("coupe", 88.0, 9.95, .pi),
-            ("luxury-suv", -37.5, 4.05, 0),
-            ("sedan", -27.0, 9.95, .pi),
-            ("supercar", 13.2, 4.05, 0),
-            ("luxury-sedan", 23.5, 9.95, .pi),
-            ("suv", 48.4, 4.05, 0),
-            ("coupe", -12.4, 9.95, .pi)
+    /// A late-streamed car must not pop in on top of a
+    /// car already driving its lane. Nudge its start
+    /// slot forward until the lane is clear there.
+    private func freeSlotX(for spec: MovingSpec) -> Float {
+        var x = spec.x
+        for _ in 0..<10 {
+            let blocked = cars.contains { other in
+                other.direction == spec.direction
+                    && abs(other.x - x)
+                        < (other.length + spec.length) / 2 + 3
+            }
+            if !blocked { return x }
+            x += spec.direction * 14
+            if x > maxX { x = minX + 4 }
+            if x < minX { x = maxX - 4 }
+        }
+        return x
+    }
+
+    /// Parked cars along both Velvet Street curbs,
+    /// streamed one file at a time after the moving
+    /// traffic. North-curb spots sit in the gaps
+    /// between Velvet Auto showroom bays (bays at
+    /// x -72 + 15.5n, z 9.95); the old spots shared
+    /// bays with showroom cars and doubled up.
+    /// Each loaded parked car adds its own collider,
+    /// so nobody walks through the six spots the
+    /// static street layout never covered.
+    func loadParkedCars(
+        staggerMs: UInt64,
+        breadcrumb: (String) -> Void,
+        shouldContinue: () -> Bool
+    ) async {
+        guard !loadingWave else { return }
+        loadingWave = true
+        let generation = loadGeneration
+        // kind, x, z, yaw, length
+        let spots: [(String, Float, Float, Float, Float)] = [
+            ("suv", -76.0, 4.05, 0, 5.05),
+            ("sedan", -66.0, 4.05, 0, 4.95),
+            ("race", -64.25, 9.95, .pi, 4.85),
+            ("supercar", 60.0, 4.05, 0, 4.70),
+            ("suv", 86.0, 4.05, 0, 5.05),
+            ("sedan", 95.0, 4.05, 0, 4.95),
+            ("convertible", 59.75, 9.95, .pi, 4.65),
+            ("race", 88.0, 9.95, .pi, 4.85),
+            ("suv", -37.5, 4.05, 0, 5.05),
+            ("sedan", -33.25, 9.95, .pi, 4.95),
+            ("supercar", 13.2, 4.05, 0, 4.70),
+            ("taxi", 28.75, 9.95, .pi, 4.90),
+            ("van", 48.4, 4.05, 0, 5.15),
+            ("hatchback", -17.75, 9.95, .pi, 4.25)
         ]
-        for (index, spot) in spots.enumerated() {
+        while nextParkedIndex < spots.count {
+            guard generation == loadGeneration,
+                  shouldContinue() else { break }
+            let spot = spots[nextParkedIndex]
+            breadcrumb("Street parked "
+                + "\(nextParkedIndex + 1)/\(spots.count): "
+                + "traffic-\(spot.0).usdz")
             let holder = Entity()
-            holder.name = "parkedCar_\(spot.0)_\(index)"
+            holder.name = "parkedCar_\(spot.0)_\(nextParkedIndex)"
             if let model = await AssetLoader.load(
                 named: "traffic-\(spot.0)") {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
             } else {
-                holder.addChild(Self.makeFallbackCar(kind: spot.0))
+                holder.addChild(Self.makeFallbackCar(
+                    kind: spot.0, length: spot.4,
+                    wheelRadius: 0.36))
             }
+            guard generation == loadGeneration,
+                  shouldContinue() else { break }
             holder.position = SIMD3<Float>(spot.1, 0, spot.2)
             holder.orientation = simd_quatf(
                 angle: spot.3, axis: SIMD3<Float>(0, 1, 0))
             root.addChild(holder)
+            // Visual length runs about 0.45 m past the
+            // body spec (splitter, plates, exhaust), so
+            // the collider covers the bumpers too.
+            let half = (spot.4 + 0.45) / 2
+            parkedColliders.append(.box(
+                minX: spot.1 - half, maxX: spot.1 + half,
+                minZ: spot.2 - 1.0, maxZ: spot.2 + 1.0))
+            nextParkedIndex += 1
+            try? await Task.sleep(
+                nanoseconds: staggerMs * 1_000_000)
         }
+        loadingWave = false
+        updateFullyLoaded()
+    }
+
+    private func updateFullyLoaded() {
+        fullyLoaded = nextMovingIndex
+                >= Self.movingSpecs.count
+            && nextParkedIndex >= 14
     }
 
     private func collectWheels(in root: Entity, into car: inout Car) {
@@ -202,8 +343,10 @@ final class TrafficSystem {
                 materials: [UnlitMaterial(color: UIColor(
                     red: 0.55, green: 0.03, blue: 0.03, alpha: 1))])
             brake.name = "trafficBrakeLight"
+            // Behind the authored taillight unit, which
+            // sits at -length/2 - 0.045 in the USDZ.
             brake.position = SIMD3<Float>(
-                -car.length / 2 - 0.03, 0.82, side)
+                -car.length / 2 - 0.11, 0.82, side)
             car.entity.addChild(brake)
             car.brakeLights.append(brake)
         }
@@ -237,12 +380,15 @@ final class TrafficSystem {
     /// Collision.move(..., colliders: layout.colliders
     /// + traffic.dynamicColliders, ...).
     var dynamicColliders: [Collider] {
+        // Moving boxes cover the visual bumpers, about
+        // 0.22 m past the body spec at each end.
         cars.map { car in
-            Collider.box(minX: car.x - car.length / 2,
-                         maxX: car.x + car.length / 2,
-                         minZ: car.laneZ - 0.98,
-                         maxZ: car.laneZ + 0.98)
-        }
+            Collider.box(
+                minX: car.x - car.length / 2 - 0.22,
+                maxX: car.x + car.length / 2 + 0.22,
+                minZ: car.laneZ - 0.98,
+                maxZ: car.laneZ + 0.98)
+        } + parkedColliders
     }
 
     /// Oriented-box push-out: the player cannot stand
@@ -281,8 +427,9 @@ final class TrafficSystem {
                 daylight: Float, trafficGreen: Bool,
                 audio: CityAudio?,
                 playerCarPosition: SIMD3<Float>? = nil) {
-        root.isEnabled = venue == .street && loaded
-        guard venue == .street, loaded else { return }
+        root.isEnabled = venue == .street
+            && (!cars.isEmpty || !parkedColliders.isEmpty)
+        guard venue == .street, !cars.isEmpty else { return }
         let night = 1 - daylight
 
         for index in cars.indices {
@@ -412,7 +559,10 @@ final class TrafficSystem {
     /// Procedural stand-in with the same nose +x contract
     /// and named wheel pivots, only if a traffic USDZ is
     /// missing from the bundle.
-    private static func makeFallbackCar(kind: String) -> Entity {
+    private static func makeFallbackCar(
+        kind: String, length: Float,
+        wheelRadius: Float
+    ) -> Entity {
         let root = Entity()
         let paint = kind == "race" || kind == "supercar"
             ? UIColor(red: 0.65, green: 0.05, blue: 0.05, alpha: 1)
@@ -420,8 +570,9 @@ final class TrafficSystem {
             ? UIColor(red: 0.85, green: 0.86, blue: 0.88, alpha: 1)
             : UIColor(red: 0.08, green: 0.25, blue: 0.75, alpha: 1)
         let body = ModelEntity(
-            mesh: .generateBox(size: SIMD3<Float>(4.65, 0.62, 1.84),
-                               cornerRadius: 0.12),
+            mesh: .generateBox(
+                size: SIMD3<Float>(length, 0.62, 1.84),
+                cornerRadius: 0.12),
             materials: [SimpleMaterial(color: paint, roughness: 0.25,
                                        isMetallic: true)])
         body.position = SIMD3<Float>(0, 0.55, 0)
@@ -436,13 +587,15 @@ final class TrafficSystem {
         root.addChild(cabin)
         let names = ["TrafficWheelFL", "TrafficWheelFR",
                      "TrafficWheelRL", "TrafficWheelRR"]
-        let spots = [SIMD3<Float>(1.48, 0.36, -0.86),
-                     SIMD3<Float>(1.48, 0.36, 0.86),
-                     SIMD3<Float>(-1.48, 0.36, -0.86),
-                     SIMD3<Float>(-1.48, 0.36, 0.86)]
+        let axle = length / 2 - 0.85
+        let spots = [SIMD3<Float>(axle, wheelRadius, -0.86),
+                     SIMD3<Float>(axle, wheelRadius, 0.86),
+                     SIMD3<Float>(-axle, wheelRadius, -0.86),
+                     SIMD3<Float>(-axle, wheelRadius, 0.86)]
         for (name, spot) in zip(names, spots) {
             let wheel = ModelEntity(
-                mesh: .generateCylinder(height: 0.26, radius: 0.36),
+                mesh: .generateCylinder(
+                    height: 0.26, radius: wheelRadius),
                 materials: [SimpleMaterial(
                     color: UIColor(red: 0.03, green: 0.03,
                                    blue: 0.03, alpha: 1),

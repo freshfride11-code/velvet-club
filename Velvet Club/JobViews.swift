@@ -121,7 +121,7 @@ private struct DJTaskView: View {
     @State private var running = false
 
     private let timer = Timer.publish(
-        every: 0.03, on: .main, in: .common).autoconnect()
+        every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

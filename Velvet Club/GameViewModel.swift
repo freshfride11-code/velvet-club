@@ -31,6 +31,7 @@
 import Combine
 import Darwin
 import Foundation
+import QuartzCore
 import RealityKit
 import simd
 import UIKit
@@ -192,6 +193,12 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var nearestNPCName: String = ""
     @Published var nearestStage: String = "Stranger"
     @Published var framesPerSecond: Int = 0
+    /// Hard frame cap for the whole game loop. The
+    /// display link asks for 30 Hz and step() also
+    /// gates in software, so updates never run faster
+    /// even if the panel or another animation drives
+    /// callbacks at 60 or 120 Hz.
+    let frameRateCap = 30
     @Published var showChat: Bool = false
     @Published var emoteVisible: Bool = false
     @Published var isLoadingAssets: Bool = true
@@ -330,7 +337,8 @@ final class GameViewModel: NSObject, ObservableObject {
     // Animated effects collected by name after scene build
     private var tiles: [ModelEntity] = []
     private var movingHeads: [Entity] = []
-    private var goboPools: [Entity] = []
+    private var laserPivots: [Entity] = []
+    private var laserHolders: [Entity] = []
     private var clubLights: [Entity] = []
     // Layered stage lighting entities, see ClubScene
     private var stageUps: [Entity] = []
@@ -345,7 +353,13 @@ final class GameViewModel: NSObject, ObservableObject {
     private var loadingPlayerGender: PlayerGender?
     private var onDemandLoading: Set<String> = []
     private var npcDanceLastShown: [String: Float] = [:]
-    private var streetSystemsLoaded = false
+    // STREET-EXIT FIX state, used only by the venue
+    // switching section below: deferred street load
+    // generation, club residency shed on street entry
+    // and its reload generation on club return.
+    private var streetLoadGeneration = 0
+    private var clubResidencyUnloaded = false
+    private var clubReloadGeneration = 0
     private var signEntities: [String: Entity] = [:]
     private var fxStep: Int = 0
     private var nextTileChangeAt: Float = 0
@@ -394,6 +408,8 @@ final class GameViewModel: NSObject, ObservableObject {
     private var lastBlinderOn = false
     private var nextCarSaveAt: Float = 0
     private var fpsWindowStart: CFTimeInterval = 0
+    /// Next due time on the fixed 30 Hz update grid.
+    private var nextFrameAt: CFTimeInterval = 0
 
     override init() {
         super.init()
@@ -609,7 +625,8 @@ final class GameViewModel: NSObject, ObservableObject {
     private func collectEffects(in root: Entity) {
         tiles = []
         movingHeads = []
-        goboPools = []
+        laserPivots = []
+        laserHolders = []
         clubLights = []
         stageUps = []
         platformGlows = []
@@ -623,8 +640,10 @@ final class GameViewModel: NSObject, ObservableObject {
                 tiles.append(tile)
             } else if entity.name.hasPrefix("movingHead_") {
                 movingHeads.append(entity)
-            } else if entity.name.hasPrefix("gobo_") {
-                goboPools.append(entity)
+            } else if entity.name.hasPrefix("laserHolder_") {
+                laserHolders.append(entity)
+            } else if entity.name.hasPrefix("laser_") {
+                laserPivots.append(entity)
             } else if entity.name.hasPrefix("clubLight_") {
                 clubLights.append(entity)
             } else if entity.name.hasPrefix("stageUp_") {
@@ -651,7 +670,8 @@ final class GameViewModel: NSObject, ObservableObject {
         walk(root)
         tiles.sort { $0.name < $1.name }
         movingHeads.sort { $0.name < $1.name }
-        goboPools.sort { $0.name < $1.name }
+        laserPivots.sort { $0.name < $1.name }
+        laserHolders.sort { $0.name < $1.name }
         clubLights.sort { $0.name < $1.name }
         stageUps.sort { $0.name < $1.name }
         platformGlows.sort { $0.name < $1.name }
@@ -958,6 +978,23 @@ final class GameViewModel: NSObject, ObservableObject {
         func walk(_ entity: Entity) {
             if entity.name.hasPrefix("DanceTiles_") {
                 clubTileGroups.append(entity)
+                // Dark saturated tiles under the lasers,
+                // same palette as the procedural floor.
+                // Absolute colours, so recollecting the
+                // groups never darkens them twice. PBR
+                // roughness and texture stay, only the
+                // base tint and emissive drop.
+                let suffix = String(entity.name.dropFirst(11))
+                let dark: [String: UIColor] = [
+                    "green": UIColor(red: 0.0, green: 0.34, blue: 0.13, alpha: 1),
+                    "magenta": UIColor(red: 0.40, green: 0.02, blue: 0.19, alpha: 1),
+                    "cyan": UIColor(red: 0.0, green: 0.28, blue: 0.40, alpha: 1),
+                    "purple": UIColor(red: 0.17, green: 0.03, blue: 0.40, alpha: 1),
+                    "gold": UIColor(red: 0.40, green: 0.26, blue: 0.05, alpha: 1)
+                ]
+                if let color = dark[suffix] {
+                    darkenDanceTiles(color, in: entity)
+                }
             } else if entity.name.hasPrefix("NeonStrips_") {
                 // Dim every neon group to 38 percent. Ceiling
                 // strips share these groups, so the grid calms
@@ -985,6 +1022,40 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         walk(holder)
         clubTileGroups.sort { $0.name < $1.name }
+    }
+
+    /// One dance tile group recoloured dark and saturated
+    /// in place, keeping its PBR surface. Emissive drops
+    /// with the tint so the tiles stop outshining the
+    /// lasers and the crowd standing on them.
+    private func darkenDanceTiles(_ color: UIColor,
+                                  in entity: Entity) {
+        if let model = entity as? ModelEntity,
+           var component = model.model {
+            component.materials = component.materials.map {
+                material in
+                if var pbr = material
+                    as? PhysicallyBasedMaterial {
+                    pbr.baseColor.tint = color
+                    pbr.emissiveColor = .init(color: color)
+                    pbr.emissiveIntensity = 0.55
+                    return pbr
+                }
+                if var simple = material as? SimpleMaterial {
+                    simple.color.tint = color
+                    return simple
+                }
+                if var unlit = material as? UnlitMaterial {
+                    unlit.color.tint = color
+                    return unlit
+                }
+                return material
+            }
+            model.model = component
+        }
+        for child in entity.children {
+            darkenDanceTiles(color, in: child)
+        }
     }
 
     /// Bottle buckets on VIP tables and the bar counter.
@@ -1437,17 +1508,42 @@ final class GameViewModel: NSObject, ObservableObject {
 
     private func startLoop() {
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        // 30 FPS cap. iOS 15+ frame rate range hint;
+        // games get special priority at 30 Hz. RealityView
+        // has no public frame rate API, so this link plus
+        // the software gate in step() is the cap.
+        link.preferredFrameRateRange = CAFrameRateRange(
+            minimum: 30, maximum: 30, preferred: 30)
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
 
     @objc private func step(_ link: CADisplayLink) {
+        let frameInterval = 1.0 / Double(frameRateCap)
         if lastTimestamp == 0 {
             lastTimestamp = link.timestamp
             fpsWindowStart = link.timestamp
+            nextFrameAt = link.timestamp + frameInterval
             return
         }
-        let dt = Float(min(link.timestamp - lastTimestamp, 0.05))
+        // Software 30 Hz budget on a fixed time grid:
+        // callbacks before the next due frame are
+        // skipped, so a 60 or 120 Hz link still updates
+        // at 30 Hz and jitter cannot drift the cadence.
+        // Everything below (lighting, effects, traffic,
+        // NPCs, player, camera) inherits this budget.
+        guard link.timestamp >= nextFrameAt - 0.001
+        else { return }
+        nextFrameAt += frameInterval
+        if nextFrameAt < link.timestamp {
+            // Hitch or stall: resync the grid instead
+            // of bursting catch-up steps.
+            nextFrameAt = link.timestamp + frameInterval
+        }
+        // dt clamp: never simulate more than 1/20 s in
+        // one step, so a hitch cannot tunnel movement.
+        let dt = Float(min(link.timestamp - lastTimestamp,
+                           1.0 / 20.0))
         lastTimestamp = link.timestamp
         elapsed += dt
 
@@ -1787,19 +1883,26 @@ final class GameViewModel: NSObject, ObservableObject {
             if let sign = signEntities[npc.id] {
                 // Fixed offset between the baked overhead
                 // hands. Board stays above her head,
-                // facing the way she walks.
+                // facing the way she walks. Never reset
+                // sign.orientation here: the loaded root
+                // carries the USD up-axis conversion, and
+                // identity wiped it, laying the board flat
+                // like a tray on Allen phone. The asset is
+                // now Y-up aligned (board vertical, front
+                // text facing +Z, poles at x +-0.30), so
+                // the loaded orientation is already right.
                 sign.position = Self.signGripOffset
-                sign.orientation = simd_quatf(
-                    angle: 0, axis: SIMD3<Float>(0, 1, 0))
             }
             npcBrains[npc.id] = brain
         }
     }
 
-    /// Animated dance floor, moving heads, pulsing lights.
-    /// Tile colours step a few times a second, spot targets
-    /// and gobo pools move every frame, intensities pulse on
-    /// the beat. Cheap: 35 tiles, 6 spots, 4 point lights.
+    /// Animated dance floor, moving heads, lasers, pulsing
+    /// lights. Tile colours step a few times a second, spot
+    /// targets and laser sweeps move every frame,
+    /// intensities pulse on the beat. Cheap: 35 tiles,
+    /// 4 real spots, 25 emissive laser transforms,
+    /// 4 point lights, no per-frame material writes.
     private func updateEffects() {
         // Tiles, beams and club light pulse are club only.
         // Their entities are hidden outside the club too.
@@ -1813,14 +1916,16 @@ final class GameViewModel: NSObject, ObservableObject {
                 let color = palette[(index + fxStep) % palette.count]
                 tile.model?.materials = [UnlitMaterial(color: color)]
             }
-            // Club USDZ dance tiles keep their glossy marble
-            // PBR. Recolouring them unlit every beat flattened
+            // Club USDZ dance tiles keep their glossy PBR,
+            // darkened once at load in collectClubGroups.
+            // Recolouring them unlit every beat flattened
             // the floor and killed the LED reflections.
             // CO2 fog jets pulse on the beat, not constant
         }
         // Moving heads: aim each spotlight at a lissajous
-        // target on the dance floor, gobo pool rides the
-        // target. Light pools sweep the tiles.
+        // target on the dance floor. The light itself
+        // sweeps the tiles and crowd, nothing is drawn
+        // on the floor under it.
         let centre = ClubLayout.danceFloorCentre
         for (index, head) in movingHeads.enumerated()
         where head.isEnabled {
@@ -1842,13 +1947,40 @@ final class GameViewModel: NSObject, ObservableObject {
                 head.orientation = simd_quatf(
                     angle: angle, axis: axis / axisLength)
             }
-            if index < goboPools.count {
-                let pool = goboPools[index]
-                pool.position = SIMD3<Float>(target.x, 0.16, target.z)
-                let pulse = 1 + sin(elapsed * 2.4
-                    + Float(index) * 1.7) * 0.16
-                pool.scale = SIMD3<Float>(pulse, 1, pulse)
+        }
+        // Lasers: sweep each target point around its rig
+        // position, re-aim the emitter pivot and stretch
+        // the thin beam to reach. Transform only, thickness
+        // breathes a little on the beat. Green dominant,
+        // magenta and cyan accents, three depth layers
+        // crossing the whole room. No new lights.
+        for (index, pivot) in laserPivots.enumerated()
+        where pivot.isEnabled
+            && index < ClubScene.laserRig.count
+            && index < laserHolders.count {
+            let spec = ClubScene.laserRig[index]
+            let wave = elapsed * spec.speed + spec.phase
+            let target = spec.target + SIMD3<Float>(
+                sin(wave) * spec.sweep.x,
+                sin(wave * 0.73 + 1.7) * spec.sweep.y,
+                cos(wave * 0.89) * spec.sweep.z)
+            let direction = simd_normalize(
+                target - pivot.position)
+            let forward = SIMD3<Float>(0, 0, -1)
+            let axis = simd_cross(forward, direction)
+            let axisLength = simd_length(axis)
+            if axisLength > 0.0001 {
+                let angle = acos(max(-1, min(1,
+                    simd_dot(forward, direction))))
+                pivot.orientation = simd_quatf(
+                    angle: angle, axis: axis / axisLength)
             }
+            let breathe = 1 + sin(elapsed * 2.4
+                + spec.phase * 3) * 0.18
+            let thickness = spec.thickness * breathe
+            laserHolders[index].scale = SIMD3<Float>(
+                thickness, thickness,
+                simd_length(target - pivot.position))
         }
         // Back layers move slow and coordinated. LED halo
         // and reflection streaks share the cycle colour,
@@ -1935,7 +2067,7 @@ final class GameViewModel: NSObject, ObservableObject {
                     attenuationRadius: spec.radius))
             }
             // Spot intensities chase on the same beat, offset
-            // per head so pools breathe instead of blinking.
+            // per head so the light breathes, not blinks.
             for (index, head) in movingHeads.enumerated()
             where index < min(4, ClubScene.movingHeadRig.count) {
                 let spec = ClubScene.movingHeadRig[index]
@@ -2079,15 +2211,23 @@ extension GameViewModel {
                     spawnYaw: layout.spawnYaw)
     }
 
-    /// Loads the destination venue USDZ on first switch
-    /// and caches it, procedural fallback room if the
-    /// file is missing, then teleports the player to the
-    /// door spawn. Movement freezes behind the loading
-    /// HUD while the file loads. Club needs no load: its
-    /// procedural and USDZ rooms already exist.
+    /// Loads the destination venue USDZ, procedural
+    /// fallback room if the file is missing, then
+    /// teleports the player to the door spawn.
+    /// STREET-EXIT FIX loading order: entering the
+    /// street first sheds club cast, room and lights
+    /// holders, loads only the street venue file
+    /// behind the HUD, then makes the street visible
+    /// and playable. Traffic, parked cars, the owned
+    /// car and showroom cars stream in afterwards,
+    /// one file at a time, first wave capped at six
+    /// moving cars. Returning to the club rebuilds
+    /// the procedural shell at once and streams the
+    /// club room and cast back behind gameplay.
     func switchVenue(to venue: Venue,
                      spawn: SIMD3<Float>, spawnYaw: Float) {
         guard !isSwitchingVenue, !previewMode,
+              !isLoadingAssets,
               let root = sceneRoot else { return }
         if isDriving {
             showJobBanner("Park and get out of the car first.")
@@ -2123,11 +2263,30 @@ extension GameViewModel {
 
         Task { @MainActor in
             var note = ""
+            let clubWasUnloaded = clubResidencyUnloaded
+            persistVenueBreadcrumb(
+                "Venue switch: \(venue.displayName)")
+            if venue == .street {
+                // Free club residency before the street
+                // file parses, so the two heaviest scenes
+                // never sit in memory together. Player
+                // rig stays resident, club cast does not.
+                unloadClubResidencyForStreet()
+                try? await Task.sleep(
+                    nanoseconds: 50_000_000)
+            } else {
+                // Leaving (or never entering) the street
+                // cancels any deferred car streaming and
+                // frees whatever already landed.
+                streetLoadGeneration += 1
+                traffic.unload()
+                playerCar.unload()
+            }
             // Free the venue being left before loading the
             // next one. Only one venue mesh lives in
-            // memory at a time, plus the club home scene.
-            // Every venue reloads from its bundle file on
-            // entry, so no content is deleted.
+            // memory at a time. Every venue reloads from
+            // its bundle file on entry, so no content is
+            // deleted.
             for (heldVenue, holder) in Array(venueHolders) {
                 if heldVenue != venue {
                     holder.removeFromParent()
@@ -2136,13 +2295,10 @@ extension GameViewModel {
             }
             cityEnvironment.invalidateVenueCache()
             RooftopFire.uninstall()
-            if venue != .street && streetSystemsLoaded {
-                traffic.unload()
-                playerCar.unload()
-                streetSystemsLoaded = false
-            }
             if venue != .club && venueHolders[venue] == nil {
                 let layout = VenueLayout.layout(for: venue)
+                persistVenueBreadcrumb(
+                    "Venue file: \(venue.assetName).usdz")
                 if let model = await AssetLoader.load(
                     named: venue.assetName) {
                     let loaded = AssetLoader.makeVenueHolder(
@@ -2173,12 +2329,11 @@ extension GameViewModel {
                 }
             }
 
-            if venue == .street && !streetSystemsLoaded {
-                venueLoadingText = "Loading traffic"
-                await traffic.loadIfNeeded()
-                venueLoadingText = "Loading cars"
-                await playerCar.loadIfNeeded()
-                streetSystemsLoaded = true
+            if venue == .club && clubWasUnloaded {
+                // Procedural shell and light holders back
+                // at once; USDZ room and cast stream in
+                // behind gameplay after the switch.
+                rebuildClubShell()
             }
             currentVenue = venue
             // Door markers move with the venue
@@ -2200,6 +2355,290 @@ extension GameViewModel {
             venueLoadingText = ""
             isSwitchingVenue = false
             updateNearestNPC()
+            // Street is visible and playable from here.
+            // Cars stream in behind gameplay, never
+            // behind the loading HUD again.
+            if venue == .street {
+                persistVenueBreadcrumb(
+                    "Street playable: traffic deferred")
+                startDeferredStreetLoad()
+            } else if venue == .club && clubWasUnloaded {
+                startClubReloadAfterStreet()
+            } else {
+                clearVenueBreadcrumb()
+            }
+        }
+    }
+
+    // MARK: - Street-exit fix: breadcrumb, club
+    // residency shed/reload, deferred car streaming.
+    // Kept in one separated block inside the venue
+    // switching section so lighting/sign work
+    // elsewhere in this file never overlaps it.
+
+    /// Persisted crash breadcrumb for venue stages.
+    /// Written before the next file loads and forced
+    /// to disk, so a jetsam kill names the exact
+    /// stage and car file next launch through
+    /// previousCrashStage. Cleared when the switch
+    /// and its deferred streaming finish cleanly.
+    private func persistVenueBreadcrumb(_ stage: String) {
+        persistBreadcrumb(stage, progress: 0)
+        let defaults = UserDefaults.standard
+        defaults.set(true, forKey: "vc.loading.incomplete")
+        defaults.synchronize()
+    }
+
+    private func clearVenueBreadcrumb() {
+        let defaults = UserDefaults.standard
+        defaults.set(false, forKey: "vc.loading.incomplete")
+        defaults.synchronize()
+    }
+
+    /// Sheds club cast clips, sign boards, table
+    /// props, the club USDZ holder, the procedural
+    /// room and every club light/effects holder, and
+    /// clears the arrays that retained them, so the
+    /// memory is actually freed before the street
+    /// loads. Capsule rigs and the player stay, so
+    /// the player is the only resident character.
+    /// Everything reloads from bundle files on club
+    /// return; no content is deleted. Idempotent, so
+    /// the deferred street load can re-shed anything
+    /// that landed late from an in-flight clip load.
+    private func unloadClubResidencyForStreet() {
+        clubReloadGeneration += 1
+        persistVenueBreadcrumb(
+            "Street exit: unload club cast")
+        for brain in npcBrains.values {
+            brain.rig.unloadClips()
+        }
+        for sign in signEntities.values {
+            sign.removeFromParent()
+        }
+        signEntities = [:]
+        for prop in clubPropEntities {
+            prop.removeFromParent()
+        }
+        clubPropEntities = []
+        persistVenueBreadcrumb(
+            "Street exit: unload club room and lights")
+        blenderClub?.removeFromParent()
+        blenderClub = nil
+        clubUSDZLoaded = false
+        clubTileGroups = []
+        clubBeamGroups = []
+        proceduralClub?.removeFromParent()
+        proceduralClub = nil
+        for tile in tiles { tile.removeFromParent() }
+        tiles = []
+        for head in movingHeads { head.removeFromParent() }
+        movingHeads = []
+        for light in clubLights { light.removeFromParent() }
+        clubLights = []
+        for up in stageUps { up.removeFromParent() }
+        stageUps = []
+        for glow in platformGlows { glow.removeFromParent() }
+        platformGlows = []
+        for halo in ledHalos { halo.removeFromParent() }
+        ledHalos = []
+        for streak in reflections { streak.removeFromParent() }
+        reflections = []
+        for panel in strobes { panel.removeFromParent() }
+        strobes = []
+        for panel in blinders { panel.removeFromParent() }
+        blinders = []
+        for pivot in laserPivots { pivot.removeFromParent() }
+        laserPivots = []
+        for holder in laserHolders { holder.removeFromParent() }
+        laserHolders = []
+        mirrorBall?.removeFromParent()
+        mirrorBall = nil
+        clubResidencyUnloaded = true
+    }
+
+    /// Rebuilds the procedural club shell and light
+    /// holders synchronously on club return, so the
+    /// room is never blank while the USDZ room and
+    /// cast stream back in.
+    private func rebuildClubShell() {
+        guard let root = sceneRoot else { return }
+        persistVenueBreadcrumb(
+            "Club return: rebuild shell and lights")
+        let rebuilt = ClubScene.build()
+        for child in Array(rebuilt.children) {
+            root.addChild(child)
+        }
+        proceduralClub = root.findEntity(
+            named: "proceduralClub")
+        collectEffects(in: root)
+        clubResidencyUnloaded = false
+    }
+
+    /// Deferred street car streaming, started only
+    /// after the street is visible and playable and
+    /// the player can move. Order: six moving cars,
+    /// owned car, remaining moving cars staggered,
+    /// parked cars staggered, showroom cars
+    /// staggered. One file at a time, breadcrumb
+    /// before each file, cancelled by leaving.
+    private func startDeferredStreetLoad() {
+        streetLoadGeneration += 1
+        let generation = streetLoadGeneration
+        let breadcrumb: (String) -> Void = { [weak self] in
+            self?.persistVenueBreadcrumb($0)
+        }
+        let shouldContinue: () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return self.streetLoadGeneration == generation
+                && self.currentVenue == .street
+        }
+        Task { @MainActor in
+            // Let the street render and the player move
+            // before the first car file parses.
+            try? await Task.sleep(
+                nanoseconds: 600_000_000)
+            guard shouldContinue() else { return }
+            // Re-shed any club clip or holder that
+            // landed after the exit unload.
+            if clubResidencyUnloaded {
+                unloadClubResidencyForStreet()
+            }
+            persistVenueBreadcrumb(
+                "Street traffic: first wave of 6")
+            await traffic.loadMovingWave(
+                limit: 6, staggerMs: 120,
+                breadcrumb: breadcrumb,
+                shouldContinue: shouldContinue)
+            guard shouldContinue() else { return }
+            await playerCar.loadOwnedCar(
+                breadcrumb: breadcrumb,
+                shouldContinue: shouldContinue)
+            guard shouldContinue() else { return }
+            persistVenueBreadcrumb(
+                "Street traffic: remaining cars")
+            await traffic.loadMovingWave(
+                limit: Int.max, staggerMs: 350,
+                breadcrumb: breadcrumb,
+                shouldContinue: shouldContinue)
+            guard shouldContinue() else { return }
+            await traffic.loadParkedCars(
+                staggerMs: 300,
+                breadcrumb: breadcrumb,
+                shouldContinue: shouldContinue)
+            guard shouldContinue() else { return }
+            await playerCar.loadShowroom(
+                staggerMs: 300,
+                breadcrumb: breadcrumb,
+                shouldContinue: shouldContinue)
+            guard shouldContinue() else { return }
+            persistVenueBreadcrumb(
+                "Street traffic: complete")
+            clearVenueBreadcrumb()
+            assetStatus = "Velvet Street, traffic "
+                + "resident, \(Int(residentMemoryMB())) MB"
+        }
+    }
+
+    /// Streams the club USDZ room, cast idle then
+    /// walk/signWalk, sign boards and table props
+    /// back after a street visit, one file at a
+    /// time behind gameplay. Capsules and the
+    /// procedural shell cover the wait. Cancelled
+    /// by leaving the club again; every install
+    /// rechecks the generation after its file load,
+    /// so a late file never re-residents the club
+    /// while the player is back on the street.
+    private func startClubReloadAfterStreet() {
+        clubReloadGeneration += 1
+        let generation = clubReloadGeneration
+        func stillClub() -> Bool {
+            generation == clubReloadGeneration
+                && currentVenue == .club
+        }
+        Task { @MainActor in
+            try? await Task.sleep(
+                nanoseconds: 400_000_000)
+            guard stillClub(), let root = sceneRoot
+            else { return }
+            persistVenueBreadcrumb(
+                "Club return: \(AssetLoader.clubName).usdz")
+            if blenderClub == nil,
+               let club = await AssetLoader.load(
+                   named: AssetLoader.clubName),
+               stillClub() {
+                let loaded = AssetLoader.makeClubHolder(
+                    from: club)
+                root.addChild(loaded.holder)
+                RenderPolish.polishLoadedAsset(
+                    loaded.holder, venue: .club)
+                blenderClub = loaded.holder
+                clubUSDZLoaded = true
+                proceduralClub?.isEnabled = false
+                for tile in tiles { tile.isEnabled = false }
+                mirrorBall?.isEnabled = false
+                collectClubGroups(in: loaded.holder)
+                applyVenueVisibility()
+            }
+            let heightScales: [Float] = [
+                1.0, 1.0, 0.98, 1.02, 0.94, 1.05]
+            func heightScale(for npc: NPC) -> Float {
+                let index = NPCData.all.firstIndex {
+                    $0.id == npc.id
+                } ?? 0
+                return heightScales[
+                    index % heightScales.count]
+            }
+            for npc in NPCData.all {
+                guard stillClub() else { return }
+                persistVenueBreadcrumb(
+                    "Club return cast idle: "
+                    + "npc-\(npc.model.rawValue)-idle.usdz")
+                if let entity = await AssetLoader.load(
+                    named: "npc-\(npc.model.rawValue)-idle"),
+                   stillClub(),
+                   let brain = npcBrains[npc.id] {
+                    brain.rig.installClip(
+                        .idle, entity: entity,
+                        heightScale: heightScale(for: npc))
+                    brain.rig.show(.idle)
+                }
+                try? await Task.sleep(
+                    nanoseconds: 100_000_000)
+            }
+            for npc in NPCData.all {
+                guard stillClub() else { return }
+                let stem = npc.carriesSign
+                    ? "signwalk" : "walk"
+                persistVenueBreadcrumb(
+                    "Club return cast \(stem): "
+                    + "npc-\(npc.model.rawValue)-\(stem).usdz")
+                if let entity = await AssetLoader.load(
+                    named: "npc-\(npc.model.rawValue)-\(stem)"),
+                   stillClub(),
+                   let brain = npcBrains[npc.id] {
+                    brain.rig.installClip(
+                        npc.carriesSign ? .signWalk : .walk,
+                        entity: entity,
+                        heightScale: heightScale(for: npc))
+                }
+                try? await Task.sleep(
+                    nanoseconds: 100_000_000)
+            }
+            guard stillClub() else { return }
+            persistVenueBreadcrumb(
+                "Club return: sign-board.usdz")
+            await loadSignBoards()
+            guard stillClub() else { return }
+            persistVenueBreadcrumb(
+                "Club return: bottle-bucket.usdz")
+            await loadTableProps(into: root)
+            guard stillClub() else { return }
+            applyVenueVisibility()
+            persistVenueBreadcrumb("Club return: complete")
+            clearVenueBreadcrumb()
+            assetStatus = "Velvet Club, cast resident, "
+                + "\(Int(residentMemoryMB())) MB"
         }
     }
 
@@ -2235,7 +2674,7 @@ extension GameViewModel {
         }
         for group in clubTileGroups { group.isEnabled = inClub }
         for head in movingHeads { head.isEnabled = inClub }
-        for pool in goboPools { pool.isEnabled = inClub }
+        for pivot in laserPivots { pivot.isEnabled = inClub }
         mirrorBall?.isEnabled = inClub && !clubUSDZLoaded
         for light in clubLights { light.isEnabled = inClub }
         for up in stageUps { up.isEnabled = inClub }
