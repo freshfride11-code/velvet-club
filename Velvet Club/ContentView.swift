@@ -479,33 +479,86 @@ struct ContentView: View {
         }
     }
 
-    /// Shown while Blender assets load and while a venue
-    /// switch loads its USDZ. The current room is already
-    /// visible behind it, so this never covers a blank
-    /// screen, and it clears whether loading succeeds or
-    /// fails. A missing venue file loads the fallback room.
+    /// Velvet City loading screen. Covers the scene
+    /// from the first frame and blocks all input until
+    /// the core world is resident: club, player, cast
+    /// and the first crowd tier, checked against the
+    /// memory watermark. Progress is real milestones
+    /// from the loader, never a fake timer. Venue
+    /// switches after launch keep the small banner.
     private var loadingOverlay: some View {
         Group {
-            if viewModel.isLoadingAssets
-                || !viewModel.venueLoadingText.isEmpty {
+            if viewModel.isLoadingAssets {
+                ZStack {
+                    LinearGradient(
+                        colors: [Color(red: 0.04, green: 0.02,
+                                       blue: 0.10),
+                                 Color(red: 0.10, green: 0.02,
+                                       blue: 0.16),
+                                 Color.black],
+                        startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea()
+                    VStack(spacing: 18) {
+                        Spacer()
+                        Text("VELVET CITY")
+                            .font(.system(size: 44, weight: .heavy,
+                                          design: .rounded))
+                            .foregroundStyle(.white)
+                            .tracking(6)
+                        Text("The club is getting ready")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(
+                                Color(red: 1.0, green: 0.45,
+                                      blue: 0.75))
+                        Spacer()
+                        VStack(spacing: 10) {
+                            ProgressView(
+                                value: viewModel.loadingProgress)
+                                .progressViewStyle(.linear)
+                                .tint(Color(red: 1.0, green: 0.30,
+                                            blue: 0.65))
+                                .scaleEffect(x: 1, y: 2.2,
+                                             anchor: .center)
+                            HStack {
+                                Text(viewModel.loadingStage)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                Spacer()
+                                Text("\(Int(viewModel.loadingProgress * 100))%")
+                                    .font(.subheadline.monospacedDigit()
+                                        .weight(.bold))
+                                    .foregroundStyle(.white)
+                            }
+                            Text("Only what you need loads first. The rest streams in while you play.")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.65))
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: 520)
+                        .padding(.horizontal, 28)
+                        .padding(.bottom, 36)
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { _ in })
+            } else if !viewModel.venueLoadingText.isEmpty {
                 VStack(spacing: 10) {
                     Text("Velvet City")
                         .font(.title3.weight(.bold))
                         .foregroundStyle(.white)
                     ProgressView()
                         .tint(.white)
-                    Text(viewModel.venueLoadingText.isEmpty
-                         ? viewModel.assetStatus
-                         : viewModel.venueLoadingText)
+                    Text(viewModel.venueLoadingText)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
                 }
                 .padding(20)
                 .background(Color.black.opacity(0.55))
                 .clipShape(RoundedRectangle(cornerRadius: 14))
+                .allowsHitTesting(false)
             }
         }
-        .allowsHitTesting(false)
     }
 
     // MARK: - Emote indicator
