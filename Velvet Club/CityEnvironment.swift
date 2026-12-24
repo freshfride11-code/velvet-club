@@ -35,6 +35,7 @@ import RealityKit
 import simd
 import UIKit
 
+@MainActor
 final class CityEnvironmentController {
 
     /// Everything the cycle owns: sky, sun, moon,

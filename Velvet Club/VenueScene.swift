@@ -21,6 +21,7 @@ import RealityKit
 import simd
 import UIKit
 
+@MainActor
 enum VenueScene {
 
     private static let floorColor =

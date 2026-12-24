@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
-"""Verify shipped USDZ packages and static Swift crash guards."""
+"""Verify shipped USDZ packages, Swift crash guards, and Swift 6 isolation."""
 from __future__ import annotations
 
 import io
 import json
 import math
 import re
+import shutil
 import struct
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
-from PIL import Image
-from pxr import Usd, UsdGeom, UsdSkel
+try:
+    from PIL import Image
+    from pxr import Usd, UsdGeom, UsdSkel
+except ImportError:  # Isolation audit can run without USD wheels.
+    Image = None
+    Usd = None
+    UsdGeom = None
+    UsdSkel = None
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "Velvet Club" / "Assets3D"
@@ -85,6 +93,13 @@ def check_alignment(path: Path) -> list[str]:
 
 
 def inspect_usdz(path: Path) -> dict:
+    if Image is None or Usd is None:
+        return {
+            "file": path.name,
+            "bytes": path.stat().st_size,
+            "errors": ["PIL/pxr unavailable"],
+            "warnings": [],
+        }
     item = {
         "file": path.name,
         "bytes": path.stat().st_size,
@@ -315,11 +330,310 @@ def check_swift() -> dict:
     if (SWIFT / "VelvetClub.entitlements").exists():
         result["errors"].append(
             "VelvetClub.entitlements must be removed for Ad Hoc signing")
+    isolation = check_swift6_isolation()
+    result["isolation"] = isolation
+    result["errors"].extend(isolation["errors"])
     return result
 
 
+def _swift_sources() -> dict[str, str]:
+    return {path.name: path.read_text() for path in sorted(SWIFT.glob("*.swift"))}
+
+
+def _line_number(text: str, index: int) -> int:
+    return text.count("\n", 0, index) + 1
+
+
+def _find_swiftc() -> str | None:
+    found = shutil.which("swiftc")
+    if found:
+        return found
+    for candidate in (
+        "/tmp/swift/usr/bin/swiftc",
+        "/usr/bin/swiftc",
+    ):
+        if Path(candidate).exists():
+            return candidate
+    return None
+
+
+def _extract_block(text: str, start: int) -> str:
+    brace = text.find("{", start)
+    if brace < 0:
+        return ""
+    depth = 0
+    i = brace
+    in_str = False
+    while i < len(text):
+        ch = text[i]
+        if in_str:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[brace:i + 1]
+        i += 1
+    return text[brace:]
+
+
+def check_swift6_isolation() -> dict:
+    """Static Swift 6 actor-isolation audit across every .swift file."""
+    errors: list[str] = []
+    files = _swift_sources()
+    parsed: dict[str, str] = {}
+
+    swiftc = _find_swiftc()
+    if swiftc is None:
+        errors.append("swiftc not found; cannot parse Swift sources")
+    else:
+        for name, _text in files.items():
+            path = SWIFT / name
+            proc = subprocess.run(
+                [swiftc, "-parse", "-swift-version", "6", str(path)],
+                capture_output=True,
+                text=True,
+            )
+            parsed[name] = "ok" if proc.returncode == 0 else "fail"
+            if proc.returncode != 0:
+                detail = (proc.stderr or proc.stdout).strip().splitlines()
+                snippet = detail[0] if detail else "parse failed"
+                errors.append(f"{name} failed swiftc -parse: {snippet}")
+
+    pbx = (ROOT / "Velvet Club.xcodeproj" / "project.pbxproj").read_text()
+    if pbx.count("SWIFT_VERSION = 6.0;") < 2:
+        errors.append("project.pbxproj must set SWIFT_VERSION = 6.0 for Debug and Release")
+    if pbx.count("SWIFT_STRICT_CONCURRENCY = complete;") < 2:
+        errors.append(
+            "project.pbxproj must set SWIFT_STRICT_CONCURRENCY = complete")
+
+    required_main_actor = {
+        "GameViewModel.swift": "final class GameViewModel",
+        "AssetLoader.swift": "enum AssetLoader",
+        "ClubScene.swift": "enum ClubScene",
+        "AvatarFactory.swift": "enum AvatarFactory",
+        "VenueScene.swift": "enum VenueScene",
+        "RenderPolish.swift": "enum RenderPolish",
+        "RooftopFire.swift": "enum RooftopFire",
+        "TrafficSystem.swift": "final class TrafficSystem",
+        "PlayerCar.swift": "final class PlayerCarSystem",
+        "CityEnvironment.swift": "final class CityEnvironmentController",
+        "CityAudio.swift": "final class CityAudio",
+        "PlayerAppearance.swift": "enum AppearanceTint",
+        "DeviceProfile.swift": "final class PerformanceGovernor",
+    }
+    for name, decl in required_main_actor.items():
+        text = files.get(name, "")
+        idx = text.find(decl)
+        if idx < 0:
+            errors.append(f"{name} missing {decl}")
+            continue
+        prefix = text[max(0, idx - 80):idx]
+        if "@MainActor" not in prefix:
+            errors.append(
+                f"{name}: {decl} must be isolated to @MainActor")
+
+    gvm = files.get("GameViewModel.swift", "")
+    if "@StateObject private var viewModel = GameViewModel()" not in files.get(
+            "ContentView.swift", ""):
+        errors.append("ContentView.swift must construct GameViewModel on the main actor")
+    if "private let playerRig = CharacterRig()" not in gvm:
+        errors.append("GameViewModel.swift missing playerRig CharacterRig()")
+    if "@MainActor\nprivate final class CharacterRig" not in gvm:
+        errors.append("CharacterRig must stay @MainActor")
+    if "DeviceProfile.hudLabel" not in gvm:
+        errors.append("GameViewModel.swift must still publish DeviceProfile.hudLabel")
+    if "PerformanceGovernor.shared.effectiveFPS" not in gvm:
+        errors.append("GameViewModel.swift must still read effectiveFPS")
+    if "PerformanceGovernor.shared.start()" not in gvm:
+        errors.append("GameViewModel.swift must still start PerformanceGovernor")
+
+    # Nested brains construct CharacterRig, so they must share
+    # the view model's main-actor isolation.
+    for nested in ("private struct NPCBrain", "private struct VenueNPCBrain"):
+        idx = gvm.find(nested)
+        if idx < 0:
+            errors.append(f"GameViewModel.swift missing {nested}")
+            continue
+        prefix = gvm[max(0, idx - 40):idx]
+        if "@MainActor" not in prefix:
+            errors.append(f"{nested} must be @MainActor")
+
+    objc_main_actor_needles = (
+        "PerformanceGovernor",
+        "DeviceProfile.hudLabel",
+        "trimResidencyForMemoryWarning",
+        "applyFrameRateCap",
+        "playerRig",
+        "AssetLoader",
+        "MemoryBudget",
+        "displayLink",
+        "performStep",
+    )
+    for name, text in files.items():
+        for match in re.finditer(
+                r"@objc[^\n]*func\s+(\w+)", text):
+            func_name = match.group(1)
+            header_start = text.rfind("\n", 0, match.start()) + 1
+            header = text[header_start:text.find("{", match.start())]
+            body = _extract_block(text, match.start())
+            line = _line_number(text, match.start())
+            if "nonisolated" not in header:
+                # Isolated @objc methods cannot satisfy the
+                # Objective-C selector under Swift 6.
+                errors.append(
+                    f"{name}:{line}: @objc {func_name} must be nonisolated")
+            touches = [n for n in objc_main_actor_needles if n in body]
+            hops = (
+                "assumeIsolated" in body
+                or "runOnMainActor" in body
+                or "hopToMain" in body
+                or "Task { @MainActor" in body
+            )
+            if touches and not hops:
+                errors.append(
+                    f"{name}:{line}: @objc {func_name} touches "
+                    f"{touches} without a MainActor hop")
+
+        for match in re.finditer(r"\bdeinit\s*\{", text):
+            body = _extract_block(text, match.start())
+            line = _line_number(text, match.start())
+            forbidden = (
+                "playerRig",
+                "npcBrains",
+                "PerformanceGovernor",
+                "AssetLoader",
+                "MemoryBudget",
+                "traffic.",
+                "cityAudio",
+                "sceneRoot",
+                "trimResidency",
+            )
+            for needle in forbidden:
+                if needle in body:
+                    errors.append(
+                        f"{name}:{line}: deinit touches MainActor state {needle}")
+            if "displayLink" in body and "assumeIsolated" not in body:
+                errors.append(
+                    f"{name}:{line}: deinit invalidates displayLink "
+                    "without MainActor.assumeIsolated")
+
+        if "UIScreen.main" in text:
+            errors.append(
+                f"{name} still references UIScreen.main, which is "
+                "@MainActor on iOS 26")
+
+        # NotificationCenter closure observers must hop before
+        # touching MainActor UI / RealityKit / audio state.
+        for match in re.finditer(
+                r"NotificationCenter\.default\.addObserver\(", text):
+            window = text[match.start():match.start() + 700]
+            if "queue:" in window and "using:" in window or (
+                    "queue:" in window and "{" in window):
+                hops = (
+                    "assumeIsolated" in window
+                    or "runOnMainActor" in window
+                    or "hopToMain" in window
+                    or "Task { @MainActor" in window
+                )
+                if not hops:
+                    line = _line_number(text, match.start())
+                    errors.append(
+                        f"{name}:{line}: NotificationCenter closure "
+                        "does not hop to the main actor")
+
+        if "DispatchQueue" in text:
+            for match in re.finditer(r"DispatchQueue\.[^\n]*\{", text):
+                body = _extract_block(text, match.start())
+                hops = (
+                    "assumeIsolated" in body
+                    or "runOnMainActor" in body
+                    or "hopToMain" in body
+                    or "Task { @MainActor" in body
+                )
+                mutates = any(
+                    token in body
+                    for token in (
+                        "self.",
+                        "chatMessages",
+                        "npcMemories",
+                        "isTyping",
+                    )
+                )
+                if mutates and not hops:
+                    line = _line_number(text, match.start())
+                    errors.append(
+                        f"{name}:{line}: DispatchQueue closure mutates "
+                        "MainActor state without a hop")
+
+    memory = files.get("MemoryBudget.swift", "")
+    if re.search(r"@MainActor\s*\nenum MemoryBudget", memory):
+        errors.append(
+            "MemoryBudget enum should stay nonisolated; only thermal "
+            "gates belong on the main actor")
+    for helper in (
+        "nonisolated static func availableBytes()",
+        "nonisolated static func availableMemoryMB()",
+        "nonisolated static func physFootprintMB()",
+        "nonisolated static func shouldEmergencyShed",
+    ):
+        if helper not in memory:
+            errors.append(f"MemoryBudget.swift missing {helper}")
+    if "@MainActor\n    static func allows(" not in memory:
+        errors.append("MemoryBudget.allows must stay @MainActor")
+
+    device = files.get("DeviceProfile.swift", "")
+    if "enum DeviceTier: String, Sendable" not in device:
+        errors.append("DeviceTier must be Sendable")
+    if "struct TierBudget: Sendable" not in device:
+        errors.append("TierBudget must be Sendable")
+    if "static let machineIdentifier" not in device:
+        errors.append("DeviceProfile.machineIdentifier missing")
+    if "@MainActor\n    static var hudLabel" not in device:
+        errors.append(
+            "DeviceProfile.hudLabel reads live governor scale and "
+            "must stay @MainActor")
+    if "UIApplication.shared.connectedScenes" not in device:
+        errors.append(
+            "PerformanceGovernor must read scene screen scale "
+            "instead of UIScreen.main")
+
+    traffic = files.get("TrafficSystem.swift", "")
+    if "purgeCarCacheOnMainActor" in traffic:
+        errors.append(
+            "TrafficSystem.unload should call AssetLoader directly "
+            "now that TrafficSystem is @MainActor")
+
+    audio = files.get("CityAudio.swift", "")
+    if "nonisolated static func runOnMainActor" not in audio:
+        errors.append(
+            "CityAudio.runOnMainActor must be nonisolated so "
+            "NotificationCenter closures can hop")
+    if "nonisolated static func hopToMain" not in device:
+        errors.append(
+            "PerformanceGovernor.hopToMain must be nonisolated")
+
+    return {
+        "parsed": parsed,
+        "swiftc": swiftc,
+        "errors": errors,
+        "files_audited": sorted(files),
+    }
+
+
 def main() -> int:
-    assets = [inspect_usdz(path) for path in sorted(ASSETS.glob("*.usdz"))]
+    swift_only = "--swift-only" in sys.argv or Image is None or Usd is None
+    assets = [] if swift_only else [
+        inspect_usdz(path) for path in sorted(ASSETS.glob("*.usdz"))]
     swift = check_swift()
     report = {
         "assets": assets,

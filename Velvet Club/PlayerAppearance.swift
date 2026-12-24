@@ -177,6 +177,7 @@ enum AppearanceCatalog {
 }
 
 /// Applies an appearance to the player entity tree.
+@MainActor
 enum AppearanceTint {
 
     private enum Category {

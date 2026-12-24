@@ -26,7 +26,7 @@ enum AssetLoader {
     static let clubName = "velvet-club-opt"
 
     /// Which clip a character shows right now.
-    enum ClipState {
+    enum ClipState: Sendable {
         case idle, dance, walk, sit, signWalk
     }
 

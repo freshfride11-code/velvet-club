@@ -40,7 +40,7 @@ import UIKit
 /// Player character choice in the creator toggle. Raw values
 /// are the asset file stems: player-female-idle.usdz and so on.
 /// The choice persists in UserDefaults.
-enum PlayerGender: String, Codable {
+enum PlayerGender: String, Codable, Sendable {
     case female
     case male
 }
@@ -222,6 +222,7 @@ private final class CharacterRig {
     }
 }
 
+@MainActor
 final class GameViewModel: NSObject, ObservableObject {
 
     // HUD state
@@ -311,6 +312,7 @@ final class GameViewModel: NSObject, ObservableObject {
     private var playerInstalledGender: PlayerGender?
 
     // NPC brains: position, heading, wander target, timers
+    @MainActor
     private struct NPCBrain {
         var rig = CharacterRig()
         var position: SIMD3<Float>
@@ -351,6 +353,7 @@ final class GameViewModel: NSObject, ObservableObject {
     private let cityAudio = CityAudio()
     private var daylight: Float = 1
 
+    @MainActor
     private struct VenueNPCBrain {
         var placement: VenueLayout.NPCPlacement
         var rig = CharacterRig()
@@ -453,8 +456,10 @@ final class GameViewModel: NSObject, ObservableObject {
     private var bottleRouteStartedAt: Float = 0
     private var jobBannerEndsAt: Float = -1
 
-    // Frame loop
-    private var displayLink: CADisplayLink?
+    // Frame loop. `deinit` is nonisolated under Swift 6,
+    // so the link is stored unsafely and invalidated
+    // through `assumeIsolated` on the main thread.
+    nonisolated(unsafe) private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
     private var frameCounter: Int = 0
     private var nextPromptCheckAt: Float = 0
@@ -502,7 +507,14 @@ final class GameViewModel: NSObject, ObservableObject {
     }
 
     deinit {
-        displayLink?.invalidate()
+        // Only touch the display-link token and
+        // NotificationCenter. RealityKit, governor and
+        // HUD state stay on the main actor.
+        let link = displayLink
+        displayLink = nil
+        MainActor.assumeIsolated {
+            link?.invalidate()
+        }
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -1733,16 +1745,20 @@ final class GameViewModel: NSObject, ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
             [weak self] in
             guard let self else { return }
-            var updated = self.npcMemory(for: npc.id)
-            updated.appendChat(fromPlayer: false, text: replyText)
-            self.npcMemories[npc.id] = updated
-            NPCMemoryStore.saveAll(self.npcMemories)
-            if self.chatNPC.id == npc.id {
-                self.chatMessages.append(
-                    ChatMessage(fromPlayer: false, text: replyText))
-                self.chatMemoryHint = updated.memoryHint
+            // Dispatch closures are nonisolated under
+            // Swift 6 even on the main queue.
+            self.runOnMainActor {
+                var updated = self.npcMemory(for: npc.id)
+                updated.appendChat(fromPlayer: false, text: replyText)
+                self.npcMemories[npc.id] = updated
+                NPCMemoryStore.saveAll(self.npcMemories)
+                if self.chatNPC.id == npc.id {
+                    self.chatMessages.append(
+                        ChatMessage(fromPlayer: false, text: replyText))
+                    self.chatMemoryHint = updated.memoryHint
+                }
+                self.isTyping = false
             }
-            self.isTyping = false
         }
         updateNearestNPC()
     }
@@ -1855,7 +1871,20 @@ final class GameViewModel: NSObject, ObservableObject {
             minimum: cap, maximum: cap, preferred: cap)
     }
 
-    @objc private func step(_ link: CADisplayLink) {
+    /// CADisplayLink selectors are `nonisolated` under
+    /// Swift 6. The link is added to the main run loop,
+    /// so the hop stays synchronous.
+    @objc private nonisolated func step(_ link: CADisplayLink) {
+        // Display links added to the main run loop always
+        // fire on the main thread. assumeIsolated keeps
+        // the CADisplayLink on this actor without sending
+        // it through a Task.
+        MainActor.assumeIsolated {
+            self.performStep(link)
+        }
+    }
+
+    private func performStep(_ link: CADisplayLink) {
         if lastTimestamp == 0 {
             lastTimestamp = link.timestamp
             fpsWindowStart = link.timestamp
@@ -2855,10 +2884,10 @@ extension GameViewModel {
     private func startDeferredStreetLoad() {
         streetLoadGeneration += 1
         let generation = streetLoadGeneration
-        let breadcrumb: (String) -> Void = { [weak self] in
+        let breadcrumb: @MainActor (String) -> Void = { [weak self] in
             self?.persistVenueBreadcrumb($0)
         }
-        let shouldContinue: () -> Bool = { [weak self] in
+        let shouldContinue: @MainActor () -> Bool = { [weak self] in
             guard let self else { return false }
             return self.streetLoadGeneration == generation
                 && self.currentVenue == .street

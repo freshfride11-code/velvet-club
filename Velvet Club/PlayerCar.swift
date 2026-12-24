@@ -244,6 +244,7 @@ enum PlayerCarStore {
     }
 }
 
+@MainActor
 final class PlayerCarSystem {
 
     let root = Entity()
@@ -343,8 +344,8 @@ final class PlayerCarSystem {
     /// later through loadShowroom. Breadcrumb fires
     /// before the file loads.
     func loadOwnedCar(
-        breadcrumb: @escaping (String) -> Void,
-        shouldContinue: @escaping () -> Bool
+        breadcrumb: @escaping @MainActor (String) -> Void,
+        shouldContinue: @escaping @MainActor () -> Bool
     ) async {
         loadStarted = true
         if !dealershipSignAdded {
@@ -362,8 +363,8 @@ final class PlayerCarSystem {
     /// as traffic, so the bays are never empty.
     func loadShowroom(
         staggerMs: UInt64,
-        breadcrumb: @escaping (String) -> Void,
-        shouldContinue: @escaping () -> Bool
+        breadcrumb: @escaping @MainActor (String) -> Void,
+        shouldContinue: @escaping @MainActor () -> Bool
     ) async {
         guard !loadingShowroom else { return }
         loadingShowroom = true
@@ -407,8 +408,8 @@ final class PlayerCarSystem {
     /// kind. Called after a purchase or a switch, and
     /// as the first street streaming stage.
     func reloadOwnedCar(
-        breadcrumb: ((String) -> Void)? = nil,
-        shouldContinue: (() -> Bool)? = nil
+        breadcrumb: (@MainActor (String) -> Void)? = nil,
+        shouldContinue: (@MainActor () -> Bool)? = nil
     ) async {
         // Buying from a sheet outside the street must not
         // load car meshes into a club scene. The owned

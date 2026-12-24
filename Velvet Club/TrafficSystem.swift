@@ -25,6 +25,7 @@ import RealityKit
 import simd
 import UIKit
 
+@MainActor
 final class TrafficSystem {
 
     let root = Entity()
@@ -99,22 +100,7 @@ final class TrafficSystem {
         loadingWave = false
         fullyLoaded = false
         root.isEnabled = false
-        // `unload()` is reachable from the nonisolated
-        // memory-warning selector. The car prototype
-        // cache is MainActor, so hop before dropping it.
-        Self.purgeCarCacheOnMainActor()
-    }
-
-    private static func purgeCarCacheOnMainActor() {
-        if Thread.isMainThread {
-            MainActor.assumeIsolated {
-                AssetLoader.purgeCarCache()
-            }
-        } else {
-            Task { @MainActor in
-                AssetLoader.purgeCarCache()
-            }
-        }
+        AssetLoader.purgeCarCache()
     }
 
     // kind, direction, start x, cruise m/s, length, wheel r.
@@ -175,8 +161,8 @@ final class TrafficSystem {
     /// each car owns its hierarchy and wheel pivots.
     func loadMovingWave(
         limit: Int, staggerMs: UInt64,
-        breadcrumb: @escaping (String) -> Void,
-        shouldContinue: @escaping () -> Bool
+        breadcrumb: @escaping @MainActor (String) -> Void,
+        shouldContinue: @escaping @MainActor () -> Bool
     ) async {
         guard !loadingWave else { return }
         loadingWave = true
@@ -258,8 +244,8 @@ final class TrafficSystem {
     /// static street layout never covered.
     func loadParkedCars(
         staggerMs: UInt64,
-        breadcrumb: @escaping (String) -> Void,
-        shouldContinue: @escaping () -> Bool
+        breadcrumb: @escaping @MainActor (String) -> Void,
+        shouldContinue: @escaping @MainActor () -> Bool
     ) async {
         guard !loadingWave else { return }
         loadingWave = true

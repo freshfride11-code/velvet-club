@@ -13,6 +13,7 @@ import RealityKit
 import UIKit
 import simd
 
+@MainActor
 enum RooftopFire {
 
     /// App coordinates, Y up. These match the rooftop fire

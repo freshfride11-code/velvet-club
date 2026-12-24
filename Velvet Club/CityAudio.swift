@@ -18,7 +18,8 @@ import Foundation
 import simd
 
 /// All access is from the main queue, matching the game loop.
-final class CityAudio: @unchecked Sendable {
+@MainActor
+final class CityAudio {
 
     // MARK: - Players
 
@@ -84,8 +85,10 @@ final class CityAudio: @unchecked Sendable {
     }
 
     /// `queue: .main` delivers on the main thread, so the
-    /// actor hop can stay synchronous.
-    private static func runOnMainActor(
+    /// actor hop can stay synchronous. The helper itself
+    /// is `nonisolated` so the `@Sendable` observer can
+    /// call it from outside the main actor.
+    private nonisolated static func runOnMainActor(
         _ body: @escaping @MainActor () -> Void
     ) {
         if Thread.isMainThread {
