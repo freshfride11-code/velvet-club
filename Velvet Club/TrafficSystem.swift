@@ -2,13 +2,13 @@
 //  TrafficSystem.swift
 //  Velvet City
 //
-//  Moving traffic for Velvet Street. Modelled cars from
-//  traffic-<kind> USDZ (only the ten shipped kinds:
-//  hatchback, sedan, taxi, convertible, suv, pickup,
-//  van, police, supercar, race), two
-//  lanes with right-hand traffic: eastbound at z 8.1,
-//  westbound at z 5.9, parked cars at both curbs. Wheels
-//  spin from road speed, headlights come on at night,
+//  Moving traffic for Velvet Street. Sculpted Mint cars
+//  from traffic-<kind> USDZ, including the luxury lineup
+//  (coupe, luxury-suv, luxury-sedan) plus the rest of the
+//  painted fleet. Two lanes with right-hand traffic:
+//  eastbound at z 8.1, westbound at z 5.9, parked cars
+//  at both curbs. Wheels spin from road speed, headlights
+//  come on at night,
 //  brake lights brighten when slowing, cars queue behind
 //  each other, stop at the three cross-street intersections on red, and
 //  brake plus honk when the player steps in front.
@@ -103,12 +103,9 @@ final class TrafficSystem {
     }
 
     // kind, direction, start x, cruise m/s, length, wheel r.
-    // Lengths and wheel radii measured from build_cars.py,
-    // the same numbers PlayerCarKind drives with. Every
-    // kind here has a shipped traffic-<kind>.usdz; the
-    // old coupe/luxury-suv/luxury-sedan specs named files
-    // that do not exist, so most traffic silently fell
-    // back to procedural boxes with floating lights.
+    // Lengths measured from the sculpted Mint USDZ files.
+    // Luxury kinds are the PR #2 painted cars: candy-red
+    // coupe, pearl luxury SUV, burgundy luxury sedan.
     private struct MovingSpec {
         var kind: String
         var direction: Float
@@ -121,14 +118,14 @@ final class TrafficSystem {
     private static let movingSpecs: [MovingSpec] = [
         MovingSpec(kind: "hatchback", direction: 1, x: -82,
                    cruise: 8.0, length: 4.25, wheelRadius: 0.33),
-        MovingSpec(kind: "race", direction: 1, x: -58,
-                   cruise: 11.2, length: 4.85, wheelRadius: 0.34),
-        MovingSpec(kind: "suv", direction: 1, x: -34,
-                   cruise: 7.4, length: 5.05, wheelRadius: 0.42),
+        MovingSpec(kind: "coupe", direction: 1, x: -58,
+                   cruise: 11.2, length: 4.62, wheelRadius: 0.34),
+        MovingSpec(kind: "luxury-suv", direction: 1, x: -34,
+                   cruise: 7.4, length: 5.20, wheelRadius: 0.42),
         MovingSpec(kind: "taxi", direction: 1, x: -10,
-                   cruise: 8.5, length: 4.90, wheelRadius: 0.355),
-        MovingSpec(kind: "sedan", direction: 1, x: 16,
-                   cruise: 8.2, length: 4.95, wheelRadius: 0.355),
+                   cruise: 8.5, length: 4.95, wheelRadius: 0.355),
+        MovingSpec(kind: "luxury-sedan", direction: 1, x: 16,
+                   cruise: 8.2, length: 5.10, wheelRadius: 0.355),
         MovingSpec(kind: "convertible", direction: 1, x: 46,
                    cruise: 9.5, length: 4.65, wheelRadius: 0.35),
         MovingSpec(kind: "van", direction: 1, x: 76,
@@ -141,10 +138,10 @@ final class TrafficSystem {
                    cruise: 8.5, length: 4.95, wheelRadius: 0.355),
         MovingSpec(kind: "suv", direction: -1, x: 2,
                    cruise: 7.4, length: 5.05, wheelRadius: 0.42),
-        MovingSpec(kind: "race", direction: -1, x: -30,
-                   cruise: 10.8, length: 4.85, wheelRadius: 0.34),
-        MovingSpec(kind: "pickup", direction: -1, x: -62,
-                   cruise: 8.2, length: 5.35, wheelRadius: 0.43)
+        MovingSpec(kind: "coupe", direction: -1, x: -30,
+                   cruise: 10.8, length: 4.62, wheelRadius: 0.34),
+        MovingSpec(kind: "luxury-sedan", direction: -1, x: -62,
+                   cruise: 8.2, length: 5.10, wheelRadius: 0.355)
     ]
 
     /// Loading order: nearest the club-door spawn first,
@@ -254,16 +251,16 @@ final class TrafficSystem {
         let generation = loadGeneration
         // kind, x, z, yaw, length
         let spots: [(String, Float, Float, Float, Float)] = [
-            ("suv", -76.0, 4.05, 0, 5.05),
-            ("sedan", -66.0, 4.05, 0, 4.95),
-            ("race", -64.25, 9.95, .pi, 4.85),
+            ("luxury-suv", -76.0, 4.05, 0, 5.20),
+            ("luxury-sedan", -66.0, 4.05, 0, 5.10),
+            ("coupe", -64.25, 9.95, .pi, 4.62),
             ("supercar", 60.0, 4.05, 0, 4.70),
             ("suv", 86.0, 4.05, 0, 5.05),
             ("sedan", 95.0, 4.05, 0, 4.95),
             ("convertible", 59.75, 9.95, .pi, 4.65),
-            ("race", 88.0, 9.95, .pi, 4.85),
-            ("suv", -37.5, 4.05, 0, 5.05),
-            ("sedan", -33.25, 9.95, .pi, 4.95),
+            ("coupe", 88.0, 9.95, .pi, 4.62),
+            ("luxury-suv", -37.5, 4.05, 0, 5.20),
+            ("luxury-sedan", -33.25, 9.95, .pi, 5.10),
             ("supercar", 13.2, 4.05, 0, 4.70),
             ("taxi", 28.75, 9.95, .pi, 4.90),
             ("van", 48.4, 4.05, 0, 5.15),

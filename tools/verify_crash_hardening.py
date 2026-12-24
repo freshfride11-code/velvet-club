@@ -140,13 +140,12 @@ def inspect_usdz(path: Path) -> dict:
     max_tris = budget_for(path.name, MAX_TRIS, 50_000)
     if tris > max_tris:
         item["errors"].append(f"triangle count {tris} exceeds {max_tris}")
-    if path.name.startswith("traffic-") and not path.name.startswith(
-            ("traffic-coupe", "traffic-luxury")):
+    if path.name.startswith("traffic-"):
         needed = {"TrafficWheelFL", "TrafficWheelFR",
                   "TrafficWheelRL", "TrafficWheelRR"}
-        if not needed.issubset(wheels):
-            item["errors"].append(f"missing wheel pivots {needed - wheels}")
-        if meshes > 40:
+        if not needed.issubset(set(wheels)):
+            item["errors"].append(f"missing wheel pivots {needed - set(wheels)}")
+        if meshes > 12:
             item["errors"].append(f"car mesh count {meshes} is still too high")
 
     gpu = 0
@@ -167,6 +166,10 @@ def inspect_usdz(path: Path) -> dict:
                         f"{name} is {image.size}, cap {max_dim}")
     item["textures"] = textures
     item["gpu_tex_mb"] = round(gpu / 1e6, 2)
+    if path.name.startswith("traffic-"):
+        if any(Path(t["name"]).name.lower() in {"diffuse.jpg", "normal.jpg", "orm.jpg"}
+               for t in textures):
+            item["errors"].append("generic texture filename can collide in cache")
     if item["gpu_tex_mb"] > 8:
         item["errors"].append(
             f"GPU texture estimate {item['gpu_tex_mb']} MB exceeds 8 MB")

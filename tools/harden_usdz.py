@@ -428,7 +428,14 @@ def process_file(path: Path) -> dict:
         if path.name.startswith(("player-", "npc-", "crowd-")):
             report["skin"] = cap_skin_influences(stage)
         if path.name.startswith("traffic-"):
-            report["merged"] = merge_car_meshes(stage)
+            # Sculpted Mint cars already ship 5-6 meshes with
+            # intact wheel pivots. Merging is only for the old
+            # procedural 100-mesh exports, and even then it
+            # must keep TrafficWheel transforms untouched.
+            mesh_count = sum(1 for prim in stage.Traverse()
+                             if prim.IsA(UsdGeom.Mesh))
+            if mesh_count > 12:
+                report["merged"] = merge_car_meshes(stage)
         report["tex"] = downscale_textures(extract_dir)
         stage.GetRootLayer().Save()
         # Re-open exported crate so unused specs drop.
