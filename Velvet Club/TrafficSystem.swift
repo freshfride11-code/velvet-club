@@ -3,7 +3,7 @@
 //  Velvet City
 //
 //  Moving traffic for Velvet Street. Modelled cars from
-//  traffic-<kind> USDZ, ten kinds, two
+//  traffic-<kind> USDZ, mixed luxury kinds, two
 //  lanes with right-hand traffic: eastbound at z 8.1,
 //  westbound at z 5.9, parked cars at both curbs. Wheels
 //  spin from road speed, headlights come on at night,
@@ -79,24 +79,25 @@ final class TrafficSystem {
         // lengths per kind measured from blends.
         let specs: [(String, Float, Float, Float, Float, Float)] = [
             ("hatchback", 1, -82, 8.0, 4.25, 0.33),
-            ("race", 1, -58, 11.5, 4.85, 0.34),
-            ("suv", 1, -34, 7.5, 5.05, 0.42),
+            ("coupe", 1, -58, 11.2, 4.62, 0.34),
+            ("luxury-suv", 1, -34, 7.4, 5.20, 0.42),
             ("taxi", 1, -10, 8.5, 4.95, 0.355),
-            ("pickup", 1, 16, 7.8, 5.35, 0.43),
+            ("luxury-sedan", 1, 16, 8.2, 5.10, 0.355),
             ("convertible", 1, 46, 9.5, 4.65, 0.35),
-            ("van", 1, 76, 7.0, 5.15, 0.38),
+            ("suv", 1, 76, 7.5, 5.05, 0.40),
             ("police", -1, 92, 9.0, 5.00, 0.37),
             ("supercar", -1, 62, 11.0, 4.70, 0.35),
             ("sedan", -1, 34, 8.5, 4.95, 0.355),
-            ("suv", -1, 2, 7.5, 5.05, 0.42),
-            ("taxi", -1, -30, 8.5, 4.95, 0.355),
-            ("hatchback", -1, -62, 8.0, 4.25, 0.33)
+            ("luxury-suv", -1, 2, 7.4, 5.20, 0.42),
+            ("coupe", -1, -30, 10.8, 4.62, 0.34),
+            ("luxury-sedan", -1, -62, 8.2, 5.10, 0.355)
         ]
         for spec in specs {
             let holder = Entity()
             holder.name = "trafficCar_\(spec.0)"
             if let model = await AssetLoader.load(
                 named: "traffic-\(spec.0)") {
+                RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
             } else {
                 holder.addChild(Self.makeFallbackCar(kind: spec.0))
@@ -114,13 +115,54 @@ final class TrafficSystem {
             root.addChild(holder)
             cars.append(car)
         }
+        await loadParkedCars()
         loaded = true
         loading = false
     }
 
+    /// Parked luxury cars along both Velvet Street curbs.
+    /// The venue USDZ no longer ships the old blocky StreetCars
+    /// mesh, so these USDZ instances are what the player sees.
+    private func loadParkedCars() async {
+        let spots: [(String, Float, Float, Float)] = [
+            ("luxury-suv", -76.0, 4.05, 0),
+            ("luxury-sedan", -66.0, 4.05, 0),
+            ("coupe", -72.0, 9.95, .pi),
+            ("supercar", 60.0, 4.05, 0),
+            ("suv", 86.0, 4.05, 0),
+            ("sedan", 95.0, 4.05, 0),
+            ("luxury-sedan", 64.0, 9.95, .pi),
+            ("coupe", 88.0, 9.95, .pi),
+            ("luxury-suv", -37.5, 4.05, 0),
+            ("sedan", -27.0, 9.95, .pi),
+            ("supercar", 13.2, 4.05, 0),
+            ("luxury-sedan", 23.5, 9.95, .pi),
+            ("suv", 48.4, 4.05, 0),
+            ("coupe", -12.4, 9.95, .pi)
+        ]
+        for (index, spot) in spots.enumerated() {
+            let holder = Entity()
+            holder.name = "parkedCar_\(spot.0)_\(index)"
+            if let model = await AssetLoader.load(
+                named: "traffic-\(spot.0)") {
+                RenderPolish.preserveCarPaint(model)
+                holder.addChild(model)
+            } else {
+                holder.addChild(Self.makeFallbackCar(kind: spot.0))
+            }
+            holder.position = SIMD3<Float>(spot.1, 0, spot.2)
+            holder.orientation = simd_quatf(
+                angle: spot.3, axis: SIMD3<Float>(0, 1, 0))
+            root.addChild(holder)
+        }
+    }
+
     private func collectWheels(in root: Entity, into car: inout Car) {
         func walk(_ entity: Entity) {
-            if entity.name.hasPrefix("TrafficWheel") {
+            if entity.name == "TrafficWheelFL"
+                || entity.name == "TrafficWheelFR"
+                || entity.name == "TrafficWheelRL"
+                || entity.name == "TrafficWheelRR" {
                 car.wheels.append((entity, entity.orientation))
             }
             for child in entity.children { walk(child) }

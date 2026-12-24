@@ -40,7 +40,7 @@ enum ClubScene {
     static let neonGold = UIColor(red: 1.0, green: 0.72, blue: 0.20, alpha: 1)
     static let neonGreen = UIColor(red: 0.02, green: 0.95, blue: 0.28, alpha: 1)
     private static let wallColor = UIColor(red: 0.09, green: 0.07, blue: 0.13, alpha: 1)
-    private static let floorColor = UIColor(red: 0.06, green: 0.05, blue: 0.09, alpha: 1)
+    private static let floorColor = UIColor(red: 0.04, green: 0.035, blue: 0.05, alpha: 1)
     private static let furnitureColor = UIColor(red: 0.15, green: 0.11, blue: 0.21, alpha: 1)
     private static let seatColor = UIColor(red: 0.34, green: 0.09, blue: 0.29, alpha: 1)
 

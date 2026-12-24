@@ -158,7 +158,7 @@ final class CityEnvironmentController {
         }
     }
 
-    init(startHour: Float = 16) {
+    init(startHour: Float = 18.15) {
         timeOfDayHours = Self.wrapHours(startHour)
         root.name = "cityEnvironment"
         // Hidden until the first update, which shows
@@ -777,7 +777,8 @@ final class CityEnvironmentController {
         // inside renders from every street position.
         let dome = ModelEntity(
             mesh: .generateSphere(radius: Self.skyRadius),
-            materials: [UnlitMaterial(color: .black)])
+            materials: [UnlitMaterial(
+                color: UIColor(red: 0.42, green: 0.22, blue: 0.48, alpha: 1))])
         dome.name = "skyDome"
         dome.position = Self.centre
         dome.scale = SIMD3<Float>(1, Self.skySquash, 1)
@@ -1279,6 +1280,7 @@ final class CityEnvironmentController {
 
     private func buildLights() {
         sunLight.name = "sunLight"
+        RenderPolish.enableSunShadows(on: sunLight, maximumDistance: 56)
         root.addChild(sunLight)
         moonLight.name = "moonLight"
         root.addChild(moonLight)

@@ -364,10 +364,10 @@ enum VenueLayout {
         venue: .street, width: 196, depth: 68,
         wallHeight: 24,
         spawn: SIMD3<Float>(0, 0, 1.5), spawnYaw: Float.pi,
-        cameraMinX: -88, cameraMaxX: 102,
-        cameraMinZ: -24, cameraMaxZ: 36,
-        cameraMinY: 0.9, cameraMaxY: 12,
-        cameraDistance: 8.5,
+        cameraMinX: -92, cameraMaxX: 106,
+        cameraMinZ: -28, cameraMaxZ: 40,
+        cameraMinY: 0.9, cameraMaxY: 14,
+        cameraDistance: 9.4,
         areas: [
             // Stretched city: main street x -85 to 99, three
             // cross streets, south-west park. Building footprint
@@ -598,10 +598,10 @@ enum VenueLayout {
         venue: .rooftop, width: 36, depth: 24,
         wallHeight: 3,
         spawn: SIMD3<Float>(-14.5, 0, -7.35), spawnYaw: 0,
-        cameraMinX: -20, cameraMaxX: 20,
-        cameraMinZ: -14, cameraMaxZ: 14,
-        cameraMinY: 0.9, cameraMaxY: 10,
-        cameraDistance: 8,
+        cameraMinX: -24, cameraMaxX: 24,
+        cameraMinZ: -22, cameraMaxZ: 22,
+        cameraMinY: 0.9, cameraMaxY: 12,
+        cameraDistance: 9.2,
         areas: [
             WalkArea(minX: -17.3, maxX: 17.3, minZ: -11.3, maxZ: 11.3),
         ],
