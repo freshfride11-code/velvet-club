@@ -11,6 +11,7 @@
 
 import RealityKit
 import SwiftUI
+import UIKit
 
 struct ContentView: View {
     @StateObject private var viewModel = GameViewModel()
@@ -85,6 +86,9 @@ struct ContentView: View {
             content.add(viewModel.buildScene())
         }
         .ignoresSafeArea()
+        .onAppear {
+            RenderScale.applyToVisibleMetalLayers()
+        }
     }
 
     /// Club depth vignette: dark corners and distance
@@ -155,6 +159,7 @@ struct ContentView: View {
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(viewModel.framesPerSecond)/\(viewModel.frameRateCap) fps cap")
+                    Text(viewModel.deviceTierLabel)
                     Text(viewModel.assetStatus)
                         .font(.caption2)
                         .opacity(0.7)

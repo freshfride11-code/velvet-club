@@ -147,7 +147,7 @@ enum ClubScene {
     /// club still reads, with fewer entities and shared
     /// materials at install time. GameViewModel sweeps
     /// against this list, never the full rig table.
-    static let laserActiveRig: [(origin: SIMD3<Float>,
+    static let laserActiveRigAll: [(origin: SIMD3<Float>,
                             target: SIMD3<Float>,
                             color: UIColor,
                             sweep: SIMD3<Float>,
@@ -155,6 +155,18 @@ enum ClubScene {
                             thickness: Float)] =
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 17, 20, 22, 24]
             .map { laserRig[$0] }
+
+    /// Tier laser cap. Safe devices install none;
+    /// Medium keeps 8 of the 16 authored beams.
+    /// Thermal scaling hides extras at runtime.
+    static var laserActiveRig: [(origin: SIMD3<Float>,
+                            target: SIMD3<Float>,
+                            color: UIColor,
+                            sweep: SIMD3<Float>,
+                            speed: Float, phase: Float,
+                            thickness: Float)] {
+        Array(laserActiveRigAll.prefix(DeviceProfile.budget.lasers))
+    }
 
     /// Procedural room, animated effects and lights. The room
     /// sits in a named group so GameViewModel can hide it when
@@ -165,6 +177,7 @@ enum ClubScene {
     /// beside the first character skeleton. Effects
     /// install later, staggered, behind gameplay via
     /// the add*Effects calls below.
+    @MainActor
     static func build() -> Entity {
         let root = Entity()
         let procedural = Entity()
@@ -182,6 +195,7 @@ enum ClubScene {
 
     /// Effect installs, one group at a time so the
     /// caller can breadcrumb and yield between groups.
+    @MainActor
     static func addTileAndHeadEffects(to root: Entity) {
         if root.findEntity(named: "tile_0_0") == nil {
             addDanceFloorTiles(to: root)
@@ -191,12 +205,15 @@ enum ClubScene {
         }
     }
 
+    @MainActor
     static func addLaserEffects(to root: Entity) {
+        guard DeviceProfile.budget.lasers > 0 else { return }
         if root.findEntity(named: "laser_00") == nil {
             addLasers(to: root)
         }
     }
 
+    @MainActor
     static func addLayeredEffects(to root: Entity) {
         if root.findEntity(named: "clubLight_2") == nil {
             addLayeredStageLights(to: root)
@@ -205,14 +222,59 @@ enum ClubScene {
     }
 
     // MARK: - Helpers
+    //
+    // Shared MeshResource and Material instances. The
+    // previous path allocated a unique box mesh and a
+    // unique material for every tile, bottle, stool and
+    // fixture, which spiked residency at effects install.
 
+    @MainActor private static var boxMeshes: [String: MeshResource] = [:]
+    @MainActor private static var unlitMaterials: [String: UnlitMaterial] = [:]
+    @MainActor private static var simpleMaterials: [String: SimpleMaterial] = [:]
+
+    private static func colorKey(_ color: UIColor) -> String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return String(format: "%.3f_%.3f_%.3f_%.3f", r, g, b, a)
+    }
+
+    @MainActor
+    private static func sharedBoxMesh(_ size: SIMD3<Float>) -> MeshResource {
+        let key = String(format: "%.3f_%.3f_%.3f", size.x, size.y, size.z)
+        if let cached = boxMeshes[key] { return cached }
+        let mesh = MeshResource.generateBox(size: size)
+        boxMeshes[key] = mesh
+        return mesh
+    }
+
+    @MainActor
+    private static func sharedUnlit(_ color: UIColor) -> UnlitMaterial {
+        let key = colorKey(color)
+        if let cached = unlitMaterials[key] { return cached }
+        let material = UnlitMaterial(color: color)
+        unlitMaterials[key] = material
+        return material
+    }
+
+    @MainActor
+    private static func sharedSimple(_ color: UIColor) -> SimpleMaterial {
+        let key = colorKey(color)
+        if let cached = simpleMaterials[key] { return cached }
+        let material = SimpleMaterial(
+            color: color, roughness: 0.85, isMetallic: false)
+        simpleMaterials[key] = material
+        return material
+    }
+
+    @MainActor
     private static func box(size: SIMD3<Float>, at position: SIMD3<Float>,
                             color: UIColor, unlit: Bool = false,
                             name: String? = nil) -> ModelEntity {
         let material: RealityKit.Material = unlit
-            ? UnlitMaterial(color: color)
-            : SimpleMaterial(color: color, roughness: 0.85, isMetallic: false)
-        let entity = ModelEntity(mesh: .generateBox(size: size), materials: [material])
+            ? sharedUnlit(color)
+            : sharedSimple(color)
+        let entity = ModelEntity(
+            mesh: sharedBoxMesh(size), materials: [material])
         entity.position = position
         if let name { entity.name = name }
         return entity
@@ -220,6 +282,7 @@ enum ClubScene {
 
     // MARK: - Room shell, 40 by 30, walls 7 high
 
+    @MainActor
     private static func addShell(to root: Entity) {
         let w = ClubLayout.roomWidth
         let d = ClubLayout.roomDepth
@@ -242,6 +305,7 @@ enum ClubScene {
 
     // MARK: - Animated dance floor tiles, 7 by 5 over 14 by 10
 
+    @MainActor
     private static func addDanceFloorTiles(to root: Entity) {
         let centre = ClubLayout.danceFloorCentre
         let columns = 7
@@ -284,6 +348,7 @@ enum ClubScene {
 
     /// Colour scaled toward black, stands in for glow
     /// alpha since unlit alpha rendered solid on device.
+    @MainActor
     private static func dimmed(_ color: UIColor,
                                by factor: CGFloat) -> UIColor {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -292,6 +357,7 @@ enum ClubScene {
                        blue: b * factor, alpha: 1)
     }
 
+    @MainActor
     private static func addMovingHeads(to root: Entity) {
         for (index, spec) in movingHeadRig.enumerated() {
             let holder = Entity()
@@ -301,7 +367,7 @@ enum ClubScene {
             // spots, the other two fixtures stay emissive
             // only. Lasers are emissive geometry and do not
             // touch this budget.
-            if index < 4 {
+            if index < PerformanceGovernor.shared.effectiveMovingHeadsLit {
                 holder.components.set(SpotLightComponent(
                     color: spec.color, intensity: spec.intensity,
                     innerAngleInDegrees: 17,
@@ -331,6 +397,7 @@ enum ClubScene {
     // removed floor discs were the only cylinder geometry
     // in the lighting rig, these boxes are lighter.
 
+    @MainActor
     private static func addLasers(to root: Entity) {
         let beamMesh = MeshResource.generateBox(
             size: SIMD3<Float>(1, 1, 1))
@@ -338,16 +405,14 @@ enum ClubScene {
             size: SIMD3<Float>(0.20, 0.16, 0.26))
         let lensMesh = MeshResource.generateBox(
             size: SIMD3<Float>(0.13, 0.13, 0.13))
-        let fixtureMaterial = SimpleMaterial(
-            color: furnitureColor, roughness: 0.85,
-            isMetallic: false)
+        let fixtureMaterial = sharedSimple(furnitureColor)
         // Three shared beam materials for all 16 lasers.
         // One material per beam forced 25 separate
         // pipeline states at scene build.
         let beamMaterials: [UIColor: UnlitMaterial] = [
-            laserGreen: UnlitMaterial(color: laserGreen),
-            laserMagenta: UnlitMaterial(color: laserMagenta),
-            laserCyan: UnlitMaterial(color: laserCyan)
+            laserGreen: sharedUnlit(laserGreen),
+            laserMagenta: sharedUnlit(laserMagenta),
+            laserCyan: sharedUnlit(laserCyan)
         ]
         for (index, spec) in laserActiveRig.enumerated() {
             let pivot = Entity()
@@ -355,7 +420,7 @@ enum ClubScene {
             pivot.position = spec.origin
             aim(pivot, from: spec.origin, at: spec.target)
             let material = beamMaterials[spec.color]
-                ?? UnlitMaterial(color: spec.color)
+                ?? sharedUnlit(spec.color)
             let holder = Entity()
             holder.name = String(
                 format: "laserHolder_%02d", index)
@@ -422,6 +487,7 @@ enum ClubScene {
         (SIMD3<Float>(9.3, 0.69, -2), neonGreen)
     ]
 
+    @MainActor
     private static func aim(_ entity: Entity,
                             from position: SIMD3<Float>,
                             at target: SIMD3<Float>) {
@@ -436,6 +502,7 @@ enum ClubScene {
             angle: angle, axis: axis / length)
     }
 
+    @MainActor
     private static func addLayeredStageLights(to root: Entity) {
         // Layer 1: LED wall halo frame. Border bars around
         // the 13 by 4.6 wall at z -14.85, centre height 4.6,
@@ -558,6 +625,7 @@ enum ClubScene {
 
     // MARK: - DJ stage, north wall
 
+    @MainActor
     private static func addDJStage(to root: Entity) {
         // Raised stage platform, front edge near z -11
         root.addChild(box(size: SIMD3<Float>(16, 0.6, 3.6),
@@ -592,6 +660,7 @@ enum ClubScene {
 
     // MARK: - Bar, west wall
 
+    @MainActor
     private static func addBar(to root: Entity) {
         // Long counter with glowing top, front near x -17.4
         root.addChild(box(size: SIMD3<Float>(1.4, 1.15, 17),
@@ -625,6 +694,7 @@ enum ClubScene {
 
     // MARK: - VIP table sections, east and south
 
+    @MainActor
     private static func addVIPSections(to root: Entity) {
         // East wall booths
         for index in 0..<4 {
@@ -645,6 +715,7 @@ enum ClubScene {
         }
     }
 
+    @MainActor
     private static func addTableSection(to root: Entity, at centre: SIMD3<Float>,
                                         benchOffset: SIMD3<Float>, index: Int) {
         // Raised platform, table, bench seats, drinks, ice bucket glow
@@ -677,6 +748,7 @@ enum ClubScene {
                           color: neonCyan, unlit: true))
     }
 
+    @MainActor
     private static func addStandingTable(to root: Entity, at centre: SIMD3<Float>,
                                          index: Int) {
         root.addChild(box(size: SIMD3<Float>(1.1, 0.08, 1.1),
@@ -694,6 +766,7 @@ enum ClubScene {
 
     // MARK: - Neon strips and trusses
 
+    @MainActor
     private static func addNeonStrips(to root: Entity) {
         let w = ClubLayout.roomWidth
         let d = ClubLayout.roomDepth
@@ -709,6 +782,7 @@ enum ClubScene {
         }
     }
 
+    @MainActor
     private static func addTrusses(to root: Entity) {
         for z in [-9.0, -3.0, 3.0, 9.0] as [Float] {
             root.addChild(box(size: SIMD3<Float>(34, 0.28, 0.28),
@@ -717,8 +791,7 @@ enum ClubScene {
         // Mirror ball over the dance floor
         let ball = ModelEntity(
             mesh: .generateSphere(radius: 0.85),
-            materials: [SimpleMaterial(color: UIColor(white: 0.85, alpha: 1),
-                                       roughness: 0.15, isMetallic: true)])
+            materials: [sharedSimple(UIColor(white: 0.85, alpha: 1))])
         ball.position = SIMD3<Float>(0, 5.9, -2)
         ball.name = "mirrorBall"
         root.addChild(ball)
@@ -754,6 +827,7 @@ enum ClubScene {
          UIColor(red: 1.0, green: 0.62, blue: 0.25, alpha: 1), 2200, 12)
     ]
 
+    @MainActor
     private static func addLights(to root: Entity,
                                   limit: Int = 4,
                                   skip: Int = 0) {

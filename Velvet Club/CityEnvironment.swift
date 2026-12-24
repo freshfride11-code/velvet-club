@@ -1312,7 +1312,9 @@ final class CityEnvironmentController {
 
     private func buildLights() {
         sunLight.name = "sunLight"
-        RenderPolish.enableSunShadows(on: sunLight, maximumDistance: 56)
+        if DeviceProfile.budget.shadowLights > 0 {
+            RenderPolish.enableSunShadows(on: sunLight, maximumDistance: 56)
+        }
         root.addChild(sunLight)
         moonLight.name = "moonLight"
         root.addChild(moonLight)
