@@ -116,4 +116,87 @@ enum ClubLayout {
         SIMD3<Float>(6, 0, -9.4), SIMD3<Float>(-8, 0, 10.5),
         SIMD3<Float>(8, 0, 10.5), SIMD3<Float>(0, 0, 10.8)
     ]
+
+    /// One sittable seat. Position is where the player root
+    /// sits, yaw faces outward into the room, seatHeight is
+    /// the top of the cushion or stool. Sit clip hips sit at
+    /// about 0.58m with feet on the floor, so the root rises
+    /// by seatHeight minus 0.48 and butt meets cushion.
+    struct Seat {
+        let position: SIMD3<Float>
+        let yaw: Float
+        let seatHeight: Float
+        let label: String
+    }
+
+    /// VIP sofas east and south, bar stools west, standing
+    /// table stools. Positions match the club USDZ furniture
+    /// and the procedural fallback sections.
+    static let seats: [Seat] = [
+        // East VIP sofas facing west into the room
+        Seat(position: SIMD3<Float>(16.2, 0, -9), yaw: -Float.pi / 2, seatHeight: 0.48, label: "VIP sofa"),
+        Seat(position: SIMD3<Float>(16.2, 0, -3), yaw: -Float.pi / 2, seatHeight: 0.48, label: "VIP sofa"),
+        Seat(position: SIMD3<Float>(16.2, 0, 3), yaw: -Float.pi / 2, seatHeight: 0.48, label: "VIP sofa"),
+        Seat(position: SIMD3<Float>(16.2, 0, 9), yaw: -Float.pi / 2, seatHeight: 0.48, label: "VIP sofa"),
+        // South VIP sofas facing north
+        Seat(position: SIMD3<Float>(-12, 0, 12.2), yaw: Float.pi, seatHeight: 0.48, label: "VIP sofa"),
+        Seat(position: SIMD3<Float>(12, 0, 12.2), yaw: Float.pi, seatHeight: 0.48, label: "VIP sofa"),
+        // Bar stools facing west to the counter
+        Seat(position: SIMD3<Float>(-16.4, 0, -6), yaw: -Float.pi / 2, seatHeight: 0.78, label: "bar stool"),
+        Seat(position: SIMD3<Float>(-16.4, 0, -3), yaw: -Float.pi / 2, seatHeight: 0.78, label: "bar stool"),
+        Seat(position: SIMD3<Float>(-16.4, 0, 0), yaw: -Float.pi / 2, seatHeight: 0.78, label: "bar stool"),
+        Seat(position: SIMD3<Float>(-16.4, 0, 3), yaw: -Float.pi / 2, seatHeight: 0.78, label: "bar stool"),
+        Seat(position: SIMD3<Float>(-16.4, 0, 6), yaw: -Float.pi / 2, seatHeight: 0.78, label: "bar stool"),
+        // Standing table stools
+        Seat(position: SIMD3<Float>(-12.2, 0, -10), yaw: Float.pi / 2, seatHeight: 0.72, label: "table stool"),
+        Seat(position: SIMD3<Float>(12.2, 0, -10), yaw: -Float.pi / 2, seatHeight: 0.72, label: "table stool"),
+        Seat(position: SIMD3<Float>(-10.2, 0, 8.5), yaw: Float.pi / 2, seatHeight: 0.72, label: "table stool"),
+        Seat(position: SIMD3<Float>(10.2, 0, 8.5), yaw: -Float.pi / 2, seatHeight: 0.72, label: "table stool")
+    ]
+
+    /// One job start zone. Anchor is where the player stands
+    /// to get the Job button, radius is how close counts.
+    /// Anchors sit in open walkway in front of the furniture,
+    /// clear of the obstacle circles: DJ front north, bar
+    /// front west, VIP front east.
+    struct JobZone {
+        let anchor: SIMD3<Float>
+        let radius: Float
+    }
+
+    static let djJobZone = JobZone(
+        anchor: SIMD3<Float>(0, 0, -8.6), radius: 3.0)
+    static let barJobZone = JobZone(
+        anchor: SIMD3<Float>(-15.6, 0, 0), radius: 3.6)
+    static let bottleJobZone = JobZone(
+        anchor: SIMD3<Float>(13.8, 0, 0), radius: 3.6)
+
+    /// Bottle service route, in order, starting from the VIP
+    /// east front: dance floor, bar front, south walkway
+    /// west to east, back to the VIP tables. All points are
+    /// in open walkway, clear of obstacle circles.
+    static let bottleRoute: [(position: SIMD3<Float>, label: String)] = [
+        (SIMD3<Float>(0, 0, 2.5), "Dance floor"),
+        (SIMD3<Float>(-15.8, 0, 4), "Bar front"),
+        (SIMD3<Float>(-8, 0, 10.5), "South walkway"),
+        (SIMD3<Float>(8, 0, 10.5), "South VIP"),
+        (SIMD3<Float>(13.8, 0, -4), "VIP tables")
+    ]
+
+    /// Nearest seat within reach of a floor position.
+    static func nearestSeat(to position: SIMD3<Float>,
+                            radius: Float = 2.2) -> Seat? {
+        var best: Seat?
+        var bestDistance = radius
+        for seat in seats {
+            let d = simd_distance(
+                SIMD2<Float>(seat.position.x, seat.position.z),
+                SIMD2<Float>(position.x, position.z))
+            if d < bestDistance {
+                bestDistance = d
+                best = seat
+            }
+        }
+        return best
+    }
 }

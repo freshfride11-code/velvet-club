@@ -2,8 +2,9 @@
 //  NPCData.swift
 //  Velvet Club
 //
-//  The six club regulars. Chat replies here are local placeholder lines
-//  only. There is no backend, no network call and no AI model yet.
+//  The six club regulars plus the Phase 2 venue cast.
+//  Chat replies here are local placeholder lines only.
+//  There is no backend, no network call and no AI model yet.
 //
 
 import Foundation
@@ -104,6 +105,153 @@ enum NPCData {
     static func stageLabel(forScore score: Int) -> String {
         score >= 30 ? "Friend" : "Stranger"
     }
+
+    // MARK: - Phase 2 venue cast
+    //
+    // Same Rocketbox models and idle / walk clips as the
+    // club cast, different people per venue. Placement,
+    // behaviour and waypoints live in VenueLayout. These
+    // NPCs never enter the club and the club six never
+    // leave it, so club brains are untouched.
+
+    static let streetWalkerA = NPC(
+        id: "mina", name: "Mina", role: "Walking Velvet Street",
+        bodyColor: UIColor(red: 0.90, green: 0.30, blue: 0.25, alpha: 1),
+        skinColor: UIColor(red: 0.62, green: 0.42, blue: 0.28, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.06, blue: 0.05, alpha: 1),
+        homePosition: SIMD3<Float>(-16, 0, -1.2), facingYaw: Float.pi / 2,
+        model: .f2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "This street wakes up after dark. Every door is a different night.",
+            "I am heading to the rooftop. The lift lobby is past the club.",
+            "You look new here. Start with the club, end wherever the night takes you."
+        ])
+
+    static let streetWalkerB = NPC(
+        id: "theo", name: "Theo", role: "Walking Velvet Street",
+        bodyColor: UIColor(red: 0.20, green: 0.35, blue: 0.70, alpha: 1),
+        skinColor: UIColor(red: 0.85, green: 0.62, blue: 0.45, alpha: 1),
+        hairColor: UIColor(red: 0.30, green: 0.18, blue: 0.08, alpha: 1),
+        homePosition: SIMD3<Float>(14, 0, 1.2), facingYaw: -Float.pi / 2,
+        model: .m2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Boutique first, club after. That is the order on this street.",
+            "Mind the cars. People park like they own the road here.",
+            "The chapel at the end of the street is quieter than you would think."
+        ])
+
+    static let rooftopLoungerA = NPC(
+        id: "nova", name: "Nova", role: "Skyline Rooftop DJ",
+        bodyColor: UIColor(red: 0.15, green: 0.70, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.92, green: 0.72, blue: 0.55, alpha: 1),
+        hairColor: UIColor(red: 0.55, green: 0.30, blue: 0.12, alpha: 1),
+        homePosition: SIMD3<Float>(-5, 0, -8.2), facingYaw: 0.3,
+        model: .f1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "You found the roof. Good.",
+            "Sunset set. Nothing else sounds like this.",
+            "Stay for the last track. The skyline does the rest."
+        ])
+
+    static let rooftopLoungerB = NPC(
+        id: "kai", name: "Kai", role: "Near the rooftop cabanas",
+        bodyColor: UIColor(red: 0.95, green: 0.60, blue: 0.15, alpha: 1),
+        skinColor: UIColor(red: 0.45, green: 0.30, blue: 0.20, alpha: 1),
+        hairColor: UIColor(red: 0.06, green: 0.05, blue: 0.05, alpha: 1),
+        homePosition: SIMD3<Float>(10, 0, 0), facingYaw: -0.8,
+        model: .m1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Cabana side is calmer. Bar side is where the stories start.",
+            "I come up here between sets. Best air in the building.",
+            "Grab a daybed before someone else claims it."
+        ])
+
+    static let boutiqueShopper = NPC(
+        id: "priya", name: "Priya", role: "Shopping at Drip District",
+        bodyColor: UIColor(red: 0.85, green: 0.65, blue: 0.10, alpha: 1),
+        skinColor: UIColor(red: 0.58, green: 0.38, blue: 0.25, alpha: 1),
+        hairColor: UIColor(red: 0.08, green: 0.05, blue: 0.05, alpha: 1),
+        homePosition: SIMD3<Float>(-7, 0, 3.5), facingYaw: 1.2,
+        model: .f2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "The mannequins in the middle change every week. I check every week.",
+            "Fitting rooms are at the back. The mirror there tells the truth.",
+            "If you are going to the club after, dress like you mean it."
+        ])
+
+    static let boutiqueStaff = NPC(
+        id: "zara", name: "Zara", role: "Drip District stylist",
+        bodyColor: UIColor(red: 0.25, green: 0.25, blue: 0.30, alpha: 1),
+        skinColor: UIColor(red: 0.96, green: 0.78, blue: 0.62, alpha: 1),
+        hairColor: UIColor(red: 0.70, green: 0.55, blue: 0.30, alpha: 1),
+        homePosition: SIMD3<Float>(2.5, 0, -6.2), facingYaw: 0,
+        model: .m1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Let me look at you. Okay, we can work with this.",
+            "Shoe wall is worth a look before you decide.",
+            "Checkout is right here when you are ready."
+        ])
+
+    static let apartmentResident = NPC(
+        id: "ren", name: "Ren", role: "Lives at The Residence",
+        bodyColor: UIColor(red: 0.45, green: 0.55, blue: 0.85, alpha: 1),
+        skinColor: UIColor(red: 0.88, green: 0.66, blue: 0.50, alpha: 1),
+        hairColor: UIColor(red: 0.12, green: 0.08, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(-4, 0, 0), facingYaw: 0.9,
+        model: .f1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Living above the street is loud and worth it.",
+            "Kitchen stools get more use than the sofa. That is apartment life.",
+            "The window view at night is the whole reason I took this place."
+        ])
+
+    static let chapelPartnerA = NPC(
+        id: "amara", name: "Amara", role: "At the chapel altar",
+        bodyColor: UIColor(red: 0.95, green: 0.92, blue: 0.88, alpha: 1),
+        skinColor: UIColor(red: 0.50, green: 0.33, blue: 0.22, alpha: 1),
+        hairColor: UIColor(red: 0.07, green: 0.05, blue: 0.05, alpha: 1),
+        homePosition: SIMD3<Float>(-0.8, 0, -10.6), facingYaw: Float.pi / 2,
+        model: .f2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "We picked this chapel because the street outside is where we met.",
+            "I am nervous and happy at the same time. Mostly happy.",
+            "Take a seat in a pew if you are staying."
+        ])
+
+    static let chapelPartnerB = NPC(
+        id: "elias", name: "Elias", role: "At the chapel altar",
+        bodyColor: UIColor(red: 0.12, green: 0.14, blue: 0.25, alpha: 1),
+        skinColor: UIColor(red: 0.78, green: 0.56, blue: 0.40, alpha: 1),
+        hairColor: UIColor(red: 0.15, green: 0.10, blue: 0.07, alpha: 1),
+        homePosition: SIMD3<Float>(0.8, 0, -10.6), facingYaw: -Float.pi / 2,
+        model: .m2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "I rehearsed my lines all week. I will still forget one.",
+            "She said yes on this street. Full circle.",
+            "Thanks for being here. It means a lot."
+        ])
+
+    static let chapelOfficiant = NPC(
+        id: "pastor_eli", name: "Pastor Eli", role: "Chapel officiant",
+        bodyColor: UIColor(red: 0.30, green: 0.20, blue: 0.45, alpha: 1),
+        skinColor: UIColor(red: 0.65, green: 0.45, blue: 0.32, alpha: 1),
+        hairColor: UIColor(red: 0.40, green: 0.40, blue: 0.42, alpha: 1),
+        homePosition: SIMD3<Float>(0, 0, -12), facingYaw: 0,
+        model: .m1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Welcome in. Love brought you, or curiosity?",
+            "The stained glass does half my job for me.",
+            "Sit anywhere. The aisle seats go first."
+        ])
+
+    /// Every venue NPC, for relationship score loading.
+    static let venueAll: [NPC] = [
+        streetWalkerA, streetWalkerB,
+        rooftopLoungerA, rooftopLoungerB,
+        boutiqueShopper, boutiqueStaff,
+        apartmentResident,
+        chapelPartnerA, chapelPartnerB, chapelOfficiant
+    ]
 }
 
 struct ChatMessage: Identifiable {
@@ -121,7 +269,7 @@ enum RelationshipStore {
 
     static func loadAll() -> [String: Int] {
         var scores: [String: Int] = [:]
-        for npc in NPCData.all {
+        for npc in NPCData.all + NPCData.venueAll {
             scores[npc.id] = UserDefaults.standard.integer(forKey: key(for: npc.id))
         }
         return scores

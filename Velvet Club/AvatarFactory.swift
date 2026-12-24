@@ -30,6 +30,7 @@ enum AvatarFactory {
         for side in [-1.0, 1.0] as [Float] {
             let leg = makeCapsule(height: 0.85, radius: 0.11,
                                   material: legMaterial)
+            leg.name = "legs"
             leg.position = SIMD3<Float>(0.14 * side, 0.43, 0)
             root.addChild(leg)
         }
@@ -37,6 +38,7 @@ enum AvatarFactory {
         // Torso
         let torso = makeCapsule(height: 0.85, radius: 0.27,
                                 material: bodyMaterial)
+        torso.name = "topTorso"
         torso.position = SIMD3<Float>(0, 1.12, 0)
         root.addChild(torso)
 
@@ -44,6 +46,7 @@ enum AvatarFactory {
         for side in [-1.0, 1.0] as [Float] {
             let arm = makeCapsule(height: 0.70, radius: 0.09,
                                   material: bodyMaterial)
+            arm.name = "topArm"
             arm.position = SIMD3<Float>(0.38 * side, 1.12, 0)
             arm.orientation = simd_quatf(angle: 0.35 * side, axis: SIMD3<Float>(0, 0, 1))
             root.addChild(arm)
@@ -51,11 +54,13 @@ enum AvatarFactory {
 
         // Head
         let head = ModelEntity(mesh: .generateSphere(radius: 0.23), materials: [skinMaterial])
+        head.name = "skinHead"
         head.position = SIMD3<Float>(0, 1.78, 0)
         root.addChild(head)
 
         // Hair cap: a flattened sphere sitting high and slightly back
         let hair = ModelEntity(mesh: .generateSphere(radius: 0.245), materials: [hairMaterial])
+        hair.name = "hairCap"
         hair.position = SIMD3<Float>(0, 1.86, -0.04)
         hair.scale = SIMD3<Float>(1, 0.72, 1)
         root.addChild(hair)

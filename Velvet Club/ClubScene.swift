@@ -142,8 +142,13 @@ enum ClubScene {
             holder.name = "beam_\(index)"
             holder.position = SIMD3<Float>(pivot.0, 6.6, pivot.1)
             let color = fxPalette[index % fxPalette.count]
-            let beam = box(size: SIMD3<Float>(0.16, 7.2, 0.16),
-                           at: SIMD3<Float>(0, -3.4, 0), color: color,
+            // Thin transparent shaft, alpha in the colour.
+            // Blender beam cones rendered solid grey in
+            // RealityKit because USD alpha did not transfer,
+            // so beams are Swift geometry with known material.
+            let beamColor = color.withAlphaComponent(0.35)
+            let beam = box(size: SIMD3<Float>(0.14, 7.2, 0.14),
+                           at: SIMD3<Float>(0, -3.4, 0), color: beamColor,
                            unlit: true)
             holder.addChild(beam)
             // Fixture head at the pivot

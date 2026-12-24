@@ -1,0 +1,412 @@
+//
+//  CreatorShopViews.swift
+//  Velvet Club
+//
+//  Creator, boutique shop and wallet sheets.
+//
+//  Creator edits a draft look. Changes preview live on
+//  the player, who turns on the spot above the sheet.
+//  Apply saves. Close, or swiping the sheet away, puts
+//  the saved look back. Outfit and shoe colourways the
+//  player does not own show a lock and price; they are
+//  bought in the shop, then worn from here or equipped
+//  in the shop.
+//
+//  Shop buys with wallet coins and equips on purchase.
+//  Rings are inventory for a later proposal; equipping
+//  one records which ring is carried.
+//
+
+import SwiftUI
+
+// MARK: - Creator
+
+struct CreatorSheetView: View {
+    @ObservedObject var viewModel: GameViewModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: PlayerAppearance
+    @State private var saved: PlayerAppearance
+    @State private var applied = false
+    @State private var lockedMessage = ""
+
+    init(viewModel: GameViewModel) {
+        self.viewModel = viewModel
+        _draft = State(initialValue: viewModel.appearance)
+        _saved = State(initialValue: viewModel.appearance)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    characterPicker
+                    swatchSection(
+                        title: "Skin tone",
+                        options: AppearanceCatalog.skinTones,
+                        selectedID: draft.skinToneID,
+                        lockedID: { _ in nil }
+                    ) { draft.skinToneID = $0 }
+                    swatchSection(
+                        title: "Hair colour",
+                        options: AppearanceCatalog.hairColours,
+                        selectedID: draft.hairColourID,
+                        lockedID: { _ in nil }
+                    ) { draft.hairColourID = $0 }
+                    hairstylePicker
+                    swatchSection(
+                        title: "Outfit colourway",
+                        options: AppearanceCatalog.outfitColourways,
+                        selectedID: draft.outfitColourwayID,
+                        lockedID: { option in
+                            viewModel.isColourwayOwned(
+                                kind: .outfit, colourwayID: option.id)
+                                ? nil
+                                : ShopCatalog.item(
+                                    id: "outfit-\(option.id)")?.price
+                        }
+                    ) { draft.outfitColourwayID = $0 }
+                    swatchSection(
+                        title: "Shoe colour",
+                        options: AppearanceCatalog.shoeColours,
+                        selectedID: draft.shoeColourID,
+                        lockedID: { option in
+                            viewModel.isColourwayOwned(
+                                kind: .shoes, colourwayID: option.id)
+                                ? nil
+                                : ShopCatalog.item(
+                                    id: "shoes-\(option.id)")?.price
+                        }
+                    ) { draft.shoeColourID = $0 }
+                    if !lockedMessage.isEmpty {
+                        Text(lockedMessage)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text("One base hairstyle per character. Length and volume adjust the same hair.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .padding()
+            }
+            .navigationTitle("Creator")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Apply") {
+                        applied = true
+                        viewModel.applyAppearance(draft)
+                        saved = draft
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .onAppear { viewModel.setPreviewMode(true) }
+        .onDisappear {
+            viewModel.setPreviewMode(false)
+            if !applied {
+                viewModel.revertAppearance(to: saved)
+            }
+        }
+        .onChange(of: draft) { _, newDraft in
+            lockedMessage = ""
+            viewModel.previewAppearance(newDraft)
+        }
+    }
+
+    private var characterPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Character")
+                .font(.headline)
+            Picker("Character", selection: $draft.gender) {
+                Text("Female").tag(PlayerGender.female)
+                Text("Male").tag(PlayerGender.male)
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    private var hairstylePicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Hairstyle")
+                .font(.headline)
+            Picker("Hairstyle", selection: $draft.hairstyleID) {
+                ForEach(AppearanceCatalog.hairstyles) { style in
+                    Text(style.label).tag(style.id)
+                }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    /// Row of colour swatches with labels under the
+    /// selected one. Locked options show a lock and the
+    /// shop price, and tapping one explains instead of
+    /// applying it.
+    private func swatchSection(
+        title: String,
+        options: [ColourOption],
+        selectedID: String,
+        lockedID: @escaping (ColourOption) -> Int?,
+        pick: @escaping (String) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title)
+                    .font(.headline)
+                Spacer()
+                Text(options.first { $0.id == selectedID }?.label ?? "")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(options) { option in
+                        swatch(option: option,
+                               selected: option.id == selectedID,
+                               price: lockedID(option)) {
+                            if let price = lockedID(option) {
+                                lockedMessage =
+                                    "\(option.label) is locked. Buy it in the Shop for \(price) coins."
+                            } else {
+                                pick(option.id)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    private func swatch(option: ColourOption, selected: Bool,
+                        price: Int?,
+                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                ZStack {
+                    Circle()
+                        .fill(option.swiftUIColor)
+                        .frame(width: 44, height: 44)
+                        .overlay(
+                            Circle().stroke(
+                                selected ? Color.primary
+                                    : Color.secondary.opacity(0.4),
+                                lineWidth: selected ? 3 : 1))
+                    if price != nil {
+                        Image(systemName: "lock.fill")
+                            .font(.caption)
+                            .foregroundStyle(.white)
+                            .shadow(radius: 2)
+                    }
+                }
+                Text(price.map { "\($0)" } ?? option.label)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(width: 56)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            price.map { "\(option.label), locked, \($0) coins" }
+                ?? option.label)
+    }
+}
+
+// MARK: - Shop
+
+struct ShopSheetView: View {
+    @ObservedObject var viewModel: GameViewModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var message = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack {
+                        Text("Wallet")
+                        Spacer()
+                        Text("\(viewModel.coins) coins")
+                            .fontWeight(.semibold)
+                    }
+                    if !message.isEmpty {
+                        Text(message)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                shopSection(title: "Outfit colourways", kind: .outfit)
+                shopSection(title: "Shoes", kind: .shoes)
+                shopSection(title: "Rings", kind: .ring)
+            }
+            .navigationTitle("Boutique")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func shopSection(title: String,
+                             kind: ShopItemKind) -> some View {
+        Section(title) {
+            ForEach(ShopCatalog.items(ofKind: kind)) { item in
+                shopRow(item)
+            }
+        }
+    }
+
+    private func shopRow(_ item: ShopItem) -> some View {
+        HStack(spacing: 12) {
+            swatchDot(for: item)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name)
+                Text(item.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if viewModel.isEquipped(item) {
+                Text("Equipped")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            } else if viewModel.isOwned(item.id) {
+                Button("Equip") {
+                    if viewModel.equipItem(item) {
+                        message = "Equipped \(item.name)."
+                    }
+                }
+                .buttonStyle(.bordered)
+            } else {
+                Button("Buy \(item.price)") {
+                    message = viewModel.buyItem(item)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    /// Colour dot for outfit and shoe items, ring icon
+    /// for rings.
+    @ViewBuilder
+    private func swatchDot(for item: ShopItem) -> some View {
+        if item.kind == .ring {
+            Image(systemName: "circle.circle")
+                .font(.title3)
+                .frame(width: 30, height: 30)
+        } else if let colourwayID = item.colourwayID,
+                  let option = colourOption(kind: item.kind,
+                                            id: colourwayID) {
+            Circle()
+                .fill(option.swiftUIColor)
+                .frame(width: 30, height: 30)
+                .overlay(Circle().stroke(
+                    Color.secondary.opacity(0.4), lineWidth: 1))
+        }
+    }
+
+    private func colourOption(kind: ShopItemKind,
+                              id: String) -> ColourOption? {
+        switch kind {
+        case .outfit:
+            return AppearanceCatalog.outfitColourways
+                .first { $0.id == id }
+        case .shoes:
+            return AppearanceCatalog.shoeColours.first { $0.id == id }
+        case .ring:
+            return nil
+        }
+    }
+}
+
+// MARK: - Wallet
+
+struct WalletSheetView: View {
+    @ObservedObject var viewModel: GameViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack {
+                        Text("Balance")
+                        Spacer()
+                        Text("\(viewModel.coins) coins")
+                            .font(.title3.weight(.bold))
+                    }
+                    Text("Earn coins from jobs at the DJ stage, the bar and the VIP tables. Spend them in the Boutique.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Recent activity") {
+                    if viewModel.transactions.isEmpty {
+                        Text("No activity yet.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(viewModel.transactions) { transaction in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(transaction.label)
+                                Text(transaction.date.formatted(
+                                    date: .abbreviated,
+                                    time: .shortened))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(transaction.amount >= 0
+                                 ? "+\(transaction.amount)"
+                                 : "\(transaction.amount)")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(
+                                    transaction.amount >= 0
+                                        ? Color.green : Color.primary)
+                        }
+                    }
+                }
+                Section("Jobs") {
+                    ForEach(JobKind.allCases) { kind in
+                        let record = viewModel.progress(for: kind)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(kind.title)
+                                Text("\(kind.zoneLabel). \(record.completions) done, \(record.totalEarned) coins earned.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(cooldownText(for: kind))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Wallet")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func cooldownText(for kind: JobKind) -> String {
+        let remaining = viewModel.jobCooldownRemaining(kind)
+        if remaining <= 0 { return "Ready" }
+        return "Wait \(Int(remaining.rounded()))s"
+    }
+}

@@ -27,7 +27,7 @@ enum AssetLoader {
 
     /// Which clip a character shows right now.
     enum ClipState {
-        case idle, dance, walk
+        case idle, dance, walk, sit, signWalk
     }
 
     /// One character with a separate loaded entity per clip.
@@ -39,16 +39,20 @@ enum AssetLoader {
         var idle: Entity?
         var dance: Entity?
         var walk: Entity?
+        var sit: Entity?
+        var signWalk: Entity?
 
         func entity(for state: ClipState) -> Entity? {
             switch state {
             case .idle: return idle ?? dance ?? walk
             case .dance: return dance ?? idle ?? walk
             case .walk: return walk ?? idle ?? dance
+            case .sit: return sit ?? idle ?? dance
+            case .signWalk: return signWalk ?? walk ?? idle
             }
         }
 
-        var hasAny: Bool { idle != nil || dance != nil || walk != nil }
+        var hasAny: Bool { idle != nil || dance != nil || walk != nil || sit != nil || signWalk != nil }
     }
 
     /// Loads idle, dance and walk entities for one character.
@@ -56,12 +60,20 @@ enum AssetLoader {
     /// result between two characters: each instance owns its
     /// skeleton and animation playback.
     static func loadCharacter(idleName: String, danceName: String,
-                              walkName: String? = nil) async -> CharacterVisual {
+                              walkName: String? = nil,
+                              sitName: String? = nil,
+                              signWalkName: String? = nil) async -> CharacterVisual {
         var visual = CharacterVisual()
         visual.idle = await load(named: idleName)
         visual.dance = await load(named: danceName)
         if let walkName {
             visual.walk = await load(named: walkName)
+        }
+        if let sitName {
+            visual.sit = await load(named: sitName)
+        }
+        if let signWalkName {
+            visual.signWalk = await load(named: signWalkName)
         }
         return visual
     }
@@ -142,13 +154,34 @@ enum AssetLoader {
         // are clamped so a stray bounds value cannot throw the
         // club away from the characters again.
         let offsetX = clampOffset(-bounds.center.x * scale, limit: 25)
-        let offsetY = clampOffset(-bounds.min.y * scale, limit: 3)
+        let offsetY: Float = 0 // export floor top is y=0; bounds min included beam cones below floor and lifted the room 0.37m over everyone
         let offsetZ = clampOffset(-bounds.center.z * scale, limit: 25)
         model.position = SIMD3<Float>(offsetX, offsetY, offsetZ)
         holder.addChild(model)
         let note = String(
             format: "club %.0fx%.0fm", bounds.extents.x * scale,
             bounds.extents.z * scale)
+        return (holder, note)
+    }
+
+    /// Wraps a Phase 2 venue model. The contract is local
+    /// coordinates at real size, centre origin, floor top
+    /// y = 0, so no bounds scaling is applied: rooftop
+    /// skyline towers and street facades sit beyond the
+    /// playable rectangle and would shrink the venue if
+    /// bounds drove the scale. The bounds note goes to
+    /// the HUD so a wrong export size is visible on the
+    /// phone instead of guessed.
+    static func makeVenueHolder(from model: Entity,
+                                venue: Venue)
+        -> (holder: Entity, boundsNote: String) {
+        let holder = Entity()
+        holder.name = "venueModel_\(venue.rawValue)"
+        holder.addChild(model)
+        let bounds = model.visualBounds(relativeTo: nil)
+        let note = String(
+            format: "%@ %.0fx%.0fm", venue.assetName,
+            bounds.extents.x, bounds.extents.z)
         return (holder, note)
     }
 
@@ -169,7 +202,7 @@ enum AssetLoader {
         }
         model.scale = SIMD3<Float>(repeating: scale)
         let offsetX = clampOffset(-bounds.center.x * scale, limit: 0.6)
-        let offsetY = clampOffset(-bounds.min.y * scale, limit: 0.4)
+        let offsetY = clampOffset(-bounds.min.y * scale, limit: 0.15)
         let offsetZ = clampOffset(-bounds.center.z * scale, limit: 0.6)
         model.position = SIMD3<Float>(offsetX, offsetY, offsetZ)
         holder.addChild(model)
