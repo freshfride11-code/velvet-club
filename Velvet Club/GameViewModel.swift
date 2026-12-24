@@ -60,7 +60,8 @@ private final class CharacterRig {
     /// Installs loaded clip entities. Returns false when no
     /// file loaded, so the caller keeps the capsule.
     func install(_ visual: AssetLoader.CharacterVisual,
-                 heightScale: Float) -> Bool {
+                 heightScale: Float,
+                 polish: Bool = true) -> Bool {
         guard visual.hasAny else { return false }
         for child in Array(root.children)
         where child.name != "clubSign" && child !== capsule {
@@ -79,7 +80,10 @@ private final class CharacterRig {
             let holder = AssetLoader.makeCharacterHolder(
                 from: entity, heightScale: heightScale)
             holder.isEnabled = false
-            RenderPolish.polishLoadedAsset(holder, venue: nil)
+            if polish {
+                RenderPolish.polishLoadedAsset(
+                    holder, venue: nil)
+            }
             root.addChild(holder)
             holders[clipState] = holder
             clipEntities[clipState] = entity
@@ -101,12 +105,16 @@ private final class CharacterRig {
     /// already resident. Playable-first loading installs
     /// idle, then walk and dance land behind gameplay.
     func installClip(_ clipState: AssetLoader.ClipState,
-                     entity: Entity, heightScale: Float) {
+                     entity: Entity, heightScale: Float,
+                     polish: Bool = true,
+                     startAnimation: Bool = true) {
         holders[clipState]?.removeFromParent()
         let holder = AssetLoader.makeCharacterHolder(
             from: entity, heightScale: heightScale)
         holder.isEnabled = false
-        RenderPolish.polishLoadedAsset(holder, venue: nil)
+        if polish {
+            RenderPolish.polishLoadedAsset(holder, venue: nil)
+        }
         root.addChild(holder)
         holders[clipState] = holder
         clipEntities[clipState] = entity
@@ -114,11 +122,20 @@ private final class CharacterRig {
         if AssetLoader.animations(in: entity) != nil {
             anyClipFound = true
         }
-        // Re-show current state so a late dance or walk
-        // clip replaces the idle fallback at once.
-        if let current = state {
+        if startAnimation {
+            // Re-show current state so a late dance or walk
+            // clip replaces the idle fallback at once.
+            if let current = state {
+                state = nil
+                show(current)
+            }
+        } else {
+            // Launch-safe: mesh visible in rest pose,
+            // skeleton animation starts in its own later
+            // step so parse, install, tint and animation
+            // shader work never land in one frame.
             state = nil
-            show(current)
+            holder.isEnabled = true
         }
     }
 
@@ -193,11 +210,8 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var nearestNPCName: String = ""
     @Published var nearestStage: String = "Stranger"
     @Published var framesPerSecond: Int = 0
-    /// Hard frame cap for the whole game loop. The
-    /// display link asks for 30 Hz and step() also
-    /// gates in software, so updates never run faster
-    /// even if the panel or another animation drives
-    /// callbacks at 60 or 120 Hz.
+    /// Frame cap: display link preferred range asks
+    /// for 30 Hz. No software gate in step().
     let frameRateCap = 30
     @Published var showChat: Bool = false
     @Published var emoteVisible: Bool = false
@@ -361,6 +375,19 @@ final class GameViewModel: NSObject, ObservableObject {
     private var clubResidencyUnloaded = false
     private var clubReloadGeneration = 0
     private var signEntities: [String: Entity] = [:]
+    private var clubEffectsInstalled = false
+    // Shared effect materials, allocated once. Per-frame
+    // UnlitMaterial allocation churned pipeline states.
+    private let sharedTileMaterials: [UnlitMaterial] =
+        ClubScene.tilePalette.map { UnlitMaterial(color: $0) }
+    private let sharedStrobeOn = UnlitMaterial(
+        color: UIColor(white: 1, alpha: 1))
+    private let sharedStrobeOff = UnlitMaterial(
+        color: UIColor(white: 0.18, alpha: 1))
+    private let sharedBlinderOn = UnlitMaterial(
+        color: UIColor(red: 1, green: 0.88, blue: 0.70, alpha: 1))
+    private let sharedBlinderOff = UnlitMaterial(
+        color: UIColor(white: 0.15, alpha: 1))
     private var fxStep: Int = 0
     private var nextTileChangeAt: Float = 0
     private var nextLightChangeAt: Float = 0
@@ -408,8 +435,6 @@ final class GameViewModel: NSObject, ObservableObject {
     private var lastBlinderOn = false
     private var nextCarSaveAt: Float = 0
     private var fpsWindowStart: CFTimeInterval = 0
-    /// Next due time on the fixed 30 Hz update grid.
-    private var nextFrameAt: CFTimeInterval = 0
 
     override init() {
         super.init()
@@ -745,6 +770,7 @@ final class GameViewModel: NSObject, ObservableObject {
         defaults.set(progress, forKey: "vc.loading.progress")
         defaults.set(residentMemoryMB(),
                      forKey: "vc.loading.mb")
+        defaults.synchronize()
     }
 
     private func setLoading(_ progress: Double, _ stage: String) {
@@ -773,8 +799,10 @@ final class GameViewModel: NSObject, ObservableObject {
             if let entity = await AssetLoader.load(
                 named: "player-\(gender.rawValue)-\(stem)"),
                playerGender == gender {
-                playerRig.installClip(clipState, entity: entity,
-                                      heightScale: 1.0)
+                playerRig.installClip(
+                    clipState, entity: entity,
+                    heightScale: 1.0, polish: false,
+                    startAnimation: false)
                 applyAppearanceTint()
                 if clipState == .dance, elapsed < danceEndsAt {
                     playerRig.show(.dance)
@@ -836,143 +864,226 @@ final class GameViewModel: NSObject, ObservableObject {
         }
     }
 
-    /// Loads club and cast USDZ files after the first frame.
-    /// Each character loads its own instances; nothing is
-    /// cloned or shared between characters. Failures keep the
-    /// procedural club and capsules. Never a blank scene.
+    /// Radical safe launch sequence. The build before
+    /// lasers opened the club; the laser build died at
+    /// Loading your character, because the full effect
+    /// rig built synchronously, club materials rewrote,
+    /// then the first skeleton parsed, installed, tinted
+    /// and animated in one pile-up. Now: club geometry
+    /// only, player enters playable on the capsule, then
+    /// player mesh, cast one by one, effects group by
+    /// group, sign boards last, all behind gameplay with
+    /// a breadcrumb and a yield between every substep.
     private func loadBlenderAssets() {
         Task { @MainActor in
-            // One frame so the procedural club is on screen,
-            // then assets swap in. The dusk sky is already
-            // painted, so this wait never flashes navy.
             try? await Task.sleep(nanoseconds: 16_000_000)
             guard let root = sceneRoot else { return }
+            func crumb(_ stage: String, _ progress: Double) {
+                setLoading(progress, stage)
+            }
+            func yieldMs(_ ms: UInt64) async {
+                try? await Task.sleep(
+                    nanoseconds: ms * 1_000_000)
+            }
 
-            setLoading(0.05, "Building the club")
+            crumb("Launch: club geometry parse "
+                + "\(AssetLoader.clubName).usdz", 0.05)
             var clubNote = "procedural club"
-            if let club = await AssetLoader.load(named: AssetLoader.clubName) {
-                let loaded = AssetLoader.makeClubHolder(from: club)
+            if let club = await AssetLoader.load(
+                named: AssetLoader.clubName) {
+                crumb("Launch: club geometry install", 0.12)
+                let loaded = AssetLoader.makeClubHolder(
+                    from: club)
                 root.addChild(loaded.holder)
-                RenderPolish.polishLoadedAsset(loaded.holder, venue: .club)
                 blenderClub = loaded.holder
                 clubUSDZLoaded = true
                 proceduralClub?.isEnabled = false
-                for tile in tiles { tile.isEnabled = false }
-                mirrorBall?.isEnabled = false
-                collectClubGroups(in: loaded.holder)
+                collectClubGroups(in: loaded.holder,
+                                  materialPolish: false)
                 clubNote = loaded.boundsNote
             }
             applyVenueVisibility()
-            setLoading(0.18, "Club ready")
 
-            // Resident budget, Fortnite style: only clips
-            // in use live in memory. Player and cast keep
-            // idle plus walk (sign carriers keep signWalk
-            // instead of walk). Dance and sit load on
-            // demand and unload after use. The loading
-            // screen holds input until this core is
-            // resident and checked against the memory
-            // watermark. No crowd characters: player,
-            // named cast and sign carriers only.
-            let heightScales: [Float] = [1.0, 1.0, 0.98, 1.02, 0.94, 1.05]
+            // Enter playable on the capsule now. Loading
+            // screen ends here; everything below streams
+            // behind gameplay and the breadcrumb stays
+            // armed until the stream completes.
+            crumb("Launch: playable capsule entry", 0.18)
+            isLoadingAssets = false
+            assetStatus = "\(clubNote), streaming cast"
+            await yieldMs(900)
+
+            let heightScales: [Float] = [
+                1.0, 1.0, 0.98, 1.02, 0.94, 1.05]
             func heightScale(for npc: NPC) -> Float {
-                let index = NPCData.all.firstIndex { $0.id == npc.id } ?? 0
-                return heightScales[index % heightScales.count]
-            }
-            func streamNPC(_ npc: NPC,
-                           _ clipState: AssetLoader.ClipState,
-                           _ stem: String) async -> Bool {
-                guard let entity = await AssetLoader.load(
-                    named: "npc-\(npc.model.rawValue)-\(stem)"),
-                      let brain = npcBrains[npc.id] else {
-                    return false
-                }
-                brain.rig.installClip(clipState, entity: entity,
-                                      heightScale: heightScale(for: npc))
-                return true
-            }
-            func streamPlayer(_ gender: PlayerGender,
-                              _ clipState: AssetLoader.ClipState,
-                              _ stem: String) async -> Bool {
-                guard let entity = await AssetLoader.load(
-                    named: "player-\(gender.rawValue)-\(stem)")
-                else { return false }
-                if clipState == .idle {
-                    var visual = AssetLoader.CharacterVisual()
-                    visual.idle = entity
-                    playerVisuals = [gender: visual]
-                    if playerRig.install(visual, heightScale: 1.0) {
-                        playerInstalledGender = gender
-                        playerRig.show(.idle)
-                        applyAppearanceTint()
-                    }
-                } else if playerInstalledGender == gender {
-                    playerRig.installClip(clipState, entity: entity,
-                                          heightScale: 1.0)
-                    applyAppearanceTint()
-                }
-                return true
+                let index = NPCData.all.firstIndex {
+                    $0.id == npc.id
+                } ?? 0
+                return heightScales[
+                    index % heightScales.count]
             }
 
-            setLoading(0.30, "Loading your character")
+            // Player mesh: parse, install, tint and
+            // animation are four separate steps.
             let launchGender = playerGender
-            _ = await streamPlayer(launchGender, .idle, "idle")
-            setLoading(0.38, "Loading your character")
-            _ = await streamPlayer(launchGender, .walk, "walk")
-            applyVenueVisibility()
+            crumb("Launch: player idle parse "
+                + "player-\(launchGender.rawValue)-idle.usdz",
+                0.22)
+            if let entity = await AssetLoader.load(
+                named: "player-\(launchGender.rawValue)-idle"),
+               playerGender == launchGender {
+                crumb("Launch: player idle install", 0.26)
+                var visual = AssetLoader.CharacterVisual()
+                visual.idle = entity
+                playerVisuals = [launchGender: visual]
+                playerRig.installClip(
+                    .idle, entity: entity, heightScale: 1.0,
+                    polish: false, startAnimation: false)
+                playerInstalledGender = launchGender
+                await yieldMs(350)
+                crumb("Launch: player tint", 0.30)
+                applyAppearanceTint()
+                await yieldMs(350)
+                crumb("Launch: player idle animation", 0.34)
+                playerRig.show(.idle)
+            }
+            await yieldMs(500)
+            crumb("Launch: player walk parse "
+                + "player-\(launchGender.rawValue)-walk.usdz",
+                0.38)
+            if let entity = await AssetLoader.load(
+                named: "player-\(launchGender.rawValue)-walk"),
+               playerInstalledGender == launchGender {
+                crumb("Launch: player walk install", 0.40)
+                playerRig.installClip(
+                    .walk, entity: entity, heightScale: 1.0,
+                    polish: false, startAnimation: false)
+                applyAppearanceTint()
+            }
 
+            // Cast one by one behind gameplay, idle then
+            // walk or signWalk, animation separated.
             let sortedCast = NPCData.all.sorted { a, b in
                 simd_distance(a.homePosition, playerPosition)
-                    < simd_distance(b.homePosition, playerPosition)
+                    < simd_distance(b.homePosition,
+                                    playerPosition)
             }
             var castCount = 0
-            for (index, npc) in sortedCast.enumerated() {
-                setLoading(0.42 + 0.26 * Double(index)
-                               / Double(max(sortedCast.count, 1)),
-                           "Loading the cast")
-                if await streamNPC(npc, .idle, "idle") {
+            for npc in sortedCast {
+                guard currentVenue == .club else { return }
+                await yieldMs(300)
+                crumb("Launch: cast idle parse "
+                    + "npc-\(npc.model.rawValue)-idle.usdz",
+                    0.45)
+                if let entity = await AssetLoader.load(
+                    named: "npc-\(npc.model.rawValue)-idle"),
+                   let brain = npcBrains[npc.id] {
+                    crumb("Launch: cast idle install "
+                        + npc.id, 0.48)
+                    brain.rig.installClip(
+                        .idle, entity: entity,
+                        heightScale: heightScale(for: npc),
+                        polish: false,
+                        startAnimation: false)
                     castCount += 1
-                    npcBrains[npc.id]?.rig.show(.idle)
+                    await yieldMs(250)
+                    crumb("Launch: cast idle animation "
+                        + npc.id, 0.50)
+                    brain.rig.show(.idle)
                 }
-                try? await Task.sleep(nanoseconds: 80_000_000)
             }
-            for (index, npc) in sortedCast.enumerated() {
-                setLoading(0.68 + 0.18 * Double(index)
-                               / Double(max(sortedCast.count, 1)),
-                           "Loading the cast")
-                if npc.carriesSign {
-                    _ = await streamNPC(npc, .signWalk, "signwalk")
-                } else {
-                    _ = await streamNPC(npc, .walk, "walk")
+            for npc in sortedCast {
+                guard currentVenue == .club else { return }
+                let stem = npc.carriesSign
+                    ? "signwalk" : "walk"
+                await yieldMs(300)
+                crumb("Launch: cast \(stem) parse "
+                    + "npc-\(npc.model.rawValue)-\(stem).usdz",
+                    0.58)
+                if let entity = await AssetLoader.load(
+                    named: "npc-\(npc.model.rawValue)-\(stem)"),
+                   let brain = npcBrains[npc.id] {
+                    crumb("Launch: cast \(stem) install "
+                        + npc.id, 0.60)
+                    brain.rig.installClip(
+                        npc.carriesSign ? .signWalk : .walk,
+                        entity: entity,
+                        heightScale: heightScale(for: npc),
+                        polish: false,
+                        startAnimation: false)
                 }
-                try? await Task.sleep(nanoseconds: 80_000_000)
             }
+
+            // Effects last, group by group, after every
+            // skeleton is already running.
+            guard currentVenue == .club else { return }
+            await installClubEffectsStaggered(into: root)
+            guard currentVenue == .club else { return }
+
+            crumb("Launch: sign boards parse "
+                + "sign-board.usdz", 0.92)
             await loadSignBoards()
-            applyVenueVisibility()
-            setLoading(0.90, "Setting the lights")
+            await yieldMs(300)
+            crumb("Launch: table props parse "
+                + "bottle-bucket.usdz", 0.96)
             await loadTableProps(into: root)
             applyVenueVisibility()
-
-            // Watermark check before opening the doors.
-            // Optional residency only streams later
-            // with real headroom.
-            let resident = residentMemoryMB()
-            setLoading(1.0, "Welcome to Velvet City")
-            try? await Task.sleep(nanoseconds: 250_000_000)
+            crumb("Launch: complete", 1.0)
             UserDefaults.standard.set(
                 false, forKey: "vc.loading.incomplete")
-            isLoadingAssets = false
-            assetStatus = castCount > 0
-                ? "\(clubNote), cast \(castCount), \(Int(resident)) MB"
-                : "\(clubNote), cast fallback"
+            UserDefaults.standard.synchronize()
+            assetStatus = "\(clubNote), cast \(castCount), "
+                + "\(Int(residentMemoryMB())) MB"
         }
+    }
+
+    /// Installs tiles and heads, then lasers, then the
+    /// layered lights and club material polish, with a
+    /// breadcrumb and yield between groups. Used by
+    /// launch and club return. Idempotent.
+    private func installClubEffectsStaggered(
+        into root: Entity) async {
+        guard !clubEffectsInstalled else { return }
+        clubEffectsInstalled = true
+        persistBreadcrumb(
+            "Effects: tiles and moving heads install",
+            progress: 0.70)
+        ClubScene.addTileAndHeadEffects(to: root)
+        collectEffects(in: root)
+        applyVenueVisibility()
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        persistBreadcrumb(
+            "Effects: lasers install 16 shared materials",
+            progress: 0.76)
+        ClubScene.addLaserEffects(to: root)
+        collectEffects(in: root)
+        applyVenueVisibility()
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        persistBreadcrumb(
+            "Effects: layered lights install",
+            progress: 0.82)
+        ClubScene.addLayeredEffects(to: root)
+        collectEffects(in: root)
+        applyVenueVisibility()
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        if let holder = blenderClub {
+            persistBreadcrumb(
+                "Effects: club material polish",
+                progress: 0.86)
+            RenderPolish.polishLoadedAsset(
+                holder, venue: .club)
+            collectClubGroups(in: holder,
+                              materialPolish: true)
+        }
+        applyVenueVisibility()
     }
 
     /// Named groups inside the club USDZ for beat animation.
     /// Club beam and haze groups switch off, neon groups dim
     /// so the ceiling strip grid stops shouting over the
     /// room. Moving head spotlights carry the light.
-    private func collectClubGroups(in holder: Entity) {
+    private func collectClubGroups(in holder: Entity,
+                                   materialPolish: Bool = false) {
         clubTileGroups = []
         clubBeamGroups = []
         func walk(_ entity: Entity) {
@@ -992,7 +1103,7 @@ final class GameViewModel: NSObject, ObservableObject {
                     "purple": UIColor(red: 0.17, green: 0.03, blue: 0.40, alpha: 1),
                     "gold": UIColor(red: 0.40, green: 0.26, blue: 0.05, alpha: 1)
                 ]
-                if let color = dark[suffix] {
+                if materialPolish, let color = dark[suffix] {
                     darkenDanceTiles(color, in: entity)
                 }
             } else if entity.name.hasPrefix("NeonStrips_") {
@@ -1007,7 +1118,7 @@ final class GameViewModel: NSObject, ObservableObject {
                     "purple": UIColor(red: 0.16, green: 0.03, blue: 0.36, alpha: 1),
                     "gold": UIColor(red: 0.38, green: 0.27, blue: 0.08, alpha: 1)
                 ]
-                if let color = dim[suffix] {
+                if materialPolish, let color = dim[suffix] {
                     setUnlitColor(color, in: entity)
                 }
             } else if entity.name.hasPrefix("Beams_")
@@ -1160,10 +1271,15 @@ final class GameViewModel: NSObject, ObservableObject {
                 visual.idle = entity
                 playerVisuals = [gender: visual]
                 if playerGender == gender,
-                   playerRig.install(visual, heightScale: 1.0) {
+                   playerRig.install(visual, heightScale: 1.0,
+                                     polish: false) {
                     playerInstalledGender = gender
-                    playerRig.show(.idle)
+                    try? await Task.sleep(
+                        nanoseconds: 300_000_000)
                     applyAppearanceTint()
+                    try? await Task.sleep(
+                        nanoseconds: 300_000_000)
+                    playerRig.show(.idle)
                 }
             }
             // Only walk joins idle as resident. Dance
@@ -1508,10 +1624,8 @@ final class GameViewModel: NSObject, ObservableObject {
 
     private func startLoop() {
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
-        // 30 FPS cap. iOS 15+ frame rate range hint;
-        // games get special priority at 30 Hz. RealityView
-        // has no public frame rate API, so this link plus
-        // the software gate in step() is the cap.
+        // 30 FPS cap via preferred range only. The
+        // software gate from the crashing build is gone.
         link.preferredFrameRateRange = CAFrameRateRange(
             minimum: 30, maximum: 30, preferred: 30)
         link.add(to: .main, forMode: .common)
@@ -1519,27 +1633,16 @@ final class GameViewModel: NSObject, ObservableObject {
     }
 
     @objc private func step(_ link: CADisplayLink) {
-        let frameInterval = 1.0 / Double(frameRateCap)
         if lastTimestamp == 0 {
             lastTimestamp = link.timestamp
             fpsWindowStart = link.timestamp
-            nextFrameAt = link.timestamp + frameInterval
             return
         }
-        // Software 30 Hz budget on a fixed time grid:
-        // callbacks before the next due frame are
-        // skipped, so a 60 or 120 Hz link still updates
-        // at 30 Hz and jitter cannot drift the cadence.
-        // Everything below (lighting, effects, traffic,
-        // NPCs, player, camera) inherits this budget.
-        guard link.timestamp >= nextFrameAt - 0.001
-        else { return }
-        nextFrameAt += frameInterval
-        if nextFrameAt < link.timestamp {
-            // Hitch or stall: resync the grid instead
-            // of bursting catch-up steps.
-            nextFrameAt = link.timestamp + frameInterval
-        }
+        // No software gate. The preferred 30 Hz range
+        // above is the cap; a fixed-grid skip loop was
+        // added in the crashing build and is removed.
+        // dt clamp below bounds every step regardless
+        // of callback rate.
         // dt clamp: never simulate more than 1/20 s in
         // one step, so a hitch cannot tunnel movement.
         let dt = Float(min(link.timestamp - lastTimestamp,
@@ -1901,7 +2004,7 @@ final class GameViewModel: NSObject, ObservableObject {
     /// lights. Tile colours step a few times a second, spot
     /// targets and laser sweeps move every frame,
     /// intensities pulse on the beat. Cheap: 35 tiles,
-    /// 4 real spots, 25 emissive laser transforms,
+    /// 4 real spots, 16 emissive laser transforms,
     /// 4 point lights, no per-frame material writes.
     private func updateEffects() {
         // Tiles, beams and club light pulse are club only.
@@ -1913,8 +2016,9 @@ final class GameViewModel: NSObject, ObservableObject {
             let palette = ClubScene.tilePalette
             // Procedural tiles, fallback room only
             for (index, tile) in tiles.enumerated() where tile.isEnabled {
-                let color = palette[(index + fxStep) % palette.count]
-                tile.model?.materials = [UnlitMaterial(color: color)]
+                tile.model?.materials = [
+                    sharedTileMaterials[
+                        (index + fxStep) % palette.count]]
             }
             // Club USDZ dance tiles keep their glossy PBR,
             // darkened once at load in collectClubGroups.
@@ -1956,9 +2060,9 @@ final class GameViewModel: NSObject, ObservableObject {
         // crossing the whole room. No new lights.
         for (index, pivot) in laserPivots.enumerated()
         where pivot.isEnabled
-            && index < ClubScene.laserRig.count
+            && index < ClubScene.laserActiveRig.count
             && index < laserHolders.count {
-            let spec = ClubScene.laserRig[index]
+            let spec = ClubScene.laserActiveRig[index]
             let wave = elapsed * spec.speed + spec.phase
             let target = spec.target + SIMD3<Float>(
                 sin(wave) * spec.sweep.x,
@@ -1992,7 +2096,7 @@ final class GameViewModel: NSObject, ObservableObject {
             updateStrobesAndLights()
             return
         }
-        nextLayerColourAt = elapsed + 0.1
+        nextLayerColourAt = elapsed + 0.5
         let backColour = layerColour(offset: 0)
         for halo in ledHalos {
             halo.model?.materials = [UnlitMaterial(
@@ -2033,20 +2137,16 @@ final class GameViewModel: NSObject, ObservableObject {
         lastStrobeOn = strobeOn
         lastBlinderOn = blinderOnNow
         for panel in strobes {
-            panel.model?.materials = [UnlitMaterial(
-                color: strobeOn
-                    ? UIColor(white: 1, alpha: 1)
-                    : UIColor(white: 0.18, alpha: 1))]
+            panel.model?.materials = [
+                strobeOn ? sharedStrobeOn : sharedStrobeOff]
         }
         let blinderPhase = (elapsed + 1.8)
             .truncatingRemainder(dividingBy: 7.2)
         let blinderOn = blinderPhase < 0.16
         for panel in blinders {
-            panel.model?.materials = [UnlitMaterial(
-                color: blinderOn
-                    ? UIColor(red: 1, green: 0.88,
-                              blue: 0.70, alpha: 1)
-                    : UIColor(white: 0.15, alpha: 1))]
+            panel.model?.materials = [
+                blinderOn ? sharedBlinderOn
+                    : sharedBlinderOff]
         }
         if mirrorBall?.isEnabled == true {
             mirrorBall?.orientation = simd_quatf(
@@ -2454,6 +2554,7 @@ extension GameViewModel {
         laserHolders = []
         mirrorBall?.removeFromParent()
         mirrorBall = nil
+        clubEffectsInstalled = false
         clubResidencyUnloaded = true
     }
 
@@ -2570,14 +2671,13 @@ extension GameViewModel {
                 let loaded = AssetLoader.makeClubHolder(
                     from: club)
                 root.addChild(loaded.holder)
-                RenderPolish.polishLoadedAsset(
-                    loaded.holder, venue: .club)
                 blenderClub = loaded.holder
                 clubUSDZLoaded = true
                 proceduralClub?.isEnabled = false
                 for tile in tiles { tile.isEnabled = false }
                 mirrorBall?.isEnabled = false
-                collectClubGroups(in: loaded.holder)
+                collectClubGroups(in: loaded.holder,
+                                  materialPolish: false)
                 applyVenueVisibility()
             }
             let heightScales: [Float] = [
@@ -2600,7 +2700,11 @@ extension GameViewModel {
                    let brain = npcBrains[npc.id] {
                     brain.rig.installClip(
                         .idle, entity: entity,
-                        heightScale: heightScale(for: npc))
+                        heightScale: heightScale(for: npc),
+                        polish: false,
+                        startAnimation: false)
+                    try? await Task.sleep(
+                        nanoseconds: 200_000_000)
                     brain.rig.show(.idle)
                 }
                 try? await Task.sleep(
@@ -2620,11 +2724,15 @@ extension GameViewModel {
                     brain.rig.installClip(
                         npc.carriesSign ? .signWalk : .walk,
                         entity: entity,
-                        heightScale: heightScale(for: npc))
+                        heightScale: heightScale(for: npc),
+                        polish: false,
+                        startAnimation: false)
                 }
                 try? await Task.sleep(
                     nanoseconds: 100_000_000)
             }
+            guard stillClub() else { return }
+            await installClubEffectsStaggered(into: root)
             guard stillClub() else { return }
             persistVenueBreadcrumb(
                 "Club return: sign-board.usdz")
