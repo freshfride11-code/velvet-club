@@ -20,7 +20,7 @@ struct ContentView: View {
     /// One sheet slot for chat, creator, shop, wallet and
     /// jobs, so sheets never fight over presentation.
     enum ActiveSheet: Identifiable {
-        case chat, creator, shop, wallet
+        case chat, creator, shop, wallet, dealership
         case job(JobKind)
 
         var id: String {
@@ -29,6 +29,7 @@ struct ContentView: View {
             case .creator: return "creator"
             case .shop: return "shop"
             case .wallet: return "wallet"
+            case .dealership: return "dealership"
             case .job(let kind): return "job-\(kind.rawValue)"
             }
         }
@@ -37,6 +38,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             scene
+            clubVignette
             cameraDragLayer
             hud
             topButtons
@@ -58,6 +60,8 @@ struct ContentView: View {
                 return AnyView(ShopSheetView(viewModel: viewModel))
             case .wallet:
                 return AnyView(WalletSheetView(viewModel: viewModel))
+            case .dealership:
+                return AnyView(CarDealershipView(viewModel: viewModel))
             case .job(let kind):
                 return AnyView(JobSheetView(
                     viewModel: viewModel, kind: kind))
@@ -78,6 +82,26 @@ struct ContentView: View {
             content.add(viewModel.buildScene())
         }
         .ignoresSafeArea()
+    }
+
+    /// Club depth vignette: dark corners and distance
+    /// falloff like the reference photos, centre stays
+    /// clear. Stands in for haze depth and exposure
+    /// contrast, transparent planes rendered solid on
+    /// device before so they are not used.
+    private var clubVignette: some View {
+        Group {
+            if viewModel.currentVenue == .club {
+                RadialGradient(
+                    colors: [Color.clear,
+                             Color.black.opacity(0.18),
+                             Color.black.opacity(0.62)],
+                    center: .center,
+                    startRadius: 180, endRadius: 620)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     /// Full-screen drag that orbits the camera. Sits under the HUD
@@ -117,6 +141,13 @@ struct ContentView: View {
                         .opacity(0.85)
                     Text("Wallet: \(viewModel.coins) coins")
                         .font(.subheadline.weight(.semibold))
+                    if !viewModel.ownedCarName.isEmpty {
+                        Text(viewModel.isDriving
+                             ? "Driving \(viewModel.ownedCarName)"
+                             : "Your car: \(viewModel.ownedCarName)")
+                            .font(.subheadline)
+                            .opacity(0.85)
+                    }
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
@@ -154,6 +185,9 @@ struct ContentView: View {
                 topButton(title: "Wallet \(viewModel.coins)",
                           symbol: "creditcard.fill") {
                     activeSheet = .wallet
+                }
+                topButton(title: "Cars", symbol: "car.fill") {
+                    activeSheet = .dealership
                 }
                 Menu {
                     ForEach(Venue.allCases) { venue in
@@ -249,60 +283,174 @@ struct ContentView: View {
     private var controls: some View {
         VStack {
             Spacer()
-            HStack(alignment: .bottom) {
-                ThumbstickView { vector in
-                    if !viewModel.isSeated {
-                        viewModel.stickVector = vector
-                    }
-                }
-                .opacity(viewModel.isSeated ? 0.35 : 1)
-                .padding(.leading, 22)
-                .padding(.bottom, 18)
-                Spacer()
-                VStack(spacing: 10) {
-                    if !viewModel.nearbyDoorLabel.isEmpty {
-                        actionButton(title: viewModel.nearbyDoorLabel,
-                                     symbol: "arrow.right.circle.fill",
-                                     width: 170) {
-                            viewModel.enterNearbyDoor()
-                        }
-                    }
-                    if viewModel.bottleRouteActive {
-                        actionButton(title: "Cancel route",
-                                     symbol: "xmark.circle.fill",
-                                     width: 150) {
-                            viewModel.cancelBottleRoute()
-                        }
-                    } else if let job = viewModel.nearbyJob {
-                        actionButton(title: jobButtonTitle(job),
-                                     symbol: "briefcase.fill",
-                                     width: 150) {
-                            activeSheet = .job(job)
-                        }
-                    }
-                    if viewModel.isSeated {
-                        actionButton(title: "Stand", symbol: "figure.stand") {
-                            viewModel.standUp()
-                        }
-                    } else if !viewModel.nearbySeatLabel.isEmpty {
-                        actionButton(title: "Sit", symbol: "chair.fill") {
-                            viewModel.sitDown()
-                        }
-                    }
-                    actionButton(title: "Dance", symbol: "music.note") {
-                        viewModel.startDance()
-                    }
-                    actionButton(title: "Emote", symbol: "heart.fill") {
-                        viewModel.startEmote()
-                    }
-                    actionButton(title: "Chat", symbol: "bubble.left.fill") {
-                        viewModel.openChat()
-                    }
-                }
-                .padding(.trailing, 22)
-                .padding(.bottom, 18)
+            if viewModel.isDriving {
+                drivingControls
+            } else {
+                walkingControls
             }
         }
+    }
+
+    private var walkingControls: some View {
+        HStack(alignment: .bottom) {
+            ThumbstickView { vector in
+                if !viewModel.isSeated {
+                    viewModel.stickVector = vector
+                }
+            }
+            .opacity(viewModel.isSeated ? 0.35 : 1)
+            .padding(.leading, 22)
+            .padding(.bottom, 18)
+            Spacer()
+            VStack(spacing: 10) {
+                if !viewModel.nearbyCarLabel.isEmpty {
+                    actionButton(title: viewModel.nearbyCarLabel,
+                                 symbol: "car.fill",
+                                 width: 170) {
+                        viewModel.enterCar()
+                    }
+                } else if let kind = viewModel.nearbyShowroomKind {
+                    actionButton(
+                        title: "View \(kind.title) \(kind.price)",
+                        symbol: "car.side.fill",
+                        width: 210) {
+                        activeSheet = .dealership
+                    }
+                }
+                if !viewModel.nearbyDoorLabel.isEmpty {
+                    actionButton(title: viewModel.nearbyDoorLabel,
+                                 symbol: "arrow.right.circle.fill",
+                                 width: 170) {
+                        viewModel.enterNearbyDoor()
+                    }
+                }
+                if viewModel.bottleRouteActive {
+                    actionButton(title: "Cancel route",
+                                 symbol: "xmark.circle.fill",
+                                 width: 150) {
+                        viewModel.cancelBottleRoute()
+                    }
+                } else if let job = viewModel.nearbyJob {
+                    actionButton(title: jobButtonTitle(job),
+                                 symbol: "briefcase.fill",
+                                 width: 150) {
+                        activeSheet = .job(job)
+                    }
+                }
+                if viewModel.isSeated {
+                    actionButton(title: "Stand", symbol: "figure.stand") {
+                        viewModel.standUp()
+                    }
+                } else if !viewModel.nearbySeatLabel.isEmpty {
+                    actionButton(title: "Sit", symbol: "chair.fill") {
+                        viewModel.sitDown()
+                    }
+                }
+                actionButton(title: "Dance", symbol: "music.note") {
+                    viewModel.startDance()
+                }
+                actionButton(title: "Emote", symbol: "heart.fill") {
+                    viewModel.startEmote()
+                }
+                actionButton(title: "Chat", symbol: "bubble.left.fill") {
+                    viewModel.openChat()
+                }
+            }
+            .padding(.trailing, 22)
+            .padding(.bottom, 18)
+        }
+    }
+
+    /// Driving layout: thumbstick and steer buttons on
+    /// the left, hold pedals on the right, speed and
+    /// gear in the middle, horn, lights and exit above
+    /// the pedals. Pedals are hold controls, release
+    /// to lift off.
+    private var drivingControls: some View {
+        HStack(alignment: .bottom) {
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    holdButton(title: "Left",
+                               symbol: "arrow.left",
+                               width: 76) { held in
+                        viewModel.driveSteerButtons =
+                            held ? -1 : 0
+                    }
+                    holdButton(title: "Right",
+                               symbol: "arrow.right",
+                               width: 76) { held in
+                        viewModel.driveSteerButtons =
+                            held ? 1 : 0
+                    }
+                }
+                ThumbstickView { vector in
+                    viewModel.stickVector = vector
+                }
+            }
+            .padding(.leading, 22)
+            .padding(.bottom, 18)
+            Spacer()
+            VStack(spacing: 4) {
+                Text("\(viewModel.drivingSpeedKmh)")
+                    .font(.system(size: 44, weight: .bold,
+                                  design: .rounded))
+                Text("km/h  \(viewModel.drivingGear)")
+                    .font(.headline)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(Color.black.opacity(0.45))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .padding(.bottom, 18)
+            Spacer()
+            VStack(spacing: 10) {
+                actionButton(title: "Exit Car",
+                             symbol: "figure.walk",
+                             width: 130) {
+                    viewModel.exitCar()
+                }
+                HStack(spacing: 10) {
+                    actionButton(title: "Horn",
+                                 symbol: "speaker.wave.3.fill",
+                                 width: 86) {
+                        viewModel.honkCar()
+                    }
+                    actionButton(
+                        title: viewModel.headlightsOn
+                            ? "Lights On" : "Lights",
+                        symbol: "lightbulb.fill",
+                        width: 110) {
+                        viewModel.toggleHeadlights()
+                    }
+                }
+                HStack(alignment: .bottom, spacing: 10) {
+                    holdButton(title: "Brake",
+                               symbol: "octagon.fill",
+                               width: 92, height: 92) { held in
+                        viewModel.driveBrake = held ? 1 : 0
+                    }
+                    holdButton(title: "Gas",
+                               symbol: "arrow.up.circle.fill",
+                               width: 92, height: 128) { held in
+                        viewModel.driveThrottle = held ? 1 : 0
+                    }
+                }
+            }
+            .padding(.trailing, 22)
+            .padding(.bottom, 18)
+        }
+    }
+
+    /// Press and hold control for pedals and steering.
+    private func holdButton(title: String, symbol: String,
+                            width: CGFloat,
+                            height: CGFloat = 54,
+                            onHeld: @escaping (Bool) -> Void)
+        -> some View {
+        HoldButton(title: title, symbol: symbol,
+                   width: width, height: height,
+                   onHeld: onHeld)
     }
 
     private func jobButtonTitle(_ job: JobKind) -> String {
@@ -375,5 +523,48 @@ struct ContentView: View {
         }
         .animation(.spring(duration: 0.35), value: viewModel.emoteVisible)
         .allowsHitTesting(false)
+    }
+}
+
+/// Hold-to-activate button. DragGesture with zero
+/// minimum distance reports press and release, which
+/// Button does not. Used for gas, brake and steering.
+private struct HoldButton: View {
+    let title: String
+    let symbol: String
+    let width: CGFloat
+    let height: CGFloat
+    let onHeld: (Bool) -> Void
+    @State private var held = false
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.title3.weight(.bold))
+            Text(title)
+                .font(.subheadline.weight(.bold))
+        }
+        .frame(width: width, height: height)
+        .background(Color.white.opacity(held ? 0.42 : 0.16))
+        .foregroundStyle(.white)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.white.opacity(0.4), lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    if !held {
+                        held = true
+                        onHeld(true)
+                    }
+                }
+                .onEnded { _ in
+                    held = false
+                    onHeld(false)
+                }
+        )
     }
 }

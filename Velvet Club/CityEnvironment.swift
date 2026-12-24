@@ -1,0 +1,1375 @@
+//
+//  CityEnvironment.swift
+//  Velvet Club
+//
+//  Day and night cycle for the outdoor venues (street
+//  and rooftop). One full day takes about six minutes
+//  and starts at 16:00, so sunset arrives roughly half
+//  a minute in and the street lamps, lit windows and
+//  stars take over without a long wait.
+//
+//  App coordinates: x east, z south, y up. The sky is
+//  a large inward-facing dome with a generated vertical
+//  gradient. Clouds are clusters of soft alpha sprites,
+//  never solid spheres: procedural PNG colour and opacity
+//  textures ship in AssetsSky, with a generated fallback
+//  sprite if a texture fails to load. Transparency is
+//  explicit code-side blending with an opacity texture,
+//  depth writing off, and depth testing on, so buildings
+//  occlude clouds and sprite edges stay soft.
+//
+//  Integration: add root to the scene at the origin
+//  (unrotated), call update once per frame, and call
+//  applyTimeOfDay(to:) with the street holder once its
+//  USDZ has loaded so window, lamp head and traffic
+//  lens materials follow the cycle. update also keeps
+//  refreshing that holder afterwards. The camera far
+//  plane must reach past the sky panels (about 320m
+//  corner to corner), so set it to 400 or more.
+//
+
+import CoreGraphics
+import Foundation
+import ImageIO
+import RealityKit
+import simd
+import UIKit
+
+final class CityEnvironmentController {
+
+    /// Everything the cycle owns: sky, sun, moon,
+    /// stars, clouds and lights. Add at the origin.
+    /// update enables it only on street and rooftop.
+    let root = Entity()
+
+    /// 0 at night, 1 in full day. Ramps through dawn
+    /// and dusk while the sun crosses the horizon.
+    private(set) var daylight: Float = 1
+
+    /// 1 - daylight, for neon and lamp style blends.
+    private(set) var nightFactor: Float = 0
+
+    /// True once daylight falls below 0.35, which is
+    /// also roughly when the street lamps are lit.
+    private(set) var isNight = false
+
+    /// Clock time in hours, 0 to 24. Starts at 16.
+    private(set) var timeOfDayHours: Float
+
+    /// Traffic sync for cars: true while east-west
+    /// traffic has green. The 18 second cycle is
+    /// east-west green 7, yellow 2, north-south
+    /// green 7, yellow 2, then it repeats.
+    private(set) var trafficGreenForEastWest = true
+    private(set) var trafficYellowForEastWest = false
+    private(set) var trafficPhaseSeconds: Float = 0
+
+    /// Seconds for one full 24 hour cycle.
+    static let cycleDurationSeconds: Float = 360
+
+    // City centre and sky extents. The dome sits well
+    // past the furthest buildings and inside the 450m
+    // camera far plane. Clouds stay inside the dome
+    // ellipsoid so the dome depth never clips them.
+    private static let centre = SIMD3<Float>(2, 0, 2)
+    private static let skyRadius: Float = 205
+    private static let skySquash: Float = 0.68
+
+    private var sunSin: Float = 0
+    private var moonSin: Float = 0
+    private var duskFactor: Float = 0
+    private var elapsed: Float = 0
+
+    private var skyDome: ModelEntity?
+    private let sunGroup = Entity()
+    private let moonGroup = Entity()
+    private var sunGlow: ModelEntity?
+    private var sunHalo: ModelEntity?
+    private var sunCore: ModelEntity?
+    private var moonGlow: ModelEntity?
+    private var moonDisc: ModelEntity?
+    private let starsRoot = Entity()
+    private var starSprites: [(entity: ModelEntity,
+                               phase: Float,
+                               baseScale: Float)] = []
+
+    private enum CloudLayer: Int {
+        case cirrus = 0
+        case cumulus = 1
+        case stratus = 2
+    }
+
+    private struct CloudGroup {
+        let root: Entity
+        let speed: Float
+        let wind: SIMD3<Float>
+        let baseY: Float
+        let phase: Float
+        let layer: CloudLayer
+    }
+
+    private struct CloudSprite {
+        let entity: ModelEntity
+        let group: Entity
+        let variant: String
+        let layer: CloudLayer
+        let opacity: Float
+    }
+
+    private var cloudGroups: [CloudGroup] = []
+    private var cloudSprites: [CloudSprite] = []
+    private var textureCache: [String: TextureResource] = [:]
+    private var fallbackCloudTextures:
+        (colour: TextureResource, opacity: TextureResource)?
+
+    private let sunLight = Entity()
+    private let moonLight = Entity()
+    private let ambientLight = Entity()
+    private var lampLights: [(entity: Entity,
+                               position: SIMD3<Float>)] = []
+
+    // Venue material cache. The holder is weak: the
+    // view model owns it. Rescanned when a different
+    // holder is supplied, or while the cache is still
+    // empty because the USDZ had not loaded yet.
+    private weak var cachedVenueRoot: Entity?
+    private var windowCache: [String: [ModelEntity]] = [:]
+    private var lampHeadCache: [ModelEntity] = []
+    private var trafficCache: [String: [ModelEntity]] = [:]
+    private var lastVenueBucket = -1
+    private var rescanTimer: Float = 0
+
+    private var lastVisualDaylight: Float = -1
+    private var lastVisualDusk: Float = -1
+
+    private enum TrafficState: Int {
+        case eastWestGreen
+        case eastWestYellow
+        case northSouthGreen
+        case northSouthYellow
+    }
+
+    private var trafficState: TrafficState {
+        switch trafficPhaseSeconds {
+        case ..<7: return .eastWestGreen
+        case ..<9: return .eastWestYellow
+        case ..<16: return .northSouthGreen
+        default: return .northSouthYellow
+        }
+    }
+
+    init(startHour: Float = 16) {
+        timeOfDayHours = Self.wrapHours(startHour)
+        root.name = "cityEnvironment"
+        // Hidden until the first update, which shows
+        // it only on street and rooftop. The game
+        // starts indoors, so no sky in the club.
+        root.isEnabled = false
+        buildSky()
+        buildSunAndMoon()
+        buildStars()
+        buildClouds()
+        buildLights()
+        computeState()
+        refreshVisuals(force: true)
+        placeBodies()
+    }
+
+    // MARK: - Per frame update
+
+    /// Advances the clock, moves the sun, moon and
+    /// clouds, sets light intensities and returns
+    /// daylight. Root is shown only outdoors, but the
+    /// clock keeps running indoors so coming back out
+    /// lands at the right time. dt is clamped to one
+    /// second so a hitch or backgrounding does not
+    /// jump the sky.
+    @discardableResult
+    func update(dt: Float, venue: Venue,
+                playerPosition: SIMD3<Float>) -> Float {
+        let step = min(max(dt, 0), 1)
+        let hoursPerSecond = 24 / Self.cycleDurationSeconds
+        timeOfDayHours = Self.wrapHours(
+            timeOfDayHours + step * hoursPerSecond)
+        trafficPhaseSeconds = (trafficPhaseSeconds + step)
+            .truncatingRemainder(dividingBy: 18)
+        computeState()
+
+        let outdoor = venue == .street || venue == .rooftop
+        root.isEnabled = outdoor
+
+        elapsed += step
+        placeBodies()
+        driftClouds(dt: step, playerPosition: playerPosition)
+        updateStars()
+        updateLights(venue: venue, playerPosition: playerPosition)
+        refreshVisuals(force: false)
+        refreshVenueMaterials(force: false, dt: step)
+        return daylight
+    }
+
+    /// Jumps the clock, for testing a time of day
+    /// without waiting out the cycle.
+    func setTimeOfDay(hours: Float) {
+        timeOfDayHours = Self.wrapHours(hours)
+        computeState()
+        placeBodies()
+        refreshVisuals(force: true)
+        refreshVenueMaterials(force: true, dt: 0)
+    }
+
+    // MARK: - Venue materials
+
+    /// Finds the named window, lamp head and traffic
+    /// lens entities under a venue holder and applies
+    /// the current time of day to them. Safe to call
+    /// every frame: the tree scan is cached per holder
+    /// and materials only change when the light or the
+    /// traffic phase actually moves. Pass nil to clear.
+    ///
+    /// Names read from the street USDZ:
+    /// StreetWindows_win_warm, _cool, _dim, _glass and
+    /// _interior, StreetLampHeads, TrafficLightRed,
+    /// TrafficLightYellow and TrafficLightGreen. A
+    /// suffix after _ . or - is tolerated, and optional
+    /// TrafficLightNSRed/Yellow/Green heads, if present,
+    /// run the opposite phase. Replacing materials
+    /// assumes each named entity is one material slot,
+    /// which is how the merged window groups export.
+    func applyTimeOfDay(to venueRoot: Entity?) {
+        guard let venueRoot else {
+            cachedVenueRoot = nil
+            windowCache = [:]
+            lampHeadCache = []
+            trafficCache = [:]
+            lastVenueBucket = -1
+            return
+        }
+        if cachedVenueRoot !== venueRoot || cacheIsEmpty {
+            scanVenue(venueRoot)
+            cachedVenueRoot = venueRoot
+            lastVenueBucket = -1
+        }
+        refreshVenueMaterials(force: true, dt: 0)
+    }
+
+    /// Drops the cached venue entities so the next
+    /// applyTimeOfDay rescans. Call after the street
+    /// USDZ finishes loading into a holder that was
+    /// already supplied while still empty or partial.
+    func invalidateVenueCache() {
+        cachedVenueRoot = nil
+        windowCache = [:]
+        lampHeadCache = []
+        trafficCache = [:]
+        lastVenueBucket = -1
+    }
+
+    private var cacheIsEmpty: Bool {
+        windowCache.isEmpty && lampHeadCache.isEmpty
+            && trafficCache.isEmpty
+    }
+
+    private func refreshVenueMaterials(force: Bool, dt: Float) {
+        guard let holder = cachedVenueRoot else { return }
+        if cacheIsEmpty {
+            // Holder supplied before its USDZ landed.
+            // Retry about once a second, not per frame.
+            rescanTimer += dt
+            if force || rescanTimer >= 1 {
+                rescanTimer = 0
+                scanVenue(holder)
+                lastVenueBucket = -1
+            }
+        }
+        let bucket = Int(daylight * 40)
+            + trafficState.rawValue * 100
+        guard force || bucket != lastVenueBucket else { return }
+        lastVenueBucket = bucket
+        applyVenueMaterials()
+    }
+
+    private func applyVenueMaterials() {
+        for (category, entities) in windowCache {
+            guard let spec = Self.windowColours[category]
+            else { continue }
+            let colour = Self.lerp(spec.day, spec.night,
+                                   nightFactor)
+            let material = Self.windowMaterial(
+                colour: colour, daylight: daylight)
+            for entity in entities {
+                entity.model?.materials = [material]
+            }
+        }
+
+        let lampColour = Self.lerp(
+            SIMD3<Float>(0.42, 0.44, 0.46),
+            SIMD3<Float>(1.0, 0.74, 0.34), nightFactor)
+        let lampMaterial = Self.windowMaterial(
+            colour: lampColour, daylight: daylight)
+        for entity in lampHeadCache {
+            entity.model?.materials = [lampMaterial]
+        }
+
+        let state = trafficState
+        let active: [String: Bool] = [
+            "ewGreen": state == .eastWestGreen,
+            "ewYellow": state == .eastWestYellow,
+            "ewRed": state == .northSouthGreen
+                || state == .northSouthYellow,
+            "nsGreen": state == .northSouthGreen,
+            "nsYellow": state == .northSouthYellow,
+            "nsRed": state == .eastWestGreen
+                || state == .eastWestYellow
+        ]
+        for (key, entities) in trafficCache {
+            let material = UnlitMaterial(color: Self.uiColour(
+                Self.lensColour(key: key,
+                                active: active[key] ?? false)))
+            for entity in entities {
+                entity.model?.materials = [material]
+            }
+        }
+    }
+
+    /// Day glass is a lit blue-grey so it shades with
+    /// the facade. Once dusk sets in the same colour,
+    /// lerped toward its night value, switches to
+    /// unlit so windows and lamp heads read as lit.
+    private static func windowMaterial(
+        colour: SIMD3<Float>, daylight: Float
+    ) -> RealityKit.Material {
+        if daylight > 0.5 {
+            return SimpleMaterial(color: uiColour(colour),
+                                  roughness: 0.35,
+                                  isMetallic: false)
+        }
+        return UnlitMaterial(color: uiColour(colour))
+    }
+
+    private static let windowColours:
+        [String: (day: SIMD3<Float>, night: SIMD3<Float>)] = [
+            "warm": (SIMD3<Float>(0.45, 0.55, 0.65),
+                     SIMD3<Float>(1.0, 0.72, 0.35)),
+            "cool": (SIMD3<Float>(0.50, 0.62, 0.72),
+                     SIMD3<Float>(0.75, 0.85, 1.0)),
+            "dim": (SIMD3<Float>(0.35, 0.42, 0.50),
+                    SIMD3<Float>(0.55, 0.38, 0.18)),
+            "glass": (SIMD3<Float>(0.42, 0.55, 0.68),
+                      SIMD3<Float>(0.05, 0.08, 0.14)),
+            "interior": (SIMD3<Float>(0.55, 0.58, 0.60),
+                         SIMD3<Float>(1.0, 0.80, 0.50))
+        ]
+
+    private static func lensColour(key: String,
+                                   active: Bool) -> SIMD3<Float> {
+        if key.hasSuffix("Red") {
+            return active ? SIMD3<Float>(1.0, 0.08, 0.05)
+                : SIMD3<Float>(0.25, 0.03, 0.03)
+        }
+        if key.hasSuffix("Yellow") {
+            return active ? SIMD3<Float>(1.0, 0.75, 0.05)
+                : SIMD3<Float>(0.28, 0.20, 0.02)
+        }
+        return active ? SIMD3<Float>(0.05, 0.95, 0.25)
+            : SIMD3<Float>(0.02, 0.22, 0.06)
+    }
+
+    private func scanVenue(_ venueRoot: Entity) {
+        windowCache = [:]
+        lampHeadCache = []
+        trafficCache = [:]
+        var seen = Set<ObjectIdentifier>()
+
+        func collect(_ entity: Entity) -> [ModelEntity] {
+            var found: [ModelEntity] = []
+            if let model = entity as? ModelEntity,
+               seen.insert(ObjectIdentifier(model)).inserted {
+                found.append(model)
+            }
+            for child in entity.children {
+                found += collect(child)
+            }
+            return found
+        }
+
+        func walk(_ entity: Entity) {
+            if let category = Self.windowCategory(entity.name) {
+                windowCache[category, default: []]
+                    .append(contentsOf: collect(entity))
+                return
+            }
+            if Self.matches(entity.name, "StreetLampHeads") {
+                lampHeadCache.append(contentsOf: collect(entity))
+                return
+            }
+            if let key = Self.trafficKey(entity.name) {
+                trafficCache[key, default: []]
+                    .append(contentsOf: collect(entity))
+                return
+            }
+            for child in entity.children {
+                walk(child)
+            }
+        }
+        walk(venueRoot)
+    }
+
+    private static func matches(_ name: String,
+                                _ target: String) -> Bool {
+        name == target
+            || name.hasPrefix(target + "_")
+            || name.hasPrefix(target + ".")
+            || name.hasPrefix(target + "-")
+    }
+
+    private static func windowCategory(_ name: String) -> String? {
+        let names: [(String, String)] = [
+            ("StreetWindows_win_warm", "warm"),
+            ("StreetWindows_win_cool", "cool"),
+            ("StreetWindows_win_dim", "dim"),
+            ("StreetWindows_win_glass", "glass"),
+            ("StreetWindows_win_interior", "interior")
+        ]
+        for pair in names where matches(name, pair.0) {
+            return pair.1
+        }
+        return nil
+    }
+
+    private static func trafficKey(_ name: String) -> String? {
+        // North-south variants first so their longer
+        // names are never read as the east-west set.
+        let names: [(String, String)] = [
+            ("TrafficLightNSRed", "nsRed"),
+            ("TrafficLightNSYellow", "nsYellow"),
+            ("TrafficLightNSGreen", "nsGreen"),
+            ("TrafficLightRed", "ewRed"),
+            ("TrafficLightYellow", "ewYellow"),
+            ("TrafficLightGreen", "ewGreen")
+        ]
+        for pair in names where matches(name, pair.0) {
+            return pair.1
+        }
+        return nil
+    }
+
+    // MARK: - Clock and sky state
+
+    private func computeState() {
+        // Sun crosses the horizon at 06:00 and 18:00.
+        let sunAngle = (timeOfDayHours - 6) / 12 * Float.pi
+        sunSin = sin(sunAngle)
+        moonSin = sin(sunAngle + Float.pi)
+        daylight = Self.smoothstep(-0.12, 0.23, sunSin)
+        nightFactor = 1 - daylight
+        isNight = daylight < 0.35
+        // Strongest with the sun on the horizon, gone
+        // once it is well up or well down.
+        duskFactor = Self.clamp(1 - abs(sunSin) / 0.30, 0, 1)
+        trafficGreenForEastWest = trafficState == .eastWestGreen
+        trafficYellowForEastWest = trafficState == .eastWestYellow
+    }
+
+    private static func wrapHours(_ hours: Float) -> Float {
+        var wrapped = hours.truncatingRemainder(dividingBy: 24)
+        if wrapped < 0 { wrapped += 24 }
+        return wrapped
+    }
+
+    /// Sun and moon ride opposite arcs. The sun plane
+    /// sits north of the city, the moon plane south,
+    /// so both cross the sky the player looks at from
+    /// the street instead of passing overhead unseen.
+    private func placeBodies() {
+        let sunAngle = (timeOfDayHours - 6) / 12 * Float.pi
+        let sunPosition = SIMD3<Float>(
+            Self.centre.x + cos(sunAngle) * 132,
+            sin(sunAngle) * 108,
+            Self.centre.z - 32)
+        sunGroup.position = sunPosition
+        sunGroup.isEnabled = sunSin > -0.07
+        sunGroup.look(at: Self.centre, from: sunPosition,
+                      relativeTo: nil)
+
+        let moonAngle = sunAngle + Float.pi
+        let moonPosition = SIMD3<Float>(
+            Self.centre.x + cos(moonAngle) * 126,
+            sin(moonAngle) * 100,
+            Self.centre.z + 34)
+        moonGroup.position = moonPosition
+        moonGroup.isEnabled = moonSin > -0.07
+        moonGroup.look(at: Self.centre, from: moonPosition,
+                       relativeTo: nil)
+    }
+
+    private func updateLights(venue: Venue,
+                              playerPosition: SIMD3<Float>) {
+        let sunPosition = sunGroup.position
+        sunLight.look(at: Self.centre, from: sunPosition,
+                      relativeTo: nil)
+        let sunStrength = Self.clamp(sunSin * 1.8, 0, 1)
+        sunLight.isEnabled = sunSin > -0.02
+        let sunColour = Self.lerp(
+            SIMD3<Float>(1.0, 0.45, 0.18),
+            SIMD3<Float>(1.0, 0.93, 0.82),
+            Self.clamp(sunSin * 2.2, 0, 1))
+        sunLight.components.set(DirectionalLightComponent(
+            color: Self.uiColour(sunColour),
+            intensity: 6500 * sunStrength,
+            isRealWorldProxy: false))
+
+        let moonPosition = moonGroup.position
+        moonLight.look(at: Self.centre, from: moonPosition,
+                       relativeTo: nil)
+        moonLight.isEnabled = moonSin > -0.02 && isNight
+        moonLight.components.set(DirectionalLightComponent(
+            color: UIColor(red: 0.62, green: 0.72,
+                           blue: 0.95, alpha: 1),
+            intensity: 550 * Self.clamp(moonSin * 1.6, 0, 1)
+                * nightFactor,
+            isRealWorldProxy: false))
+
+        // Soft fill that follows the player so faces
+        // and facades never go flat black at night or
+        // washed out at noon. Clamped to the city.
+        ambientLight.position = SIMD3<Float>(
+            Self.clamp(playerPosition.x, -60, 65), 16,
+            Self.clamp(playerPosition.z, -35, 40))
+        let ambientColour = Self.lerp(
+            SIMD3<Float>(0.45, 0.55, 0.85),
+            SIMD3<Float>(0.85, 0.90, 1.0), daylight)
+        ambientLight.components.set(PointLightComponent(
+            color: Self.uiColour(ambientColour),
+            intensity: Self.lerp(2200, 8500, daylight),
+            attenuationRadius: 65))
+
+        // Street lamps: lit as dusk falls, faded out
+        // with distance so only the nearest few point
+        // lights are ever live at once. Street only,
+        // their positions mean nothing on the rooftop.
+        let lampStrength = Self.smoothstep(0.45, 0.15, daylight)
+        for lamp in lampLights {
+            let dx = lamp.position.x - playerPosition.x
+            let dz = lamp.position.z - playerPosition.z
+            let distance = sqrt(dx * dx + dz * dz)
+            let near = Self.smoothstep(40, 26, distance)
+            let intensity = 2400 * lampStrength * near
+            lamp.entity.isEnabled = venue == .street
+                && intensity > 20
+            if lamp.entity.isEnabled {
+                lamp.entity.components.set(PointLightComponent(
+                    color: UIColor(red: 1.0, green: 0.72,
+                                   blue: 0.38, alpha: 1),
+                    intensity: intensity,
+                    attenuationRadius: 15))
+            }
+        }
+    }
+
+    // MARK: - Sky, stars and cloud colours
+
+    /// Recolours the dome gradient, stars, cloud layers
+    /// and sun and moon sprites. Throttled to visible
+    /// change so a frame does not reassign a hundred
+    /// materials for nothing.
+    private func refreshVisuals(force: Bool) {
+        if !force,
+           abs(daylight - lastVisualDaylight) < 0.008,
+           abs(duskFactor - lastVisualDusk) < 0.008 {
+            return
+        }
+        lastVisualDaylight = daylight
+        lastVisualDusk = duskFactor
+
+        if let dome = skyDome,
+           let gradient = makeSkyGradientTexture() {
+            var material = UnlitMaterial(
+                applyPostProcessToneMap: false)
+            material.color = .init(
+                tint: .white,
+                texture: .init(gradient))
+            material.faceCulling = .none
+            material.readsDepth = true
+            material.writesDepth = true
+            dome.model?.materials = [material]
+        }
+
+        starsRoot.isEnabled = nightFactor > 0.04
+        if starsRoot.isEnabled {
+            let starColour = Self.lerp(
+                SIMD3<Float>(0.35, 0.42, 0.62),
+                SIMD3<Float>(0.94, 0.96, 1.0), nightFactor)
+            let material = spriteMaterial(
+                named: "star-sprite",
+                tint: starColour,
+                alpha: 0.25 + nightFactor * 0.75)
+            for star in starSprites {
+                star.entity.model?.materials = [material]
+            }
+        }
+
+        // Layer tints: cirrus catches sunset colour
+        // longest, low stratus goes darkest first, and
+        // night clouds keep a moonlit blue-grey read
+        // instead of vanishing into the sky.
+        var materials: [String: UnlitMaterial] = [:]
+        for sprite in cloudSprites {
+            let key = "\(sprite.variant)-\(sprite.layer.rawValue)-\(Int(sprite.opacity * 20))"
+            if materials[key] == nil {
+                materials[key] = spriteMaterial(
+                    named: sprite.variant,
+                    tint: cloudTint(layer: sprite.layer),
+                    alpha: sprite.opacity)
+            }
+            if let material = materials[key] {
+                sprite.entity.model?.materials = [material]
+            }
+        }
+
+        let sunLift = Self.clamp(sunSin * 2.2, 0, 1)
+        let glowColour = Self.lerp(
+            SIMD3<Float>(1.0, 0.38, 0.12),
+            SIMD3<Float>(1.0, 0.78, 0.42), sunLift)
+        let glowAlpha = 0.34 + duskFactor * 0.42
+            + daylight * 0.10
+        sunGlow?.model?.materials = [spriteMaterial(
+            named: "sun-glow", tint: glowColour,
+            alpha: glowAlpha)]
+        sunHalo?.model?.materials = [spriteMaterial(
+            named: "sun-glow",
+            tint: Self.lerp(glowColour,
+                            SIMD3<Float>(1, 0.92, 0.72), 0.45),
+            alpha: min(glowAlpha + 0.22, 0.92))]
+        let coreColour = Self.lerp(
+            SIMD3<Float>(1.0, 0.58, 0.22),
+            SIMD3<Float>(1.0, 0.97, 0.86), sunLift)
+        sunCore?.model?.materials = [spriteMaterial(
+            named: "sun-glow", tint: coreColour, alpha: 1)]
+
+        // Moon stays faintly visible by day, bright
+        // and pale at night, with a soft halo.
+        let moonColour = Self.lerp(
+            SIMD3<Float>(0.62, 0.68, 0.78),
+            SIMD3<Float>(0.93, 0.95, 0.99), nightFactor)
+        moonDisc?.model?.materials = [spriteMaterial(
+            named: "moon-disc", tint: moonColour,
+            alpha: 0.45 + nightFactor * 0.55)]
+        moonGlow?.model?.materials = [spriteMaterial(
+            named: "sun-glow",
+            tint: SIMD3<Float>(0.62, 0.72, 0.95),
+            alpha: 0.06 + nightFactor * 0.30)]
+    }
+
+    private func cloudTint(layer: CloudLayer) -> SIMD3<Float> {
+        let day: SIMD3<Float>
+        let night: SIMD3<Float>
+        let dusk: SIMD3<Float>
+        let duskWeight: Float
+        switch layer {
+        case .cirrus:
+            day = SIMD3<Float>(0.99, 0.99, 1.0)
+            night = SIMD3<Float>(0.16, 0.20, 0.32)
+            dusk = SIMD3<Float>(1.0, 0.62, 0.48)
+            duskWeight = 0.72
+        case .cumulus:
+            day = SIMD3<Float>(0.97, 0.98, 1.0)
+            night = SIMD3<Float>(0.13, 0.17, 0.28)
+            dusk = SIMD3<Float>(0.98, 0.56, 0.42)
+            duskWeight = 0.58
+        case .stratus:
+            day = SIMD3<Float>(0.88, 0.91, 0.97)
+            night = SIMD3<Float>(0.09, 0.12, 0.21)
+            dusk = SIMD3<Float>(0.82, 0.46, 0.40)
+            duskWeight = 0.46
+        }
+        let base = Self.lerp(night, day, daylight)
+        return Self.lerp(base, dusk, duskFactor * duskWeight)
+    }
+
+    /// Vertical gradient for the dome, generated from
+    /// the same day, dusk and night colours the old
+    /// panels used, but smooth. Image top is zenith,
+    /// middle is horizon, bottom is below-horizon haze.
+    private func makeSkyGradientTexture() -> TextureResource? {
+        let levels = skyColours()
+        let width = 8
+        let height = 256
+        var pixels = [UInt8](
+            repeating: 255, count: width * height * 4)
+        for row in 0..<height {
+            let v = Float(row) / Float(height - 1)
+            let colour: SIMD3<Float>
+            if v < 0.34 {
+                colour = Self.lerp(
+                    levels[3], levels[2],
+                    Self.smoothstep(0, 0.34, v))
+            } else if v < 0.46 {
+                colour = Self.lerp(
+                    levels[2], levels[1],
+                    Self.smoothstep(0.34, 0.46, v))
+            } else if v < 0.52 {
+                colour = Self.lerp(
+                    levels[1], levels[0],
+                    Self.smoothstep(0.46, 0.52, v))
+            } else {
+                let below = Self.lerp(
+                    levels[0],
+                    SIMD3<Float>(0.03, 0.04, 0.07),
+                    Self.smoothstep(0.52, 0.72, v))
+                colour = below
+            }
+            for column in 0..<width {
+                let index = (row * width + column) * 4
+                pixels[index] = UInt8(
+                    Self.clamp(colour.x, 0, 1) * 255)
+                pixels[index + 1] = UInt8(
+                    Self.clamp(colour.y, 0, 1) * 255)
+                pixels[index + 2] = UInt8(
+                    Self.clamp(colour.z, 0, 1) * 255)
+                pixels[index + 3] = 255
+            }
+        }
+        guard let image = Self.makeCGImage(
+            pixels: pixels, width: width, height: height)
+        else { return nil }
+        return try? TextureResource(
+            image: image,
+            options: .init(semantic: .color))
+    }
+
+    /// Horizon, mid, zenith and ceiling colours for
+    /// the current moment: night blended to day by
+    /// daylight, then pulled toward dusk orange while
+    /// the sun is near the horizon.
+    private func skyColours() -> [SIMD3<Float>] {
+        let day: [SIMD3<Float>] = [
+            SIMD3<Float>(0.76, 0.86, 0.96),
+            SIMD3<Float>(0.42, 0.70, 0.97),
+            SIMD3<Float>(0.22, 0.52, 0.94),
+            SIMD3<Float>(0.18, 0.46, 0.90)
+        ]
+        let night: [SIMD3<Float>] = [
+            SIMD3<Float>(0.07, 0.10, 0.18),
+            SIMD3<Float>(0.03, 0.06, 0.14),
+            SIMD3<Float>(0.015, 0.03, 0.09),
+            SIMD3<Float>(0.01, 0.02, 0.07)
+        ]
+        let dusk: [SIMD3<Float>] = [
+            SIMD3<Float>(0.98, 0.45, 0.18),
+            SIMD3<Float>(0.82, 0.42, 0.34),
+            SIMD3<Float>(0.20, 0.25, 0.50),
+            SIMD3<Float>(0.16, 0.20, 0.44)
+        ]
+        return (0..<4).map { level in
+            let base = Self.lerp(night[level], day[level],
+                                 daylight)
+            return Self.lerp(base, dusk[level],
+                             duskFactor * 0.75)
+        }
+    }
+
+    // MARK: - Building the scene
+
+    private func buildSky() {
+        // One inward dome, gradient texture generated
+        // in refreshVisuals. Face culling off so the
+        // inside renders from every street position.
+        let dome = ModelEntity(
+            mesh: .generateSphere(radius: Self.skyRadius),
+            materials: [UnlitMaterial(color: .black)])
+        dome.name = "skyDome"
+        dome.position = Self.centre
+        dome.scale = SIMD3<Float>(1, Self.skySquash, 1)
+        skyDome = dome
+        root.addChild(dome)
+    }
+
+    private func buildSunAndMoon() {
+        // Layered glow sprites, no solid discs. Group
+        // look direction puts local -z toward the
+        // centre, planes are double-sided by material.
+        let glow = makeSprite(
+            name: "sunGlow", width: 86, height: 86)
+        glow.position = SIMD3<Float>(0, 0, 3)
+        let halo = makeSprite(
+            name: "sunHalo", width: 42, height: 42)
+        halo.position = SIMD3<Float>(0, 0, 1.5)
+        let core = makeSprite(
+            name: "sunCore", width: 17, height: 17)
+        sunGroup.name = "sun"
+        sunGroup.addChild(glow)
+        sunGroup.addChild(halo)
+        sunGroup.addChild(core)
+        sunGlow = glow
+        sunHalo = halo
+        sunCore = core
+        root.addChild(sunGroup)
+
+        let moonHalo = makeSprite(
+            name: "moonGlow", width: 34, height: 34)
+        moonHalo.position = SIMD3<Float>(0, 0, 2)
+        let moon = makeSprite(
+            name: "moonDisc", width: 12.5, height: 12.5)
+        moonGroup.name = "moon"
+        moonGroup.addChild(moonHalo)
+        moonGroup.addChild(moon)
+        moonGlow = moonHalo
+        moonDisc = moon
+        root.addChild(moonGroup)
+    }
+
+    private func buildStars() {
+        starsRoot.name = "stars"
+        // Soft point sprites on the upper dome, seeded
+        // so the field is the same every launch. Sizes
+        // vary, a subset twinkles in updateStars.
+        var random = SeededRandom(seed: 0x51A7)
+        for index in 0..<110 {
+            let azimuth = random.nextFloat() * 2 * Float.pi
+            let elevation = 0.14 + random.nextFloat() * 1.28
+            let radius: Float = 184
+            let horizontal = radius * cos(elevation)
+            let position = SIMD3<Float>(
+                Self.centre.x + horizontal * cos(azimuth),
+                radius * sin(elevation) * Self.skySquash,
+                Self.centre.z + horizontal * sin(azimuth))
+            let size = 0.9 + random.nextFloat() * 1.9
+            let star = makeSprite(
+                name: "star_\(index)",
+                width: size, height: size)
+            star.position = position
+            star.look(at: Self.centre, from: position,
+                      relativeTo: nil)
+            starsRoot.addChild(star)
+            starSprites.append((
+                star, random.nextFloat() * 6.28, size))
+        }
+        starsRoot.isEnabled = false
+        root.addChild(starsRoot)
+    }
+
+    private func updateStars() {
+        guard starsRoot.isEnabled else { return }
+        for star in starSprites {
+            let twinkle = 0.82
+                + 0.18 * sin(elapsed * 2.1 + star.phase)
+            let size = star.baseScale * twinkle
+            star.entity.scale = SIMD3<Float>(size, size, 1)
+        }
+    }
+
+    private func buildClouds() {
+        let clouds = Entity()
+        clouds.name = "clouds"
+        var random = SeededRandom(seed: 0xC10D)
+
+        // Three layers at different heights, sizes and
+        // drift speeds. Each cloud is a cluster of
+        // overlapping soft sprites at varied depth, so
+        // it reads volumetric from the street and the
+        // rooftop instead of one flat cutout.
+        //
+        // Speeds are set by what the eye sees, not by
+        // real weather. At typical placement distance
+        // (cirrus about 90m, cumulus 114m, stratus
+        // 124m) the old 0.45/0.85/1.25 m/s moved a
+        // mid-width cloud only 4 to 13 percent of its
+        // own width in 10 seconds, so the sky looked
+        // parked. The speeds below give about 1.0, 1.5
+        // and 1.9 degrees per second and 13, 44 and 43
+        // percent of width per 10 seconds: clearly
+        // moving inside 5 seconds, still calm, and a
+        // full dome crossing takes roughly 80 to 160
+        // seconds. Lower layers run faster, so the
+        // parallax between layers reads at a glance.
+        // Cirrus stays slowest on purpose: it is the
+        // widest and highest layer, so the same metres
+        // per second would look like racing wisps.
+        let specs: [(layer: CloudLayer, count: Int,
+                     variants: [String],
+                     yRange: ClosedRange<Float>,
+                     widthRange: ClosedRange<Float>,
+                     sprites: Int, speed: Float,
+                     opacity: Float)] = [
+            (.cirrus, 7,
+             ["cloud-cirrus-a", "cloud-cirrus-b"],
+             92...112, 95...155, 2, 1.6, 0.52),
+            (.cumulus, 12,
+             ["cloud-cumulus-a", "cloud-cumulus-b",
+              "cloud-cumulus-c"],
+             56...84, 48...88, 3, 3.0, 0.88),
+            (.stratus, 6,
+             ["cloud-stratus-a"],
+             38...56, 74...122, 2, 4.2, 0.62)
+        ]
+
+        for spec in specs {
+            for index in 0..<spec.count {
+                let group = Entity()
+                group.name = "cloud_\(spec.layer.rawValue)_\(index)"
+                let y = spec.yRange.lowerBound
+                    + random.nextFloat()
+                    * (spec.yRange.upperBound
+                       - spec.yRange.lowerBound)
+                // Bias placement north, east and west,
+                // the directions the street vista looks,
+                // while keeping some overhead and south.
+                let azimuth = Self.cloudAzimuth(
+                    random: &random, index: index)
+                let horizontal = Self.maxCloudRadius(y: y)
+                    * (0.45 + random.nextFloat() * 0.5)
+                group.position = SIMD3<Float>(
+                    Self.centre.x + cos(azimuth) * horizontal,
+                    y,
+                    Self.centre.z + sin(azimuth) * horizontal)
+                let baseWidth = spec.widthRange.lowerBound
+                    + random.nextFloat()
+                    * (spec.widthRange.upperBound
+                       - spec.widthRange.lowerBound)
+                let aspect: Float = spec.layer == .cumulus
+                    ? 0.42 : 0.20
+
+                for spriteIndex in 0..<spec.sprites {
+                    let variant = spec.variants[
+                        (index + spriteIndex)
+                            % spec.variants.count]
+                    let spread = Float(spriteIndex)
+                        - Float(spec.sprites - 1) / 2
+                    let width = baseWidth
+                        * (0.62 + random.nextFloat() * 0.38)
+                    let sprite = makeSprite(
+                        name: "\(group.name)_sprite\(spriteIndex)",
+                        width: width,
+                        height: width * aspect
+                            * (0.85 + random.nextFloat() * 0.3))
+                    sprite.position = SIMD3<Float>(
+                        spread * baseWidth * 0.20
+                            + (random.nextFloat() - 0.5) * 5,
+                        (random.nextFloat() - 0.5)
+                            * baseWidth * aspect * 0.34,
+                        (random.nextFloat() - 0.5) * 14)
+                    if random.nextFloat() > 0.5 {
+                        sprite.scale.x = -abs(sprite.scale.x)
+                    }
+                    group.addChild(sprite)
+                    cloudSprites.append(CloudSprite(
+                        entity: sprite,
+                        group: group,
+                        variant: variant,
+                        layer: spec.layer,
+                        opacity: spec.opacity
+                            * (0.72 + random.nextFloat() * 0.28)))
+                }
+                clouds.addChild(group)
+                cloudGroups.append(CloudGroup(
+                    root: group,
+                    // Narrow spread on purpose: at plus
+                    // or minus 15 percent the slowest
+                    // stratus still outruns the fastest
+                    // cumulus, and cumulus outruns
+                    // cirrus, so layer parallax never
+                    // inverts cloud by cloud.
+                    speed: spec.speed
+                        * (0.85 + random.nextFloat() * 0.3),
+                    wind: Self.windDirection(layer: spec.layer),
+                    baseY: y,
+                    phase: random.nextFloat() * 6.28,
+                    layer: spec.layer))
+            }
+        }
+        root.addChild(clouds)
+    }
+
+    /// Azimuths in app coordinates, z south. North is
+    /// -pi/2, east 0, west pi, south pi/2.
+    private static func cloudAzimuth(
+        random: inout SeededRandom, index: Int
+    ) -> Float {
+        let centres: [Float] = [
+            -Float.pi / 2, -Float.pi / 2, 0, Float.pi,
+            -Float.pi / 4, -3 * Float.pi / 4,
+            Float.pi / 2
+        ]
+        let centre = centres[index % centres.count]
+        return centre + (random.nextFloat() - 0.5) * 1.15
+    }
+
+    /// Largest horizontal distance from centre that
+    /// keeps a cloud inside the squashed dome.
+    private static func maxCloudRadius(y: Float) -> Float {
+        let normalisedY = min(y / (skyRadius * skySquash), 0.96)
+        return skyRadius
+            * sqrt(max(0, 1 - normalisedY * normalisedY))
+            * 0.92
+    }
+
+    /// One wind for the whole sky, mostly eastward
+    /// with a slight southward push (z is south), so
+    /// clouds cross the street vista diagonally
+    /// instead of sliding along one axis. Lower
+    /// layers veer a few degrees further south,
+    /// which separates them from the layer above
+    /// over a minute of watching. Unit length, y 0.
+    private static func windDirection(
+        layer: CloudLayer
+    ) -> SIMD3<Float> {
+        let south: Float
+        switch layer {
+        case .cirrus: south = 0.16
+        case .cumulus: south = 0.22
+        case .stratus: south = 0.28
+        }
+        return simd_normalize(SIMD3<Float>(1, 0, south))
+    }
+
+    private func driftClouds(
+        dt: Float, playerPosition: SIMD3<Float>
+    ) {
+        guard dt > 0 else { return }
+        for cloud in cloudGroups {
+            // Slow gust swell per cloud, bounded to
+            // plus or minus 18 percent on a roughly
+            // 48 second cycle, each cloud out of step
+            // with the rest. Motion breathes instead
+            // of running at one metronome speed. A
+            // surging cumulus can briefly match a
+            // lulling stratus, which reads as weather,
+            // while the layer averages keep their
+            // order.
+            let gust = 1 + 0.18
+                * sin(elapsed * 0.13 + cloud.phase * 2.3)
+            cloud.root.position += cloud.wind
+                * (cloud.speed * gust * dt)
+            cloud.root.position.y = cloud.baseY
+                + sin(elapsed * 0.05 + cloud.phase) * 0.7
+            let limit = Self.maxCloudRadius(
+                y: cloud.root.position.y)
+            // Split the offset from centre into a part
+            // along the wind and a perpendicular part.
+            // The perpendicular part is the cloud lane:
+            // it never changes while drifting, so wrap
+            // keeps it and only flips the along-wind
+            // part to the far side of the dome. The
+            // cloud re-enters opposite where it left,
+            // at the rim and out of the view centre,
+            // and the layer never empties. This also
+            // handles the southward drift, which the
+            // old west-edge wrap ignored.
+            let offset = SIMD3<Float>(
+                cloud.root.position.x - Self.centre.x, 0,
+                cloud.root.position.z - Self.centre.z)
+            let along = simd_dot(offset, cloud.wind)
+            if simd_length_squared(offset) > limit * limit,
+               along > 0 {
+                var lane = offset - cloud.wind * along
+                var laneLength = simd_length(lane)
+                if laneLength > limit {
+                    // Only reachable if the bob shrank
+                    // the limit under the lane. Pull the
+                    // lane inside so the cloud cannot
+                    // stick outside the dome re-wrapping.
+                    lane *= (limit * 0.98) / laneLength
+                    laneLength = limit * 0.98
+                }
+                let reentry = -sqrt(max(
+                    0, limit * limit - laneLength * laneLength))
+                let wrapped = lane + cloud.wind * reentry
+                cloud.root.position.x = Self.centre.x + wrapped.x
+                cloud.root.position.z = Self.centre.z + wrapped.z
+            }
+        }
+        // Cylindrical billboarding: sprites yaw to face
+        // the player, staying upright like real cloud
+        // layers. No flat edge-on clouds.
+        for sprite in cloudSprites {
+            let world = sprite.group.position
+                + sprite.entity.position
+            let yaw = atan2(playerPosition.x - world.x,
+                            playerPosition.z - world.z)
+            let flip: Float = sprite.entity.scale.x < 0
+                ? -1 : 1
+            let width = abs(sprite.entity.scale.x)
+            let height = sprite.entity.scale.y
+            sprite.entity.orientation = simd_quatf(
+                angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+            sprite.entity.scale = SIMD3<Float>(
+                width * flip, height, 1)
+        }
+    }
+
+    // MARK: - Sprite materials and textures
+
+    /// Unit plane scaled to size. Scale x may be
+    /// flipped for texture variety, billboarding in
+    /// driftClouds preserves the flip.
+    private func makeSprite(
+        name: String, width: Float, height: Float
+    ) -> ModelEntity {
+        let sprite = ModelEntity(
+            mesh: .generatePlane(width: 1, height: 1, cornerRadius: 0),
+            materials: [UnlitMaterial(color: .white)])
+        sprite.name = name
+        sprite.scale = SIMD3<Float>(width, height, 1)
+        return sprite
+    }
+
+    /// Explicit transparent blending with a separate
+    /// opacity texture. This is the code-side route:
+    /// PNG alpha alone, or Blender USDZ alpha, rendered
+    /// solid on device before. Opacity threshold stays
+    /// at zero so soft edges blend instead of masking.
+    /// Depth writing off stops sprite clusters cutting
+    /// hard holes in each other, depth reading on lets
+    /// buildings occlude clouds correctly.
+    private func spriteMaterial(
+        named name: String,
+        tint: SIMD3<Float>,
+        alpha: Float
+    ) -> UnlitMaterial {
+        var material = UnlitMaterial(
+            applyPostProcessToneMap: false)
+        let colourTexture = texture(named: name)
+            ?? fallbackTextures().colour
+        let opacityTexture = texture(
+            named: name + "-opacity", raw: true)
+            ?? fallbackTextures().opacity
+        material.color = .init(
+            tint: Self.uiColour(tint, alpha: alpha),
+            texture: .init(colourTexture))
+        material.blending = .transparent(
+            opacity: PhysicallyBasedMaterial.Opacity(
+                texture: .init(opacityTexture)))
+        material.opacityThreshold = 0
+        material.faceCulling = .none
+        material.readsDepth = true
+        material.writesDepth = false
+        return material
+    }
+
+    private func texture(
+        named name: String, raw: Bool = false
+    ) -> TextureResource? {
+        let key = raw ? name + "|raw" : name
+        if let cached = textureCache[key] {
+            return cached
+        }
+        guard let url = Bundle.main.url(
+                forResource: name, withExtension: "png"),
+              let source = CGImageSourceCreateWithURL(
+                url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(
+                source, 0, nil)
+        else { return nil }
+        let loaded = try? TextureResource(
+            image: image,
+            options: .init(semantic: raw ? .raw : .color))
+        if let loaded {
+            textureCache[key] = loaded
+        }
+        return loaded
+    }
+
+    /// Generated soft puff used only if a shipped PNG
+    /// is missing, so a bundle mistake can never bring
+    /// back solid sphere clouds or white rectangles.
+    private func fallbackTextures()
+        -> (colour: TextureResource, opacity: TextureResource)
+    {
+        if let fallbackCloudTextures {
+            return fallbackCloudTextures
+        }
+        let width = 256
+        let height = 128
+        var colourPixels = [UInt8](
+            repeating: 0, count: width * height * 4)
+        var opacityPixels = [UInt8](
+            repeating: 0, count: width * height * 4)
+        let puffs: [(Float, Float, Float, Float)] = [
+            (0.50, 0.52, 0.34, 0.34),
+            (0.34, 0.58, 0.24, 0.28),
+            (0.66, 0.57, 0.26, 0.30),
+            (0.44, 0.40, 0.22, 0.26),
+            (0.59, 0.42, 0.20, 0.24)
+        ]
+        for row in 0..<height {
+            for column in 0..<width {
+                let u = Float(column) / Float(width - 1)
+                let v = Float(row) / Float(height - 1)
+                var density: Float = 0
+                for puff in puffs {
+                    let dx = (u - puff.0) / puff.2
+                    let dy = (v - puff.1) / puff.3
+                    density = max(
+                        density,
+                        exp(-(dx * dx + dy * dy) * 2.4))
+                }
+                let edge = Self.smoothstep(0, 0.08, u)
+                    * Self.smoothstep(1, 0.92, u)
+                    * Self.smoothstep(0, 0.10, v)
+                    * Self.smoothstep(1, 0.90, v)
+                let alpha = Self.clamp(
+                    pow(density, 1.35) * edge, 0, 1)
+                let shade = 0.68 + (1 - v) * 0.32
+                let index = (row * width + column) * 4
+                colourPixels[index] = UInt8(shade * 255)
+                colourPixels[index + 1] = UInt8(
+                    min(shade * 1.02, 1) * 255)
+                colourPixels[index + 2] = UInt8(255)
+                colourPixels[index + 3] = UInt8(alpha * 255)
+                let grey = UInt8(alpha * 255)
+                opacityPixels[index] = grey
+                opacityPixels[index + 1] = grey
+                opacityPixels[index + 2] = grey
+                opacityPixels[index + 3] = 255
+            }
+        }
+        let colourImage = Self.makeCGImage(
+            pixels: colourPixels, width: width, height: height)
+        let opacityImage = Self.makeCGImage(
+            pixels: opacityPixels, width: width, height: height)
+        let colour = colourImage.flatMap {
+            try? TextureResource(
+                image: $0, options: .init(semantic: .color))
+        }
+        let opacity = opacityImage.flatMap {
+            try? TextureResource(
+                image: $0, options: .init(semantic: .raw))
+        }
+        // Texture creation from a valid CGImage is the
+        // documented route. The white 1x1 last resort
+        // only guards a broken graphics context.
+        let fallback = (
+            colour: colour ?? Self.whiteTexture(),
+            opacity: opacity ?? Self.whiteTexture())
+        fallbackCloudTextures = fallback
+        return fallback
+    }
+
+    private static func whiteTexture() -> TextureResource {
+        let image = makeCGImage(
+            pixels: [255, 255, 255, 255], width: 1, height: 1)
+        // A 1x1 RGBA image always creates. Force try is
+        // contained to this unreachable guard.
+        return try! TextureResource(
+            image: image!, options: .init(semantic: .color))
+    }
+
+    private static func makeCGImage(
+        pixels: [UInt8], width: Int, height: Int
+    ) -> CGImage? {
+        guard let provider = CGDataProvider(
+            data: Data(pixels) as CFData)
+        else { return nil }
+        return CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(
+                rawValue: CGImageAlphaInfo.premultipliedLast
+                    .rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent)
+    }
+
+    private func buildLights() {
+        sunLight.name = "sunLight"
+        root.addChild(sunLight)
+        moonLight.name = "moonLight"
+        root.addChild(moonLight)
+        ambientLight.name = "cityAmbientLight"
+        root.addChild(ambientLight)
+
+        // Lamp heads over the road: poles on the south
+        // sidewalk at z 2.55 reach to z 4.25, poles on
+        // the far side at z 11.45 reach back to z 9.75.
+        // Both rows run x -27 to 46 every 12m, offset
+        // by 6m so the pools stagger down the road.
+        // Thirteen lights exist but the distance fade
+        // in updateLights keeps only the nearest few
+        // switched on at any moment.
+        let lamps = Entity()
+        lamps.name = "streetLampLights"
+        var index = 0
+        for row in [(startX: Float(-27), headZ: Float(4.25)),
+                    (startX: Float(-21), headZ: Float(9.75))] {
+            var lampX = row.startX
+            while lampX <= 46 {
+                let position = SIMD3<Float>(
+                    lampX, 5.4, row.headZ)
+                let light = Entity()
+                light.name = "streetLampLight_\(index)"
+                light.position = position
+                light.isEnabled = false
+                lamps.addChild(light)
+                lampLights.append((light, position))
+                index += 1
+                lampX += 12
+            }
+        }
+        root.addChild(lamps)
+    }
+
+    // MARK: - Small helpers
+
+    private static func clamp(_ value: Float,
+                              _ low: Float,
+                              _ high: Float) -> Float {
+        min(max(value, low), high)
+    }
+
+    /// Smooth ramp from 0 at edge0 to 1 at edge1.
+    /// Edges may be reversed for a falling ramp.
+    private static func smoothstep(_ edge0: Float,
+                                   _ edge1: Float,
+                                   _ value: Float) -> Float {
+        let t = clamp((value - edge0) / (edge1 - edge0), 0, 1)
+        return t * t * (3 - 2 * t)
+    }
+
+    private static func lerp(_ a: Float, _ b: Float,
+                             _ t: Float) -> Float {
+        a + (b - a) * clamp(t, 0, 1)
+    }
+
+    private static func lerp(_ a: SIMD3<Float>,
+                             _ b: SIMD3<Float>,
+                             _ t: Float) -> SIMD3<Float> {
+        a + (b - a) * clamp(t, 0, 1)
+    }
+
+    private static func uiColour(_ rgb: SIMD3<Float>) -> UIColor {
+        uiColour(rgb, alpha: 1)
+    }
+
+    private static func uiColour(
+        _ rgb: SIMD3<Float>, alpha: Float
+    ) -> UIColor {
+        UIColor(red: CGFloat(clamp(rgb.x, 0, 1)),
+                green: CGFloat(clamp(rgb.y, 0, 1)),
+                blue: CGFloat(clamp(rgb.z, 0, 1)),
+                alpha: CGFloat(clamp(alpha, 0, 1)))
+    }
+
+    /// Tiny deterministic generator so stars and
+    /// clouds sit in the same place every launch.
+    private struct SeededRandom {
+        private var state: UInt64
+
+        init(seed: UInt64) {
+            state = seed &* 0x9E3779B97F4A7C15 &+ 1
+        }
+
+        mutating func nextFloat() -> Float {
+            state = state &* 6364136223846793005
+                &+ 1442695040888963407
+            return Float((state >> 33) & 0xFFFFFF)
+                / Float(0x1000000)
+        }
+    }
+}

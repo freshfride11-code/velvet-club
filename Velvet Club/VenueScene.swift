@@ -122,17 +122,27 @@ enum VenueScene {
                 color: accent, unlit: true))
         }
 
-        // Obstacle blocks where furniture belongs, so a
+        // Collider blocks where furniture belongs, so a
         // missing USDZ still shows why movement stops
-        for obstacle in layout.obstacles {
-            let block = ModelEntity(
-                mesh: .generateCylinder(
-                    height: 0.9, radius: obstacle.radius * 0.8),
-                materials: [SimpleMaterial(
-                    color: blockColor, roughness: 0.85,
-                    isMetallic: false)])
-            block.position = SIMD3<Float>(obstacle.x, 0.45, obstacle.z)
-            root.addChild(block)
+        for collider in layout.colliders {
+            switch collider {
+            case let .box(minX, maxX, minZ, maxZ):
+                root.addChild(box(
+                    size: SIMD3<Float>(maxX - minX, 0.9,
+                                       maxZ - minZ),
+                    at: SIMD3<Float>((minX + maxX) / 2, 0.45,
+                                     (minZ + maxZ) / 2),
+                    color: blockColor))
+            case let .circle(x, z, radius):
+                let block = ModelEntity(
+                    mesh: .generateCylinder(
+                        height: 0.9, radius: radius * 0.8),
+                    materials: [SimpleMaterial(
+                        color: blockColor, roughness: 0.85,
+                        isMetallic: false)])
+                block.position = SIMD3<Float>(x, 0.45, z)
+                root.addChild(block)
+            }
         }
 
         // Seat pads at exact seat positions and heights

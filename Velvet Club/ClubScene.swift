@@ -9,12 +9,23 @@
 //  built to the same contract so characters, bounds and camera
 //  work identically either way.
 //
-//  Animated effects live outside the procedural group: dance
-//  floor tiles, rotating light beams and colour-cycling point
-//  lights stay on even when the Blender club replaces the room,
-//  so the floor always moves with colour and beams sweep the
-//  room. GameViewModel animates them by name: tile_*, beam_*,
-//  clubLight_*.
+//  Lighting is layered for depth, like a real club photo,
+//  back to front: LED wall halo wash, stage uplights and DJ
+//  key, dancer platform glow, rim lights behind the crowd so
+//  foreground heads silhouette with coloured edges, truss
+//  moving spots with gobo pools mid floor, dance tile glow
+//  and reflection streaks, neon practicals, brief strobe and
+//  audience blinder accents. Dark corners stay dark: short
+//  light radii, dimmed neon, SwiftUI vignette in the club.
+//  No beam geometry and no haze planes: solid coloured lines
+//  read as sticks and unproven transparency rendered solid
+//  grey on device, so depth comes from falloff, rim light,
+//  pools, reflections and vignette instead. Effects live
+//  outside the procedural group and stay on when the Blender
+//  club replaces the room. GameViewModel animates by name:
+//  tile_*, movingHead_*, gobo_*, clubLight_*, ledHalo_*,
+//  stageUp_*, platformGlow_*, reflection_*, strobe_*,
+//  blinder_*.
 //
 
 import RealityKit
@@ -33,10 +44,33 @@ enum ClubScene {
     private static let furnitureColor = UIColor(red: 0.15, green: 0.11, blue: 0.21, alpha: 1)
     private static let seatColor = UIColor(red: 0.34, green: 0.09, blue: 0.29, alpha: 1)
 
-    /// Tile and beam colours cycled by GameViewModel.
+    /// Tile colours cycled by GameViewModel.
     static let fxPalette: [UIColor] = [
         neonPink, neonCyan, neonPurple, neonGold, neonGreen,
         UIColor(red: 1.0, green: 0.30, blue: 0.20, alpha: 1)
+    ]
+
+    /// Saturated dance tile cycle: green led, magenta, cyan,
+    /// purple. No gold or red, those read as fairground.
+    static let tilePalette: [UIColor] = [
+        neonGreen, neonPink, neonCyan, neonPurple
+    ]
+
+    /// Moving head rig: real SpotLightComponent fixtures over
+    /// the dance floor. GameViewModel aims each head at a
+    /// moving target point and moves its gobo pool with it, so
+    /// light lands on the floor and crowd. Intensity in
+    /// lumens near the Apple default 6740, radius covers the
+    /// 6.6m drop to the floor with headroom.
+    static let movingHeadRig: [(position: SIMD3<Float>,
+                                 color: UIColor,
+                                 intensity: Float)] = [
+        (SIMD3<Float>(-6, 6.6, -5), neonGreen, 9500),
+        (SIMD3<Float>(0, 6.6, -5), neonPink, 8500),
+        (SIMD3<Float>(6, 6.6, -5), neonCyan, 8500),
+        (SIMD3<Float>(-6, 6.6, 1), neonPurple, 8000),
+        (SIMD3<Float>(0, 6.6, 1), neonGreen, 9500),
+        (SIMD3<Float>(6, 6.6, 1), neonPink, 8000)
     ]
 
     /// Procedural room, animated effects and lights. The room
@@ -54,7 +88,8 @@ enum ClubScene {
         addTrusses(to: procedural)
         root.addChild(procedural)
         addDanceFloorTiles(to: root)
-        addBeams(to: root)
+        addMovingHeads(to: root)
+        addLayeredStageLights(to: root)
         addLights(to: root)
         return root
     }
@@ -89,7 +124,7 @@ enum ClubScene {
                           at: SIMD3<Float>(-w / 2, h / 2, 0), color: wallColor))
         root.addChild(box(size: SIMD3<Float>(0.3, h, d),
                           at: SIMD3<Float>(w / 2, h / 2, 0), color: wallColor))
-        // Dark ceiling so beams and neon read against it
+        // Dark ceiling so light pools and neon read against it
         root.addChild(box(size: SIMD3<Float>(w, 0.2, d),
                           at: SIMD3<Float>(0, h, 0),
                           color: UIColor(red: 0.04, green: 0.03, blue: 0.06, alpha: 1)))
@@ -128,33 +163,258 @@ enum ClubScene {
                           color: neonGold, unlit: true))
     }
 
-    // MARK: - Rotating light beams from ceiling trusses
+    // MARK: - Moving heads and gobo pools, no beam geometry
+    //
+    // Allen rejected solid coloured lines rotating in the air.
+    // These are actual spotlights: SpotLightComponent shines
+    // along local -Z (Apple docs), GameViewModel aims each
+    // holder at a moving floor target. The gobo pool is a
+    // flat saturated disc on the tiles under the target, so
+    // the moving light reads on the floor and crowd even
+    // where RealityKit light falloff is subtle. Fixture head
+    // and lens are small and dark, no shafts, no lasers.
 
-    private static func addBeams(to root: Entity) {
-        // Six beam pivots over the dance floor and stage. Each
-        // pivot holds one long thin glowing box angled down.
-        // GameViewModel rotates the pivots, so beams sweep.
-        let pivots: [(Float, Float)] = [
-            (-6, -5), (0, -5), (6, -5), (-6, 1), (0, 1), (6, 1)
-        ]
-        for (index, pivot) in pivots.enumerated() {
+    /// Colour scaled toward black, stands in for light pool
+    /// alpha since unlit alpha rendered solid on device.
+    private static func dimmed(_ color: UIColor,
+                               by factor: CGFloat) -> UIColor {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return UIColor(red: r * factor, green: g * factor,
+                       blue: b * factor, alpha: 1)
+    }
+
+    private static func addMovingHeads(to root: Entity) {
+        let centre = ClubLayout.danceFloorCentre
+        for (index, spec) in movingHeadRig.enumerated() {
             let holder = Entity()
-            holder.name = "beam_\(index)"
-            holder.position = SIMD3<Float>(pivot.0, 6.6, pivot.1)
-            let color = fxPalette[index % fxPalette.count]
-            // Thin transparent shaft, alpha in the colour.
-            // Blender beam cones rendered solid grey in
-            // RealityKit because USD alpha did not transfer,
-            // so beams are Swift geometry with known material.
-            let beamColor = color.withAlphaComponent(0.35)
-            let beam = box(size: SIMD3<Float>(0.14, 7.2, 0.14),
-                           at: SIMD3<Float>(0, -3.4, 0), color: beamColor,
-                           unlit: true)
-            holder.addChild(beam)
-            // Fixture head at the pivot
-            holder.addChild(box(size: SIMD3<Float>(0.5, 0.4, 0.5),
+            holder.name = "movingHead_\(index)"
+            holder.position = spec.position
+            holder.components.set(SpotLightComponent(
+                color: spec.color, intensity: spec.intensity,
+                innerAngleInDegrees: 17,
+                outerAngleInDegrees: 31,
+                attenuationRadius: 17))
+            // Fixture body and glowing lens
+            holder.addChild(box(size: SIMD3<Float>(0.42, 0.34, 0.42),
                                 at: .zero, color: furnitureColor))
+            let lens = ModelEntity(
+                mesh: .generateSphere(radius: 0.11),
+                materials: [UnlitMaterial(color: spec.color)])
+            lens.position = SIMD3<Float>(0, -0.16, 0)
+            holder.addChild(lens)
+            // Fake bloom: larger dim sphere around the lens.
+            // RealityKit has no bloom pass here, a soft halo
+            // shell reads as glow around the source.
+            let halo = ModelEntity(
+                mesh: .generateSphere(radius: 0.30),
+                materials: [UnlitMaterial(
+                    color: dimmed(spec.color, by: 0.20))])
+            halo.position = lens.position
+            halo.name = "lensHalo"
+            holder.addChild(halo)
             root.addChild(holder)
+
+            // Gobo pool: outer saturated disc plus brighter
+            // core, flat on the tiles. Darkened colour stands
+            // in for alpha, unlit alpha rendered solid before.
+            let pool = Entity()
+            pool.name = "gobo_\(index)"
+            pool.position = SIMD3<Float>(
+                centre.x + Float(index % 3 - 1) * 3.4, 0.16,
+                centre.z + Float(index / 3) * 3.2 - 1.6)
+            let outer = ModelEntity(
+                mesh: .generateCylinder(height: 0.03, radius: 1.45),
+                materials: [UnlitMaterial(
+                    color: dimmed(spec.color, by: 0.42))])
+            outer.name = "goboOuter"
+            pool.addChild(outer)
+            let core = ModelEntity(
+                mesh: .generateCylinder(height: 0.035, radius: 0.82),
+                materials: [UnlitMaterial(
+                    color: dimmed(spec.color, by: 0.85))])
+            core.position.y = 0.004
+            core.name = "goboCore"
+            pool.addChild(core)
+            root.addChild(pool)
+        }
+    }
+
+
+    // MARK: - Layered stage lighting, depth back to front
+    //
+    // Layer 1 LED wall halo frame behind the DJ, layer 3
+    // stage uplights and dancer platform glow, reflection
+    // streaks on the floor in front of the stage, layer 6
+    // strobe panels and audience blinders. Real dynamic
+    // lights stay capped: 6 truss spots, 2 stage uplight
+    // spots, 4 point lights. Platform glow, halos, streaks
+    // and panels are unlit emissive geometry, no extra
+    // lights. Intensity hierarchy: truss spots brightest,
+    // uplights next, rim and floor points lower, emissive
+    // practicals dimmest. Colours coordinated green,
+    // magenta, cyan across every layer.
+
+    /// Stage uplight rig, aimed up at the DJ and LED wall.
+    static let stageUpRig: [(position: SIMD3<Float>,
+                              target: SIMD3<Float>,
+                              color: UIColor,
+                              intensity: Float)] = [
+        (SIMD3<Float>(-4.2, 1.05, -11.3),
+         SIMD3<Float>(-1.5, 4.8, -14.8), neonMagenta, 5200),
+        (SIMD3<Float>(4.2, 1.05, -11.3),
+         SIMD3<Float>(1.5, 4.8, -14.8), neonCyan, 5200)
+    ]
+
+    static let neonMagenta = neonPink
+
+    /// Dancer platforms, app coords from CLUB-LAYOUT.md:
+    /// Blender (x, y) becomes app (x, -y), top height 0.69.
+    static let platformSpots: [(position: SIMD3<Float>,
+                                 color: UIColor)] = [
+        (SIMD3<Float>(-5.6, 0.69, -9.2), neonGreen),
+        (SIMD3<Float>(5.6, 0.69, -9.2), neonPink),
+        (SIMD3<Float>(-9.3, 0.69, -2), neonCyan),
+        (SIMD3<Float>(9.3, 0.69, -2), neonGreen)
+    ]
+
+    private static func aim(_ entity: Entity,
+                            from position: SIMD3<Float>,
+                            at target: SIMD3<Float>) {
+        let direction = simd_normalize(target - position)
+        let forward = SIMD3<Float>(0, 0, -1)
+        let axis = simd_cross(forward, direction)
+        let length = simd_length(axis)
+        guard length > 0.0001 else { return }
+        let angle = acos(max(-1, min(1,
+            simd_dot(forward, direction))))
+        entity.orientation = simd_quatf(
+            angle: angle, axis: axis / length)
+    }
+
+    private static func addLayeredStageLights(to root: Entity) {
+        // Layer 1: LED wall halo frame. Border bars around
+        // the 13 by 4.6 wall at z -14.85, centre height 4.6,
+        // set just in front so the wall texture stays clear.
+        // GameViewModel slow cycles the colour.
+        let haloZ: Float = -14.68
+        let haloBars: [(size: SIMD3<Float>,
+                        at: SIMD3<Float>)] = [
+            (SIMD3<Float>(13.8, 0.28, 0.10),
+             SIMD3<Float>(0, 7.05, haloZ)),
+            (SIMD3<Float>(13.8, 0.28, 0.10),
+             SIMD3<Float>(0, 2.15, haloZ)),
+            (SIMD3<Float>(0.28, 5.2, 0.10),
+             SIMD3<Float>(-6.9, 4.6, haloZ)),
+            (SIMD3<Float>(0.28, 5.2, 0.10),
+             SIMD3<Float>(6.9, 4.6, haloZ))
+        ]
+        for (index, bar) in haloBars.enumerated() {
+            root.addChild(box(
+                size: bar.size, at: bar.at,
+                color: dimmed(neonPink, by: 0.55), unlit: true,
+                name: "ledHalo_\(index)"))
+        }
+        // Wide dim wash panel above the stage, fake spill
+        // from the LED wall onto the ceiling edge.
+        root.addChild(box(
+            size: SIMD3<Float>(15, 0.08, 2.2),
+            at: SIMD3<Float>(0, 7.35, -13.6),
+            color: dimmed(neonPurple, by: 0.30), unlit: true,
+            name: "ledHalo_4"))
+
+        // Layer 3a: stage uplights, real spots washing up
+        // the DJ booth and LED wall, fixture can plus lens
+        // halo at the stage front edge.
+        for (index, spec) in stageUpRig.enumerated() {
+            let holder = Entity()
+            holder.name = "stageUp_\(index)"
+            holder.position = spec.position
+            holder.components.set(SpotLightComponent(
+                color: spec.color, intensity: spec.intensity,
+                innerAngleInDegrees: 24,
+                outerAngleInDegrees: 42,
+                attenuationRadius: 13))
+            aim(holder, from: spec.position, at: spec.target)
+            holder.addChild(box(
+                size: SIMD3<Float>(0.30, 0.30, 0.34), at: .zero,
+                color: furnitureColor))
+            let lens = ModelEntity(
+                mesh: .generateSphere(radius: 0.10),
+                materials: [UnlitMaterial(color: spec.color)])
+            lens.position = SIMD3<Float>(0, 0.10, -0.14)
+            holder.addChild(lens)
+            let halo = ModelEntity(
+                mesh: .generateSphere(radius: 0.26),
+                materials: [UnlitMaterial(
+                    color: dimmed(spec.color, by: 0.22))])
+            halo.position = lens.position
+            holder.addChild(halo)
+            root.addChild(holder)
+        }
+
+        // Layer 3b: dancer platform glow. Emissive ring disc
+        // on each platform top plus a floor pool around its
+        // base, so dancers stand in coloured light.
+        for (index, spot) in platformSpots.enumerated() {
+            let glow = Entity()
+            glow.name = "platformGlow_\(index)"
+            glow.position = spot.position
+            let disc = ModelEntity(
+                mesh: .generateCylinder(height: 0.03, radius: 1.02),
+                materials: [UnlitMaterial(
+                    color: dimmed(spot.color, by: 0.50))])
+            disc.position.y = 0.02
+            disc.name = "platformDisc"
+            glow.addChild(disc)
+            let basePool = ModelEntity(
+                mesh: .generateCylinder(height: 0.02, radius: 1.55),
+                materials: [UnlitMaterial(
+                    color: dimmed(spot.color, by: 0.20))])
+            basePool.position.y = -spot.position.y + 0.03
+            basePool.name = "platformPool"
+            glow.addChild(basePool)
+            root.addChild(glow)
+        }
+
+        // Floor reflection streaks in front of the stage:
+        // elongated dim discs, LED colours smeared toward
+        // the dance floor like a polished club floor.
+        let streaks: [(x: Float, color: UIColor)] = [
+            (-4.5, neonPink), (-1.5, neonGreen),
+            (1.5, neonCyan), (4.5, neonPink)
+        ]
+        for (index, streak) in streaks.enumerated() {
+            let entity = ModelEntity(
+                mesh: .generateCylinder(height: 0.015, radius: 0.55),
+                materials: [UnlitMaterial(
+                    color: dimmed(streak.color, by: 0.28))])
+            entity.name = "reflection_\(index)"
+            entity.position = SIMD3<Float>(streak.x, 0.145, -8.6)
+            entity.scale = SIMD3<Float>(1, 1, 3.4)
+            root.addChild(entity)
+        }
+
+        // Layer 6: strobe panels at the stage front and
+        // audience blinders on the truss ends. Dim grey at
+        // rest, GameViewModel flashes them brief and rare:
+        // strobe accent on the beat every few seconds,
+        // blinders a short warm wash, never rapid flashing.
+        for (index, x) in [-6.0, 6.0] as [Float] {
+            let panel = box(
+                size: SIMD3<Float>(0.9, 0.28, 0.10),
+                at: SIMD3<Float>(x, 2.7, -11.15),
+                color: UIColor(white: 0.18, alpha: 1),
+                unlit: true, name: "strobe_\(index)")
+            root.addChild(panel)
+        }
+        for (index, x) in [-8.0, 8.0] as [Float] {
+            let panel = box(
+                size: SIMD3<Float>(1.3, 0.42, 0.12),
+                at: SIMD3<Float>(x, 6.25, -6),
+                color: UIColor(white: 0.15, alpha: 1),
+                unlit: true, name: "blinder_\(index)")
+            root.addChild(panel)
         }
     }
 
@@ -338,17 +598,22 @@ enum ClubScene {
     // every colour plus a white directional, which washed the
     // room pastel and flattened the cast.
 
+    // Point layer, below truss spots in the hierarchy:
+    // green floor fill, magenta and cyan rim lights behind
+    // the crowd at the stage sides so foreground heads and
+    // shoulders catch coloured edges against the dark room,
+    // warm DJ key. Short radii keep corners dark.
     static let lightRig: [(name: String, position: SIMD3<Float>,
                             color: UIColor, intensity: Float,
                             radius: Float)] = [
         ("clubLight_0", SIMD3<Float>(0, 6.2, -2),
-         UIColor(red: 0.05, green: 1.0, blue: 0.30, alpha: 1), 4000, 18),
-        ("clubLight_1", SIMD3<Float>(-10, 5.8, -6),
-         UIColor(red: 1.0, green: 0.10, blue: 0.55, alpha: 1), 2200, 15),
-        ("clubLight_2", SIMD3<Float>(10, 5.8, -6),
-         UIColor(red: 0.05, green: 0.75, blue: 1.0, alpha: 1), 2200, 15),
-        ("clubLight_3", SIMD3<Float>(0, 5.6, -11),
-         UIColor(red: 1.0, green: 0.62, blue: 0.25, alpha: 1), 3000, 14)
+         UIColor(red: 0.05, green: 1.0, blue: 0.30, alpha: 1), 2600, 15),
+        ("clubLight_1", SIMD3<Float>(-7, 3.1, -9.5),
+         UIColor(red: 1.0, green: 0.10, blue: 0.55, alpha: 1), 2400, 11),
+        ("clubLight_2", SIMD3<Float>(7, 3.1, -9.5),
+         UIColor(red: 0.05, green: 0.75, blue: 1.0, alpha: 1), 2400, 11),
+        ("clubLight_3", SIMD3<Float>(0, 5.6, -11.5),
+         UIColor(red: 1.0, green: 0.62, blue: 0.25, alpha: 1), 2200, 12)
     ]
 
     private static func addLights(to root: Entity) {

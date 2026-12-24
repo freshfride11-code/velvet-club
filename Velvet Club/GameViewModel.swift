@@ -4,12 +4,12 @@
 //
 //  Owns the scene entities and the per-frame update loop.
 //  Movement, camera orbit, NPC wander and dance, animated
-//  dance floor tiles and light beams, nearest NPC tracking
+//  dance floor tiles and moving heads, nearest NPC tracking
 //  and local chat state all live here. Chat runs the Phase 4 local NPC engine.
 //  Phase 2 venues: VenueLayout holds bounds, obstacles, seats,
 //  doors, spawn and NPC placements per venue. Switching loads
 //  that venue USDZ once and caches it, hides club crowd, tiles,
-//  beams, signs, props and club cast outside the club, and
+//  moving heads, signs, props and club cast outside the club, and
 //  falls back to a procedural room if the venue file is missing.
 //  Backend model later, local engine stays as fallback.
 //
@@ -83,27 +83,6 @@ private final class CharacterRig {
         }
         state = nil
         return true
-    }
-
-    /// World position of the right hand joint in the active
-    /// clip holder, if the skeleton exposes a named hand node.
-    /// Sign carriers grip the pole there. Falls back to nil and
-    /// the caller uses a fixed offset beside the body.
-    func rightHandWorldPosition() -> SIMD3<Float>? {
-        guard let state, let holder = holders[state] else { return nil }
-        var found: Entity?
-        func walk(_ entity: Entity) {
-            if found != nil { return }
-            let name = entity.name.lowercased()
-            if name.contains("righthand") || name.contains("hand_r")
-                || name.contains("right_hand") {
-                found = entity
-                return
-            }
-            for child in entity.children { walk(child) }
-        }
-        walk(holder)
-        return found?.position(relativeTo: nil)
     }
 
     func installCapsule(_ capsule: Entity) {
@@ -183,6 +162,15 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var bottleCheckpointDistance: Int = 0
     @Published var jobBanner: String = ""
 
+    // Car ownership and driving state for the HUD.
+    @Published var isDriving: Bool = false
+    @Published var drivingSpeedKmh: Int = 0
+    @Published var drivingGear: String = "P"
+    @Published var headlightsOn: Bool = false
+    @Published var nearbyCarLabel: String = ""
+    @Published var nearbyShowroomKind: PlayerCarKind?
+    @Published var ownedCarName: String = ""
+
     // Chat state
     @Published var chatNPC: NPC = NPCData.all[0]
     @Published var chatMessages: [ChatMessage] = []
@@ -196,6 +184,10 @@ final class GameViewModel: NSObject, ObservableObject {
 
     // Input, set by the SwiftUI controls
     var stickVector: SIMD2<Float> = .zero
+    // Driving pedals, set by hold buttons in ContentView.
+    var driveThrottle: Float = 0
+    var driveBrake: Float = 0
+    var driveSteerButtons: Float = 0
 
     // Scene entities
     private var sceneRoot: Entity?
@@ -214,6 +206,11 @@ final class GameViewModel: NSObject, ObservableObject {
         var pauseUntil: Float = 0
         var nextDecisionAt: Float = 0
         var walking = false
+        var routeIndex = 0
+        var path: [SIMD3<Float>] = []
+        var pathIndex = 0
+        var stuckSince: Float = -1
+        var lastProgressPosition = SIMD3<Float>(0, 0, 0)
     }
     private var npcBrains: [String: NPCBrain] = [:]
 
@@ -229,9 +226,19 @@ final class GameViewModel: NSObject, ObservableObject {
     private var doorMarkerGroup: Entity?
     private var venueLights: Entity?
     private var crowdEntities: [Entity] = []
+    private var crowdPositions: [SIMD2<Float>] = []
     private var clubPropEntities: [Entity] = []
     private var nearbyDoor: VenueLayout.Door?
     private var isSwitchingVenue = false
+
+    // Batch C city life: day/night sky and lights,
+    // moving traffic with dynamic colliders, and city
+    // ambience audio. Updated every frame in step.
+    private let cityEnvironment = CityEnvironmentController()
+    private let traffic = TrafficSystem()
+    private let playerCar = PlayerCarSystem()
+    private let cityAudio = CityAudio()
+    private var daylight: Float = 1
 
     private struct VenueNPCBrain {
         var placement: VenueLayout.NPCPlacement
@@ -239,6 +246,8 @@ final class GameViewModel: NSObject, ObservableObject {
         var position: SIMD3<Float>
         var yaw: Float
         var waypointIndex = 0
+        var path: [SIMD3<Float>] = []
+        var pathIndex = 0
         var pauseUntil: Float = 0
         var walking = false
     }
@@ -249,8 +258,16 @@ final class GameViewModel: NSObject, ObservableObject {
 
     // Animated effects collected by name after scene build
     private var tiles: [ModelEntity] = []
-    private var beams: [Entity] = []
+    private var movingHeads: [Entity] = []
+    private var goboPools: [Entity] = []
     private var clubLights: [Entity] = []
+    // Layered stage lighting entities, see ClubScene
+    private var stageUps: [Entity] = []
+    private var platformGlows: [Entity] = []
+    private var ledHalos: [ModelEntity] = []
+    private var reflections: [ModelEntity] = []
+    private var strobes: [ModelEntity] = []
+    private var blinders: [ModelEntity] = []
     private var mirrorBall: Entity?
     private var clubTileGroups: [Entity] = []
     private var clubBeamGroups: [Entity] = []
@@ -381,6 +398,9 @@ final class GameViewModel: NSObject, ObservableObject {
             brain.rig.root.orientation = simd_quatf(
                 angle: npc.facingYaw, axis: SIMD3<Float>(0, 1, 0))
             brain.nextDecisionAt = Float(index) * 2.5
+            if npc.carriesSign {
+                brain.routeIndex = npc.id == "sofia" ? 0 : 3
+            }
             root.addChild(brain.rig.root)
             npcBrains[npc.id] = brain
         }
@@ -411,9 +431,22 @@ final class GameViewModel: NSObject, ObservableObject {
             }
         }
 
+        // Sky, traffic and ambience roots. Environment
+        // shows only outdoors, traffic only on the street.
+        root.addChild(cityEnvironment.root)
+        root.addChild(traffic.root)
+        root.addChild(playerCar.root)
+        ownedCarName = playerCar.activeKind?.title ?? ""
+        Task { @MainActor in
+            await traffic.loadIfNeeded()
+            await playerCar.loadIfNeeded()
+        }
+
         let cameraEntity = Entity()
         var cameraComponent = PerspectiveCameraComponent()
         cameraComponent.fieldOfViewInDegrees = 62
+        cameraComponent.near = 0.1
+        cameraComponent.far = 450
         cameraEntity.components.set(cameraComponent)
         root.addChild(cameraEntity)
         camera = cameraEntity
@@ -425,45 +458,84 @@ final class GameViewModel: NSObject, ObservableObject {
         return root
     }
 
-    /// Glowing bottle-service sign carried by two NPCs as they
-    /// walk the room. Pole and board, attached to the NPC root
-    /// so it travels and turns with them.
+    /// Glowing bottle-service sign held overhead with
+    /// two hands. Origin midway between the grips at
+    /// grip height, two poles up to the board. This is
+    /// the fallback until the sign-board USDZ loads,
+    /// and the player sign on the bottle route.
+    // Measured from the two-hand bake: grips at
+    // x +-0.30, height 1.92, 0.02 in front of root.
+    static let signGripOffset = SIMD3<Float>(0, 1.92, 0.02)
+
     private func makeClubSign(index: Int) -> Entity {
         let sign = Entity()
         sign.name = "clubSign"
-        let pole = ModelEntity(
-            mesh: .generateBox(size: SIMD3<Float>(0.05, 1.5, 0.05)),
-            materials: [SimpleMaterial(
-                color: UIColor(white: 0.75, alpha: 1),
-                roughness: 0.4, isMetallic: true)])
-        pole.position = SIMD3<Float>(0.55, 1.55, 0)
-        sign.addChild(pole)
+        let poleMaterial = SimpleMaterial(
+            color: UIColor(white: 0.75, alpha: 1),
+            roughness: 0.4, isMetallic: true)
+        for side: Float in [-0.30, 0.30] {
+            let pole = ModelEntity(
+                mesh: .generateBox(
+                    size: SIMD3<Float>(0.035, 0.75, 0.035)),
+                materials: [poleMaterial])
+            pole.position = SIMD3<Float>(side, 0.32, 0)
+            sign.addChild(pole)
+        }
         let board = ModelEntity(
-            mesh: .generateBox(size: SIMD3<Float>(0.95, 0.55, 0.06)),
+            mesh: .generateBox(
+                size: SIMD3<Float>(1.05, 0.38, 0.05)),
             materials: [UnlitMaterial(
-                color: ClubScene.fxPalette[index % ClubScene.fxPalette.count])])
-        board.position = SIMD3<Float>(0.55, 2.45, 0)
+                color: ClubScene.fxPalette[
+                    index % ClubScene.fxPalette.count])])
+        board.position = SIMD3<Float>(0, 0.74, 0)
         sign.addChild(board)
         let stripe = ModelEntity(
-            mesh: .generateBox(size: SIMD3<Float>(0.8, 0.12, 0.07)),
+            mesh: .generateBox(
+                size: SIMD3<Float>(0.9, 0.12, 0.06)),
             materials: [UnlitMaterial(color: .white)])
-        stripe.position = SIMD3<Float>(0.55, 2.45, 0)
+        stripe.position = SIMD3<Float>(0, 0.74, 0)
         sign.addChild(stripe)
+        sign.position = Self.signGripOffset
         return sign
     }
 
     private func collectEffects(in root: Entity) {
         tiles = []
-        beams = []
+        movingHeads = []
+        goboPools = []
         clubLights = []
+        stageUps = []
+        platformGlows = []
+        ledHalos = []
+        reflections = []
+        strobes = []
+        blinders = []
         func walk(_ entity: Entity) {
             if entity.name.hasPrefix("tile_"),
                let tile = entity as? ModelEntity {
                 tiles.append(tile)
-            } else if entity.name.hasPrefix("beam_") {
-                beams.append(entity)
+            } else if entity.name.hasPrefix("movingHead_") {
+                movingHeads.append(entity)
+            } else if entity.name.hasPrefix("gobo_") {
+                goboPools.append(entity)
             } else if entity.name.hasPrefix("clubLight_") {
                 clubLights.append(entity)
+            } else if entity.name.hasPrefix("stageUp_") {
+                stageUps.append(entity)
+            } else if entity.name.hasPrefix("platformGlow_") {
+                platformGlows.append(entity)
+            } else if entity.name.hasPrefix("ledHalo_"),
+                      let model = entity as? ModelEntity {
+                ledHalos.append(model)
+            } else if entity.name.hasPrefix("reflection_"),
+                      let model = entity as? ModelEntity {
+                reflections.append(model)
+            } else if entity.name.hasPrefix("strobe_"),
+                      let model = entity as? ModelEntity {
+                strobes.append(model)
+            } else if entity.name.hasPrefix("blinder_"),
+                      let model = entity as? ModelEntity {
+                blinders.append(model)
             } else if entity.name == "mirrorBall" {
                 mirrorBall = entity
             }
@@ -471,8 +543,47 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         walk(root)
         tiles.sort { $0.name < $1.name }
-        beams.sort { $0.name < $1.name }
+        movingHeads.sort { $0.name < $1.name }
+        goboPools.sort { $0.name < $1.name }
         clubLights.sort { $0.name < $1.name }
+        stageUps.sort { $0.name < $1.name }
+        platformGlows.sort { $0.name < $1.name }
+        ledHalos.sort { $0.name < $1.name }
+        reflections.sort { $0.name < $1.name }
+        strobes.sort { $0.name < $1.name }
+        blinders.sort { $0.name < $1.name }
+    }
+
+    /// Colour scaled toward black for emissive layer
+    /// materials, stands in for alpha and bloom falloff.
+    private func dimmedColour(_ color: UIColor,
+                              by factor: CGFloat) -> UIColor {
+        var r: CGFloat = 0, g: CGFloat = 0
+        var b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return UIColor(red: r * factor, green: g * factor,
+                       blue: b * factor, alpha: 1)
+    }
+
+    /// Slow coordinated colour for the back layers: green,
+    /// magenta, cyan crossfade over 24 seconds so LED halo,
+    /// uplights and reflections agree instead of rainbow
+    /// cycling independently.
+    private func layerColour(offset: Float) -> UIColor {
+        let palette: [(CGFloat, CGFloat, CGFloat)] = [
+            (0.02, 0.95, 0.28), (0.95, 0.05, 0.42),
+            (0.0, 0.72, 0.95)
+        ]
+        let cycle = (elapsed / 8 + offset)
+            .truncatingRemainder(dividingBy: 3)
+        let index = Int(cycle) % 3
+        let next = (index + 1) % 3
+        let blend = CGFloat(cycle - Float(Int(cycle)))
+        let a = palette[index], b = palette[next]
+        return UIColor(
+            red: a.0 + (b.0 - a.0) * blend,
+            green: a.1 + (b.1 - a.1) * blend,
+            blue: a.2 + (b.2 - a.2) * blend, alpha: 1)
     }
 
     /// Loads club and cast USDZ files after the first frame.
@@ -496,9 +607,9 @@ final class GameViewModel: NSObject, ObservableObject {
                 // Procedural duplicates caused double geometry
                 // and pastel wash, so they switch off here.
                 for tile in tiles { tile.isEnabled = false }
-                // Swift beams stay: club USDZ beam cones are
-                // stripped from the export and the FX file
-                // cones rendered solid grey on device.
+                // Moving heads and gobo pools stay: club USDZ
+                // beam cones are stripped and no beam geometry
+                // is drawn at all, light lands on floor/crowd.
                 mirrorBall?.isEnabled = false
                 collectClubGroups(in: loaded.holder)
                 clubNote = loaded.boundsNote
@@ -564,15 +675,30 @@ final class GameViewModel: NSObject, ObservableObject {
     }
 
     /// Named groups inside the club USDZ for beat animation.
-    /// Club beam and haze groups switch off. Swift beams
-    /// carry the effect; club cones rendered as solid grey
-    /// on device because USD alpha did not transfer.
+    /// Club beam and haze groups switch off, neon groups dim
+    /// so the ceiling strip grid stops shouting over the
+    /// room. Moving head spotlights carry the light.
     private func collectClubGroups(in holder: Entity) {
         clubTileGroups = []
         clubBeamGroups = []
         func walk(_ entity: Entity) {
             if entity.name.hasPrefix("DanceTiles_") {
                 clubTileGroups.append(entity)
+            } else if entity.name.hasPrefix("NeonStrips_") {
+                // Dim every neon group to 38 percent. Ceiling
+                // strips share these groups, so the grid calms
+                // down while signs and wall strips still read.
+                let suffix = String(entity.name.dropFirst(11))
+                let dim: [String: UIColor] = [
+                    "green": UIColor(red: 0.01, green: 0.36, blue: 0.11, alpha: 1),
+                    "magenta": UIColor(red: 0.36, green: 0.02, blue: 0.16, alpha: 1),
+                    "cyan": UIColor(red: 0.0, green: 0.27, blue: 0.36, alpha: 1),
+                    "purple": UIColor(red: 0.16, green: 0.03, blue: 0.36, alpha: 1),
+                    "gold": UIColor(red: 0.38, green: 0.27, blue: 0.08, alpha: 1)
+                ]
+                if let color = dim[suffix] {
+                    setUnlitColor(color, in: entity)
+                }
             } else if entity.name.hasPrefix("Beams_")
                         || entity.name == "Haze"
                         || entity.name == "FogJets" {
@@ -608,8 +734,13 @@ final class GameViewModel: NSObject, ObservableObject {
     }
 
     /// Real illuminated sign boards replace the procedural
-    /// signs. Origin is the grip point, board overhead, pole
-    /// vertical. Position follows the hand joint each frame.
+    /// signs. Origin midway between the grips, board
+    /// overhead on two poles. Attached at the fixed
+    /// offset measured from the two-hand signwalk bake.
+    /// Never track a skeleton joint entity for this:
+    /// RealityKit joint entities stay at rest pose while
+    /// skinning moves the mesh, which put the board at
+    /// waist height behind the girl on Allen phone.
     private func loadSignBoards() async {
         for npc in NPCData.all where npc.carriesSign {
             guard let sign = await AssetLoader.load(named: "sign-board"),
@@ -617,7 +748,7 @@ final class GameViewModel: NSObject, ObservableObject {
             sign.name = "clubSign"
             brain.rig.root.findEntity(named: "clubSign")?
                 .removeFromParent()
-            sign.position = SIMD3<Float>(0.48, 1.02, 0.10)
+            sign.position = Self.signGripOffset
             sign.isEnabled = currentVenue == .club
             brain.rig.root.addChild(sign)
             signEntities[npc.id] = sign
@@ -629,6 +760,21 @@ final class GameViewModel: NSObject, ObservableObject {
     /// and plays the clip inside that hierarchy, random start
     /// offset and speed so nobody dances in sync. Sequential
     /// loading with HUD progress, capped at 36 for frame rate.
+    /// Soft contact shadow disc under a character. Spot
+    /// shadow casting is not exposed for RealityKit spot
+    /// lights on iOS, a dark disc grounds feet and sells
+    /// the light falloff layer.
+    private func addBlobShadow(to holder: Entity) {
+        let disc = ModelEntity(
+            mesh: .generateCylinder(height: 0.012, radius: 0.44),
+            materials: [UnlitMaterial(
+                color: UIColor(white: 0.02, alpha: 1))])
+        disc.name = "blobShadow"
+        disc.position.y = 0.015
+        disc.scale = SIMD3<Float>(1, 1, 1.25)
+        holder.addChild(disc)
+    }
+
     private func loadCrowd(into root: Entity) async -> Int {
         let danceFiles = [
             "crowd-f1-a-dance", "crowd-f1-b-dance",
@@ -664,6 +810,9 @@ final class GameViewModel: NSObject, ObservableObject {
                 holder.orientation = simd_quatf(
                     angle: .pi + rand(-0.55...0.55),
                     axis: SIMD3<Float>(0, 1, 0))
+                crowdPositions.append(SIMD2<Float>(
+                    holder.position.x, holder.position.z))
+                addBlobShadow(to: holder)
                 holder.name = "crowdDance"
                 holder.isEnabled = currentVenue == .club
                 root.addChild(holder)
@@ -678,12 +827,15 @@ final class GameViewModel: NSObject, ObservableObject {
             }
         }
         // Idle clusters: bar front, VIP rope, high tables
+        // Idle clusters at real furniture: bar front
+        // west of the stools, VIP rope front, beside
+        // high tables. Clear of colliders by design.
         let idleSpots: [SIMD3<Float>] = [
-            SIMD3<Float>(-15.4, 0, -6), SIMD3<Float>(-15.4, 0, 0.8),
-            SIMD3<Float>(-15.4, 0, 6.4), SIMD3<Float>(13.6, 0, -7),
-            SIMD3<Float>(13.6, 0, 0.6), SIMD3<Float>(13.6, 0, 7.4),
-            SIMD3<Float>(-10.2, 0, -6), SIMD3<Float>(-10.2, 0, 9.5),
-            SIMD3<Float>(10.3, 0, -7), SIMD3<Float>(10.3, 0, 9.5),
+            SIMD3<Float>(-14.6, 0, -6), SIMD3<Float>(-14.6, 0, 0.8),
+            SIMD3<Float>(-14.6, 0, 6.4), SIMD3<Float>(10.4, 0, -7),
+            SIMD3<Float>(10.4, 0, 0.6), SIMD3<Float>(10.4, 0, 7.4),
+            SIMD3<Float>(-9.9, 0, 6), SIMD3<Float>(-9.9, 0, -9.5),
+            SIMD3<Float>(10.6, 0, 7), SIMD3<Float>(10.6, 0, -9.5),
             SIMD3<Float>(-6, 0, 8.6), SIMD3<Float>(5, 0, 8.6)
         ]
         for (index, spot) in idleSpots.enumerated() {
@@ -693,6 +845,8 @@ final class GameViewModel: NSObject, ObservableObject {
             let holder = AssetLoader.makeCharacterHolder(
                 from: entity, heightScale: rand(0.94...1.05))
             holder.position = spot
+            crowdPositions.append(SIMD2<Float>(spot.x, spot.z))
+            addBlobShadow(to: holder)
             holder.orientation = simd_quatf(
                 angle: rand(0...6.28), axis: SIMD3<Float>(0, 1, 0))
             holder.name = "crowdIdle"
@@ -742,6 +896,7 @@ final class GameViewModel: NSObject, ObservableObject {
     }
 
     func startDance() {
+        guard !isDriving else { return }
         if isSeated { standUp() }
         danceEndsAt = elapsed + 4
     }
@@ -760,15 +915,69 @@ final class GameViewModel: NSObject, ObservableObject {
         stickVector = .zero
     }
 
-    /// Stand back up in front of the seat.
+    /// Stand back up in front of the seat. Resolve
+    /// pushes out of the seat furniture and people, so
+    /// standing from a pew or sofa lands in open floor.
     func standUp() {
         guard isSeated, let seat = seatedSeat else { return }
         isSeated = false
         seatedSeat = nil
         let forward = SIMD3<Float>(sin(seat.yaw), 0, cos(seat.yaw))
-        playerPosition = currentLayout.resolve(
-            seat.position + forward * 1.1)
+        let side = SIMD3<Float>(forward.z, 0, -forward.x)
+        // First exit that resolves to open floor near
+        // where it aimed: front, front corners, sides.
+        // Tight spots like the boutique ottoman between
+        // display tables need the corner exits.
+        let exits = [forward * 1.1,
+                     forward * 1.0 + side * 0.8,
+                     forward * 1.0 - side * 0.8,
+                     side * 1.1, side * -1.1]
+        var landed = currentLayout.resolve(
+            seat.position + exits[0],
+            people: peoplePositions(),
+            extraColliders: currentVenue == .street
+                ? streetExtraColliders() : [])
+        for exit in exits {
+            let aimed = seat.position + exit
+            let resolved = currentLayout.resolve(
+                aimed, people: peoplePositions(),
+                extraColliders: currentVenue == .street
+                    ? streetExtraColliders() : [])
+            if simd_distance(resolved, aimed) < 0.15 {
+                landed = resolved
+                break
+            }
+        }
+        playerPosition = landed
         playerYaw = seat.yaw
+    }
+
+    /// Floor positions of everyone else in the current
+    /// venue, for body collision. Nobody walks through
+    /// a person. Club crowd included.
+    private func peoplePositions(
+        excludingNPC id: String? = nil,
+        includePlayer: Bool = false) -> [SIMD2<Float>] {
+        var people: [SIMD2<Float>] = []
+        if includePlayer {
+            people.append(SIMD2<Float>(playerPosition.x,
+                                       playerPosition.z))
+        }
+        if currentVenue == .club {
+            for (npcID, brain) in npcBrains where npcID != id {
+                people.append(SIMD2<Float>(brain.position.x,
+                                           brain.position.z))
+            }
+            people.append(contentsOf: crowdPositions)
+        } else {
+            for (npcID, brain) in venueNPCBrains
+            where npcID != id
+                && venueNPCVenue[npcID] == currentVenue {
+                people.append(SIMD2<Float>(brain.position.x,
+                                           brain.position.z))
+            }
+        }
+        return people
     }
 
     func startEmote() {
@@ -777,7 +986,7 @@ final class GameViewModel: NSObject, ObservableObject {
     }
 
     func openChat() {
-        guard let npc = nearestNPC() else { return }
+        guard !isDriving, let npc = nearestNPC() else { return }
         if SafetyStore.blockedNPCs.contains(npc.id) {
             chatNPC = npc
             chatNotice = "You blocked \(npc.name). Unblock in chat to talk again."
@@ -1003,6 +1212,22 @@ final class GameViewModel: NSObject, ObservableObject {
             playerYaw += dt * 0.6
             cameraYaw -= dt * 0.15
         }
+        daylight = cityEnvironment.update(
+            dt: dt, venue: currentVenue,
+            playerPosition: playerPosition)
+        traffic.update(
+            dt: dt, venue: currentVenue,
+            playerPosition: playerPosition,
+            daylight: daylight,
+            trafficGreen: cityEnvironment.trafficGreenForEastWest
+                && !cityEnvironment.trafficYellowForEastWest,
+            audio: cityAudio,
+            playerCarPosition: playerCar.activeKind != nil
+                ? playerCar.position : nil)
+        cityAudio.update(venue: currentVenue,
+                         daylight: daylight,
+                         playerPosition: playerPosition,
+                         elapsed: dt)
         updatePlayer(dt: dt)
         updateNPCs(dt: dt)
         updateEffects()
@@ -1027,6 +1252,10 @@ final class GameViewModel: NSObject, ObservableObject {
     }
 
     private func updatePlayer(dt: Float) {
+        if isDriving {
+            updateDriving(dt: dt)
+            return
+        }
         // Contextual seat prompt for the Sit button, from
         // the current venue seats
         let label = isSeated || isSwitchingVenue ? ""
@@ -1039,6 +1268,7 @@ final class GameViewModel: NSObject, ObservableObject {
         nearbyDoor = door
         let doorLabel = door?.promptLabel ?? ""
         if doorLabel != nearbyDoorLabel { nearbyDoorLabel = doorLabel }
+        updateCarPrompts()
         if isSwitchingVenue {
             stickVector = .zero
             isPlayerMoving = false
@@ -1047,9 +1277,13 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         if isSeated, let seat = seatedSeat {
             playerRig.show(.sit)
-            // Sit clip hips at 0.58m, feet on floor at root
-            // y=0. Root rises so butt meets the cushion.
-            let rootY = max(seat.seatHeight - 0.48, 0)
+            // Sit clip butt sits about 0.48 m above the
+            // root, feet at the root. Root rises from the
+            // seat floor so the butt meets the cushion
+            // and feet stay on that floor for sofas.
+            let rootY = seat.floorHeight
+                + max(seat.seatHeight - seat.floorHeight
+                      - 0.48, 0)
             playerRig.root.position = SIMD3<Float>(
                 seat.position.x, rootY, seat.position.z)
             playerRig.root.orientation = simd_quatf(
@@ -1079,8 +1313,16 @@ final class GameViewModel: NSObject, ObservableObject {
         isPlayerMoving = length > 0.05
         if isPlayerMoving {
             let direction = move / max(length, 1)
-            playerPosition = currentLayout.resolve(
-                playerPosition + direction * moveSpeed * dt)
+            // Substepped capsule move: walls, tables,
+            // cars, furniture and people all block, and
+            // push-out slides along them.
+            playerPosition = currentLayout.move(
+                from: playerPosition,
+                delta: direction * moveSpeed * dt
+                    * min(length, 1),
+                people: peoplePositions(),
+                extraColliders: currentVenue == .street
+                    ? streetExtraColliders() : [])
             playerYaw = atan2(direction.x, direction.z)
         }
 
@@ -1108,12 +1350,16 @@ final class GameViewModel: NSObject, ObservableObject {
             bounce += sin(progress * .pi) * 0.35
         }
 
+        let groundY = currentLayout.groundHeight(
+            at: playerPosition)
         playerRig.root.position = SIMD3<Float>(
-            playerPosition.x, bounce, playerPosition.z)
+            playerPosition.x, groundY + bounce,
+            playerPosition.z)
         playerRig.root.orientation = simd_quatf(
             angle: yaw, axis: SIMD3<Float>(0, 1, 0))
         playerMarker?.position = SIMD3<Float>(
-            playerPosition.x, 0.06, playerPosition.z)
+            playerPosition.x, groundY + 0.06,
+            playerPosition.z)
     }
 
     /// NPC behaviour: dance floor regulars dance, everyone
@@ -1135,53 +1381,106 @@ final class GameViewModel: NSObject, ObservableObject {
                 brain.target = nil
                 let toPlayer = playerPosition - brain.position
                 brain.yaw = atan2(toPlayer.x, toPlayer.z)
-                brain.rig.show(.idle)
-            } else if playerDancing {
+                brain.rig.show(npc.carriesSign
+                    ? .signWalk : .idle)
+            } else if playerDancing && !npc.carriesSign {
                 brain.walking = false
                 brain.rig.show(.dance)
             } else if brain.walking, let target = brain.target {
+                // Follow the planned path around furniture,
+                // steering only avoids people on the way.
+                while brain.pathIndex < brain.path.count - 1
+                    && simd_distance(
+                        brain.path[brain.pathIndex],
+                        brain.position) < 0.4 {
+                    brain.pathIndex += 1
+                }
+                let stepTarget = brain.pathIndex < brain.path.count
+                    ? brain.path[brain.pathIndex] : target
                 let toTarget = target - brain.position
                 let distance = simd_length(SIMD2<Float>(toTarget.x, toTarget.z))
                 if distance < 0.35 {
                     brain.walking = false
                     brain.target = nil
-                    brain.pauseUntil = elapsed + (npc.carriesSign ? 1.5 : Float.random(in: 3...8))
+                    brain.pauseUntil = elapsed + (npc.carriesSign ? 0 : Float.random(in: 3...8))
                     brain.nextDecisionAt = brain.pauseUntil
-                    brain.rig.show(npc.dancesOnFloor ? .dance : .idle)
+                    brain.rig.show(npc.carriesSign ? .signWalk
+                        : npc.dancesOnFloor ? .dance : .idle)
                 } else {
-                    let direction = toTarget / distance
-                    brain.position = ClubLayout.resolve(
-                        brain.position + direction * 1.25 * dt)
+                    // Steer around tables, ropes, crowd and
+                    // the player, then capsule move so
+                    // nothing is ever walked through.
+                    let layout = currentLayout
+                    let people = peoplePositions(
+                        excludingNPC: npc.id, includePlayer: true)
+                    // Close path points are followed
+                    // directly: steering probes cannot
+                    // thread door gaps, capsule collision
+                    // still stops any penetration.
+                    let toStep = stepTarget - brain.position
+                    let direction = simd_length(
+                        SIMD2<Float>(toStep.x, toStep.z)) < 1.2
+                        ? toStep / max(simd_length(
+                            SIMD2<Float>(toStep.x, toStep.z)),
+                            0.001)
+                        : layout.steer(
+                            from: brain.position,
+                            toward: stepTarget,
+                            people: people)
+                    brain.position = layout.move(
+                        from: brain.position,
+                        delta: direction * 1.25 * dt,
+                        people: people)
                     brain.yaw = atan2(direction.x, direction.z)
                     brain.rig.show(npc.carriesSign ? .signWalk : .walk)
+                    // Stuck check: blocked by a person or
+                    // furniture for 1.5 s means pause and
+                    // pick a fresh target, never grind.
+                    if simd_distance(brain.position,
+                                     brain.lastProgressPosition) > 0.25 {
+                        brain.lastProgressPosition = brain.position
+                        brain.stuckSince = -1
+                    } else if brain.stuckSince < 0 {
+                        brain.stuckSince = elapsed
+                    } else if elapsed - brain.stuckSince > 1.5 {
+                        brain.walking = false
+                        brain.target = nil
+                        brain.stuckSince = -1
+                        brain.pauseUntil = elapsed + 2
+                        brain.nextDecisionAt = brain.pauseUntil
+                    }
                 }
             } else {
-                brain.rig.show(npc.dancesOnFloor ? .dance : .idle)
+                brain.rig.show(npc.carriesSign ? .signWalk
+                    : npc.dancesOnFloor ? .dance : .idle)
                 if elapsed >= brain.nextDecisionAt {
-                    // Pick a wander target away from here. Dance
-                    // floor regulars mostly stay on the floor.
-                    // Sign girls loop dance floor, VIP front,
-                    // bar front, board overhead the whole way
-                    let signLoop: [SIMD3<Float>] = [
-                        SIMD3<Float>(0, 0, 2.5),
-                        SIMD3<Float>(9, 0, -2),
-                        SIMD3<Float>(13.8, 0, 4),
-                        SIMD3<Float>(8, 0, 9.5),
-                        SIMD3<Float>(-8, 0, 9.5),
-                        SIMD3<Float>(-15.8, 0, 4),
-                        SIMD3<Float>(-15.8, 0, -5),
-                        SIMD3<Float>(-9, 0, -2)
-                    ]
-                    let pool = npc.carriesSign ? signLoop
-                        : npc.dancesOnFloor
-                        ? Array(ClubLayout.waypoints.prefix(7))
-                        : ClubLayout.waypoints
-                    var pick = pool[Int.random(in: 0..<pool.count)]
-                    if simd_distance(pick, brain.position) < 3 {
-                        pick = pool[(index + 3) % pool.count]
+                    if npc.carriesSign {
+                        // Sequential loop around the dance
+                        // floor, board overhead showing the
+                        // whole way. Sofia and Lena start
+                        // half a loop apart.
+                        brain.routeIndex = (brain.routeIndex + 1)
+                            % ClubLayout.signLoop.count
+                        brain.target = ClubLayout.signLoop[
+                            brain.routeIndex]
+                    } else {
+                        let pool = npc.dancesOnFloor
+                            ? Array(ClubLayout.waypoints.prefix(7))
+                            : ClubLayout.waypoints
+                        var pick = pool[Int.random(in: 0..<pool.count)]
+                        if simd_distance(pick, brain.position) < 3 {
+                            pick = pool[(index + 3) % pool.count]
+                        }
+                        brain.target = pick
                     }
-                    brain.target = pick
                     brain.walking = true
+                    if let target = brain.target {
+                        brain.path = currentLayout.path(
+                            from: brain.position, to: target)
+                        brain.pathIndex = 0
+                    }
+                    brain.lastProgressPosition = brain.position
+                    brain.stuckSince = -1
                     brain.nextDecisionAt = elapsed + Float.random(in: 14...24)
                 }
             }
@@ -1192,21 +1491,18 @@ final class GameViewModel: NSObject, ObservableObject {
                 let phase = elapsed * 2.4 + Float(index) * 1.3
                 bob = abs(sin(phase)) * (npc.dancesOnFloor ? 0.12 : 0.06)
             }
+            let npcGroundY = currentLayout.groundHeight(
+                at: brain.position)
             brain.rig.root.position = SIMD3<Float>(
-                brain.position.x, bob, brain.position.z)
+                brain.position.x, npcGroundY + bob,
+                brain.position.z)
             brain.rig.root.orientation = simd_quatf(
                 angle: brain.yaw, axis: SIMD3<Float>(0, 1, 0))
             if let sign = signEntities[npc.id] {
-                // Grip at the right hand joint when the skeleton
-                // exposes it, fixed offset otherwise. Sign
-                // orientation stays identity in root space, so
-                // the pole is vertical and board faces with her.
-                if let hand = brain.rig.rightHandWorldPosition() {
-                    sign.position = brain.rig.root.convert(
-                        position: hand, from: nil)
-                } else {
-                    sign.position = SIMD3<Float>(0.48, 1.02, 0.10)
-                }
+                // Fixed offset between the baked overhead
+                // hands. Board stays above her head,
+                // facing the way she walks.
+                sign.position = Self.signGripOffset
                 sign.orientation = simd_quatf(
                     angle: 0, axis: SIMD3<Float>(0, 1, 0))
             }
@@ -1214,10 +1510,10 @@ final class GameViewModel: NSObject, ObservableObject {
         }
     }
 
-    /// Animated dance floor, sweeping beams, cycling lights.
-    /// Tile colours step a few times a second, beams rotate
-    /// every frame, light colours step about once a second.
-    /// Cheap: 35 tiles, 6 beams, 6 lights.
+    /// Animated dance floor, moving heads, pulsing lights.
+    /// Tile colours step a few times a second, spot targets
+    /// and gobo pools move every frame, intensities pulse on
+    /// the beat. Cheap: 35 tiles, 6 spots, 4 point lights.
     private func updateEffects() {
         // Tiles, beams and club light pulse are club only.
         // Their entities are hidden outside the club too.
@@ -1225,7 +1521,7 @@ final class GameViewModel: NSObject, ObservableObject {
         if elapsed >= nextTileChangeAt {
             nextTileChangeAt = elapsed + 0.28
             fxStep += 1
-            let palette = ClubScene.fxPalette
+            let palette = ClubScene.tilePalette
             // Procedural tiles, fallback room only
             for (index, tile) in tiles.enumerated() where tile.isEnabled {
                 let color = palette[(index + fxStep) % palette.count]
@@ -1239,13 +1535,85 @@ final class GameViewModel: NSObject, ObservableObject {
             }
             // CO2 fog jets pulse on the beat, not constant
         }
-        for (index, beam) in beams.enumerated() where beam.isEnabled {
-            let phase = elapsed * (0.55 + Float(index) * 0.07)
-                + Float(index) * 1.05
-            let yaw = simd_quatf(angle: phase, axis: SIMD3<Float>(0, 1, 0))
-            let tilt = simd_quatf(angle: 0.62 + sin(phase * 1.7) * 0.28,
-                                  axis: SIMD3<Float>(1, 0, 0))
-            beam.orientation = yaw * tilt
+        // Moving heads: aim each spotlight at a lissajous
+        // target on the dance floor, gobo pool rides the
+        // target. Light pools sweep the tiles and crowd.
+        let centre = ClubLayout.danceFloorCentre
+        for (index, head) in movingHeads.enumerated()
+        where head.isEnabled {
+            let phase = elapsed * (0.42 + Float(index) * 0.05)
+                + Float(index) * 1.13
+            let target = SIMD3<Float>(
+                centre.x + sin(phase) * 4.6,
+                0.1,
+                centre.z + cos(phase * 0.83) * 3.1)
+            let direction = simd_normalize(target - head.position)
+            // SpotLight shines along local -Z. Rotate -Z onto
+            // the target direction with an axis angle quat.
+            let forward = SIMD3<Float>(0, 0, -1)
+            let axis = simd_cross(forward, direction)
+            let axisLength = simd_length(axis)
+            if axisLength > 0.0001 {
+                let angle = acos(max(-1, min(1,
+                    simd_dot(forward, direction))))
+                head.orientation = simd_quatf(
+                    angle: angle, axis: axis / axisLength)
+            }
+            if index < goboPools.count {
+                let pool = goboPools[index]
+                pool.position = SIMD3<Float>(target.x, 0.16, target.z)
+                let pulse = 1 + sin(elapsed * 2.4
+                    + Float(index) * 1.7) * 0.16
+                pool.scale = SIMD3<Float>(pulse, 1, pulse)
+            }
+        }
+        // Back layers move slow and coordinated. LED halo
+        // and reflection streaks share the cycle colour,
+        // platform glow offsets per platform, uplights
+        // breathe opposite the truss chase.
+        let backColour = layerColour(offset: 0)
+        for halo in ledHalos {
+            halo.model?.materials = [UnlitMaterial(
+                color: dimmedColour(backColour, by: 0.55))]
+        }
+        for (index, streak) in reflections.enumerated() {
+            let shimmer = 0.22 + 0.10 * sin(
+                elapsed * 1.7 + Float(index) * 1.3)
+            streak.model?.materials = [UnlitMaterial(
+                color: dimmedColour(
+                    layerColour(offset: Float(index) * 0.5),
+                    by: CGFloat(shimmer)))]
+        }
+        for (index, glow) in platformGlows.enumerated() {
+            let colour = layerColour(
+                offset: Float(index) * 0.75)
+            let pulse = 0.42 + 0.14 * sin(
+                elapsed * 2.2 + Float(index) * 1.57)
+            setUnlitColor(
+                dimmedColour(colour, by: CGFloat(pulse)),
+                in: glow)
+        }
+        // Strobe accent: one brief flash every 3.6 seconds,
+        // 90ms. Audience blinders: warm wash 160ms every
+        // 7.2 seconds, offset. Rare and short, no rapid
+        // flashing, panels sit dim grey between hits.
+        let strobeOn = elapsed.truncatingRemainder(
+            dividingBy: 3.6) < 0.09
+        for panel in strobes {
+            panel.model?.materials = [UnlitMaterial(
+                color: strobeOn
+                    ? UIColor(white: 1, alpha: 1)
+                    : UIColor(white: 0.18, alpha: 1))]
+        }
+        let blinderPhase = (elapsed + 1.8)
+            .truncatingRemainder(dividingBy: 7.2)
+        let blinderOn = blinderPhase < 0.16
+        for panel in blinders {
+            panel.model?.materials = [UnlitMaterial(
+                color: blinderOn
+                    ? UIColor(red: 1, green: 0.88,
+                              blue: 0.70, alpha: 1)
+                    : UIColor(white: 0.15, alpha: 1))]
         }
         if mirrorBall?.isEnabled == true {
             mirrorBall?.orientation = simd_quatf(
@@ -1264,6 +1632,35 @@ final class GameViewModel: NSObject, ObservableObject {
                     color: spec.color,
                     intensity: spec.intensity * pulse,
                     attenuationRadius: spec.radius))
+            }
+            // Spot intensities chase on the same beat, offset
+            // per head so pools breathe instead of blinking.
+            for (index, head) in movingHeads.enumerated()
+            where index < ClubScene.movingHeadRig.count {
+                let spec = ClubScene.movingHeadRig[index]
+                let pulse: Float = (fxStep + index) % 2 == 0
+                    ? 1.22 : 0.78
+                head.components.set(SpotLightComponent(
+                    color: spec.color,
+                    intensity: spec.intensity * pulse,
+                    innerAngleInDegrees: 17,
+                    outerAngleInDegrees: 31,
+                    attenuationRadius: 17))
+            }
+            // Stage uplights breathe on the same beat,
+            // colour follows the slow back layer cycle.
+            for (index, up) in stageUps.enumerated()
+            where index < ClubScene.stageUpRig.count {
+                let spec = ClubScene.stageUpRig[index]
+                let pulse: Float = (fxStep + index) % 2 == 0
+                    ? 1.15 : 0.85
+                up.components.set(SpotLightComponent(
+                    color: layerColour(
+                        offset: Float(index) * 1.0),
+                    intensity: spec.intensity * pulse,
+                    innerAngleInDegrees: 24,
+                    outerAngleInDegrees: 42,
+                    attenuationRadius: 13))
             }
         }
     }
@@ -1286,10 +1683,26 @@ final class GameViewModel: NSObject, ObservableObject {
         // Creator preview moves in close so the look fills
         // the top half of the screen above the sheet.
         let layout = currentLayout
-        let distance = previewMode ? Float(3.4) : layout.cameraDistance
+        if isDriving {
+            // Chase camera: eases in behind the car and
+            // looks ahead of the nose. Drag still orbits,
+            // then the follow pulls it back behind.
+            let desiredYaw = -playerCar.heading - .pi / 2
+            var delta = desiredYaw - cameraYaw
+            while delta > .pi { delta -= 2 * .pi }
+            while delta < -.pi { delta += 2 * .pi }
+            cameraYaw += delta * 0.045
+            cameraPitch += (0.34 - cameraPitch) * 0.05
+        }
+        let distance = previewMode ? Float(3.4)
+            : isDriving ? Float(11.5) : layout.cameraDistance
         let pitch = previewMode ? Float(0.22) : cameraPitch
         let targetY: Float = previewMode ? 1.15 : 1.45
-        let target = SIMD3<Float>(playerPosition.x, targetY, playerPosition.z)
+        let lookAhead = isDriving
+            ? playerCar.forward * 2.2 : SIMD3<Float>.zero
+        let target = SIMD3<Float>(
+            playerPosition.x + lookAhead.x, targetY,
+            playerPosition.z + lookAhead.z)
         let offset = SIMD3<Float>(
             sin(cameraYaw) * cos(pitch),
             sin(pitch),
@@ -1375,6 +1788,10 @@ extension GameViewModel {
                      spawn: SIMD3<Float>, spawnYaw: Float) {
         guard !isSwitchingVenue, !previewMode,
               let root = sceneRoot else { return }
+        if isDriving {
+            showJobBanner("Park and get out of the car first.")
+            return
+        }
         if venue == currentVenue {
             // Menu tap on the current venue: back to its
             // door spawn, no reload.
@@ -1414,6 +1831,10 @@ extension GameViewModel {
                     loaded.holder.isEnabled = false
                     root.addChild(loaded.holder)
                     venueHolders[venue] = loaded.holder
+                    if venue == .street {
+                        cityEnvironment.applyTimeOfDay(
+                            to: loaded.holder)
+                    }
                     note = loaded.boundsNote
                 } else {
                     let fallback = VenueScene.makeFallbackRoom(
@@ -1449,7 +1870,10 @@ extension GameViewModel {
     }
 
     private func teleportPlayer(to spawn: SIMD3<Float>, yaw: Float) {
-        playerPosition = currentLayout.resolve(spawn)
+        playerPosition = currentLayout.resolve(
+            spawn,
+            extraColliders: currentVenue == .street
+                ? streetExtraColliders() : [])
         playerYaw = yaw
         // Camera behind the player, facing the way they face
         cameraYaw = yaw + .pi
@@ -1464,7 +1888,7 @@ extension GameViewModel {
 
     /// One visibility rule for every venue switch and for
     /// assets that finish loading after a switch. Club
-    /// crowd, tiles, beams, signs, props, club lights and
+    /// crowd, tiles, moving heads, signs, props, club lights and
     /// club cast show only in the club. Venue holders and
     /// venue cast show only in their venue. Venue lights
     /// show only outside the club.
@@ -1476,9 +1900,16 @@ extension GameViewModel {
             tile.isEnabled = inClub && !clubUSDZLoaded
         }
         for group in clubTileGroups { group.isEnabled = inClub }
-        for beam in beams { beam.isEnabled = inClub }
+        for head in movingHeads { head.isEnabled = inClub }
+        for pool in goboPools { pool.isEnabled = inClub }
         mirrorBall?.isEnabled = inClub && !clubUSDZLoaded
         for light in clubLights { light.isEnabled = inClub }
+        for up in stageUps { up.isEnabled = inClub }
+        for glow in platformGlows { glow.isEnabled = inClub }
+        for halo in ledHalos { halo.isEnabled = inClub }
+        for streak in reflections { streak.isEnabled = inClub }
+        for panel in strobes { panel.isEnabled = inClub }
+        for panel in blinders { panel.isEnabled = inClub }
         for entity in crowdEntities { entity.isEnabled = inClub }
         for entity in clubPropEntities { entity.isEnabled = inClub }
         for sign in signEntities.values { sign.isEnabled = inClub }
@@ -1487,6 +1918,10 @@ extension GameViewModel {
         }
         checkpointMarker?.isEnabled = inClub && bottleRouteActive
         venueLights?.isEnabled = !inClub
+            && currentVenue != .street
+            && currentVenue != .rooftop
+        traffic.root.isEnabled = currentVenue == .street
+        playerCar.root.isEnabled = currentVenue == .street
         for (venue, holder) in venueHolders {
             holder.isEnabled = venue == currentVenue
         }
@@ -1542,8 +1977,9 @@ extension GameViewModel {
                 brain.walking = false
                 let toPlayer = playerPosition - brain.position
                 brain.yaw = atan2(toPlayer.x, toPlayer.z)
-                brain.rig.show(.idle)
-            } else if playerDancing {
+                brain.rig.show(npc.carriesSign
+                    ? .signWalk : .idle)
+            } else if playerDancing && !npc.carriesSign {
                 brain.walking = false
                 brain.rig.show(.dance)
             } else if placement.behaviour == .wander,
@@ -1551,6 +1987,15 @@ extension GameViewModel {
                 if brain.walking {
                     let target = placement.waypoints[
                         brain.waypointIndex % placement.waypoints.count]
+                    while brain.pathIndex < brain.path.count - 1
+                        && simd_distance(
+                            brain.path[brain.pathIndex],
+                            brain.position) < 0.4 {
+                        brain.pathIndex += 1
+                    }
+                    let stepTarget = brain.pathIndex
+                        < brain.path.count
+                        ? brain.path[brain.pathIndex] : target
                     let toTarget = target - brain.position
                     let distance = simd_length(
                         SIMD2<Float>(toTarget.x, toTarget.z))
@@ -1561,9 +2006,25 @@ extension GameViewModel {
                             + Float.random(in: 2...6)
                         brain.rig.show(.idle)
                     } else {
-                        let direction = toTarget / distance
-                        brain.position = layout.resolve(
-                            brain.position + direction * 1.2 * dt)
+                        let people = peoplePositions(
+                            excludingNPC: npc.id,
+                            includePlayer: true)
+                        let toStep = stepTarget - brain.position
+                        let stepLength = simd_length(
+                            SIMD2<Float>(toStep.x, toStep.z))
+                        let direction = stepLength < 1.2
+                            ? toStep / max(stepLength, 0.001)
+                            : layout.steer(
+                                from: brain.position,
+                                toward: stepTarget,
+                                people: people)
+                        brain.position = layout.move(
+                            from: brain.position,
+                            delta: direction * 1.2 * dt,
+                            people: people,
+                            extraColliders:
+                                currentVenue == .street
+                                ? streetExtraColliders() : [])
                         brain.yaw = atan2(direction.x, direction.z)
                         brain.rig.show(.walk)
                     }
@@ -1571,6 +2032,12 @@ extension GameViewModel {
                     brain.rig.show(.idle)
                     if elapsed >= brain.pauseUntil {
                         brain.walking = true
+                        let target = placement.waypoints[
+                            brain.waypointIndex
+                                % placement.waypoints.count]
+                        brain.path = layout.path(
+                            from: brain.position, to: target)
+                        brain.pathIndex = 0
                     }
                 }
             } else {
@@ -1584,7 +2051,9 @@ extension GameViewModel {
                     + Float(brain.waypointIndex))) * 0.05
             }
             brain.rig.root.position = SIMD3<Float>(
-                brain.position.x, bob, brain.position.z)
+                brain.position.x,
+                layout.groundHeight(at: brain.position) + bob,
+                brain.position.z)
             brain.rig.root.orientation = simd_quatf(
                 angle: brain.yaw, axis: SIMD3<Float>(0, 1, 0))
             venueNPCBrains[npc.id] = brain
@@ -1885,5 +2354,208 @@ extension GameViewModel {
     private func showJobBanner(_ text: String) {
         jobBanner = text
         jobBannerEndsAt = elapsed + 6
+    }
+}
+
+// MARK: - Car ownership and driving
+
+extension GameViewModel {
+
+    var activeCarKind: PlayerCarKind? { playerCar.activeKind }
+
+    func ownsCar(_ kind: PlayerCarKind) -> Bool {
+        playerCar.owns(kind)
+    }
+
+    /// Street dynamic colliders for walking and NPCs:
+    /// moving traffic plus showroom and owned cars.
+    func streetExtraColliders() -> [Collider] {
+        traffic.dynamicColliders + playerCar.colliders()
+    }
+
+    /// Buy from the dealership sheet. Wallet first,
+    /// then delivery to the Velvet Auto bay.
+    func buyCar(_ kind: PlayerCarKind) -> String {
+        if ownsCar(kind) {
+            return deliverCar(kind)
+        }
+        guard spendCoins(kind.price,
+                         label: "Bought \(kind.title)") else {
+            return "Not enough coins. \(kind.title) costs "
+                + "\(kind.price), you have \(coins). "
+                + "Club jobs pay 50 to 240 a shift."
+        }
+        playerCar.recordPurchase(kind)
+        ownedCarName = kind.title
+        Task { @MainActor in
+            await playerCar.reloadOwnedCar()
+        }
+        showJobBanner(
+            "\(kind.title) delivered to the Velvet Auto bay, "
+            + "east end of the street. Walk up and tap Enter Car.")
+        return "Bought \(kind.title). It is waiting at the "
+            + "Velvet Auto bay at the east end, gold ring "
+            + "under it."
+    }
+
+    /// Bring an owned car back to the delivery bay.
+    /// Refused while driving another car.
+    func deliverCar(_ kind: PlayerCarKind) -> String {
+        guard ownsCar(kind) else {
+            return "You do not own the \(kind.title) yet."
+        }
+        guard !isDriving else {
+            return "Park and get out first."
+        }
+        playerCar.deliver(kind)
+        ownedCarName = kind.title
+        Task { @MainActor in
+            await playerCar.reloadOwnedCar()
+        }
+        return "\(kind.title) is at the Velvet Auto bay, "
+            + "east end of the street."
+    }
+
+    /// Enter Car prompt when standing by the owned car,
+    /// View prompt by a showroom car. Street only.
+    func updateCarPrompts() {
+        guard currentVenue == .street, !isSeated,
+              !previewMode, !isSwitchingVenue else {
+            if !nearbyCarLabel.isEmpty { nearbyCarLabel = "" }
+            if nearbyShowroomKind != nil {
+                nearbyShowroomKind = nil
+            }
+            return
+        }
+        let label = playerCar.isNearOwnedCar(playerPosition)
+            ? "Enter Car" : ""
+        if label != nearbyCarLabel { nearbyCarLabel = label }
+        let showroom = label.isEmpty
+            ? playerCar.nearbyDisplayCar(to: playerPosition)
+            : nil
+        if showroom != nearbyShowroomKind {
+            nearbyShowroomKind = showroom
+        }
+    }
+
+    func enterCar() {
+        guard currentVenue == .street, !isDriving,
+              playerCar.activeKind != nil,
+              playerCar.isNearOwnedCar(playerPosition)
+        else { return }
+        if isSeated { standUp() }
+        isDriving = true
+        danceEndsAt = -1
+        stickVector = .zero
+        driveThrottle = 0
+        driveBrake = 0
+        driveSteerButtons = 0
+        nearbyCarLabel = ""
+        nearbyShowroomKind = nil
+        nearbyDoorLabel = ""
+        nearbyDoor = nil
+        nearbySeatLabel = ""
+        playerPosition = playerCar.position
+        playerYaw = playerCar.driverYaw
+        cameraYaw = -playerCar.heading - .pi / 2
+        cameraPitch = 0.34
+        showJobBanner(
+            "Driving \(ownedCarName). Gas, brake and "
+            + "steering on screen, horn and lights too.")
+    }
+
+    /// Park and get out. Only at a standstill, lands
+    /// beside the driver door on open floor.
+    func exitCar() {
+        guard isDriving else { return }
+        guard abs(playerCar.speed) < 0.5 else {
+            showJobBanner("Stop the car before getting out.")
+            return
+        }
+        playerCar.park()
+        isDriving = false
+        driveThrottle = 0
+        driveBrake = 0
+        driveSteerButtons = 0
+        stickVector = .zero
+        drivingSpeedKmh = 0
+        drivingGear = "P"
+        var landed: SIMD3<Float>?
+        for candidate in playerCar.exitCandidates {
+            let resolved = currentLayout.resolve(
+                candidate, people: peoplePositions(),
+                extraColliders: streetExtraColliders())
+            if simd_distance(resolved, candidate) < 0.2 {
+                landed = resolved
+                break
+            }
+        }
+        playerPosition = landed ?? currentLayout.resolve(
+            playerCar.exitCandidates[0],
+            people: peoplePositions(),
+            extraColliders: streetExtraColliders())
+        playerYaw = playerCar.driverYaw
+        playerRig.show(.idle)
+        showJobBanner(
+            "Parked. \(ownedCarName) stays here, gold ring "
+            + "under it.")
+    }
+
+    func honkCar() {
+        guard isDriving else { return }
+        cityAudio.honk(volume: 1)
+    }
+
+    func toggleHeadlights() {
+        guard isDriving else { return }
+        headlightsOn.toggle()
+        playerCar.headlightsOn = headlightsOn
+        playerCar.applyHeadlights()
+    }
+
+    /// Driving frame: pedals and steering in, physics
+    /// and collision in PlayerCarSystem, player seated
+    /// in the cabin, HUD speed and gear out. Traffic
+    /// already brakes for playerPosition, which is the
+    /// car centre while driving.
+    func updateDriving(dt: Float) {
+        nearbySeatLabel = ""
+        nearbyDoorLabel = ""
+        nearbyDoor = nil
+        // Thumbstick steers, pedals drive. Stick up is
+        // gas and stick down is brake as a fallback.
+        let steer = max(-1, min(1,
+            stickVector.x + driveSteerButtons))
+        let throttle = max(driveThrottle,
+                           max(0, -stickVector.y))
+        let brake = max(driveBrake,
+                        max(0, stickVector.y))
+        let collided = playerCar.updateDriving(
+            dt: dt, throttle: throttle, brake: brake,
+            steer: steer, layout: currentLayout,
+            people: peoplePositions(),
+            trafficColliders: traffic.dynamicColliders)
+        if collided && abs(playerCar.speed) < 0.1 {
+            showJobBanner(
+                "Blocked. Reverse out or steer around.")
+        }
+        playerPosition = playerCar.position
+        playerYaw = playerCar.driverYaw
+        let kmh = Int((abs(playerCar.speed) * 3.6).rounded())
+        if kmh != drivingSpeedKmh { drivingSpeedKmh = kmh }
+        let gear = playerCar.speed < -0.2 ? "R"
+            : playerCar.speed > 0.2 ? "D" : "N"
+        if gear != drivingGear { drivingGear = gear }
+        playerRig.show(.sit)
+        playerRig.root.position = playerCar.driverSeatPosition
+        playerRig.root.orientation = simd_quatf(
+            angle: playerYaw, axis: SIMD3<Float>(0, 1, 0))
+        playerMarker?.position = SIMD3<Float>(
+            playerPosition.x, 0.06, playerPosition.z)
+        // Persist the parked spot as we go, cheap and
+        // only while the car actually moves.
+        if abs(playerCar.speed) > 0.2 {
+            playerCar.save()
+        }
     }
 }

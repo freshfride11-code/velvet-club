@@ -60,7 +60,7 @@ enum NPCData {
             bodyColor: UIColor(red: 0.55, green: 0.25, blue: 0.85, alpha: 1),
             skinColor: UIColor(red: 0.92, green: 0.72, blue: 0.55, alpha: 1),
             hairColor: UIColor(red: 0.45, green: 0.25, blue: 0.10, alpha: 1),
-            homePosition: SIMD3<Float>(-15.8, 0, -3.4), facingYaw: -1.2, model: .f2, dancesOnFloor: false, carriesSign: true,
+            homePosition: SIMD3<Float>(10.8, 0, 3), facingYaw: -1.2, model: .f2, dancesOnFloor: false, carriesSign: true,
             replies: [
                 "The bartender remembers everyone's order. Test him.",
                 "I am deciding between one more song and calling it a night. One more song is winning.",
@@ -71,7 +71,7 @@ enum NPCData {
             bodyColor: UIColor(red: 0.10, green: 0.65, blue: 0.45, alpha: 1),
             skinColor: UIColor(red: 0.40, green: 0.26, blue: 0.17, alpha: 1),
             hairColor: UIColor(red: 0.05, green: 0.05, blue: 0.05, alpha: 1),
-            homePosition: SIMD3<Float>(-15.8, 0, 2.8), facingYaw: -1.4, model: .m2, dancesOnFloor: false, carriesSign: false,
+            homePosition: SIMD3<Float>(-14.6, 0, 2.8), facingYaw: -1.4, model: .m2, dancesOnFloor: false, carriesSign: false,
             replies: [
                 "I used to DJ nights like this. Now I just judge the transitions quietly.",
                 "That drop was clean. Whoever is on tonight knows the room.",
@@ -82,7 +82,7 @@ enum NPCData {
             bodyColor: UIColor(red: 0.95, green: 0.55, blue: 0.15, alpha: 1),
             skinColor: UIColor(red: 0.96, green: 0.78, blue: 0.62, alpha: 1),
             hairColor: UIColor(red: 0.85, green: 0.70, blue: 0.35, alpha: 1),
-            homePosition: SIMD3<Float>(13.8, 0, -3), facingYaw: 1.1, model: .f1, dancesOnFloor: false, carriesSign: true,
+            homePosition: SIMD3<Float>(-12.8, 0, -7.6), facingYaw: 1.1, model: .f1, dancesOnFloor: false, carriesSign: true,
             replies: [
                 "We booked this table for a birthday. Half the group is still on the floor.",
                 "The view from here is the whole point. You see everyone arrive.",
@@ -93,7 +93,7 @@ enum NPCData {
             bodyColor: UIColor(red: 0.90, green: 0.80, blue: 0.20, alpha: 1),
             skinColor: UIColor(red: 0.62, green: 0.42, blue: 0.28, alpha: 1),
             hairColor: UIColor(red: 0.10, green: 0.08, blue: 0.06, alpha: 1),
-            homePosition: SIMD3<Float>(5.4, 0, -8.6), facingYaw: 2.8, model: .m1, dancesOnFloor: false, carriesSign: false,
+            homePosition: SIMD3<Float>(5.4, 0, -7.8), facingYaw: 2.8, model: .m1, dancesOnFloor: false, carriesSign: false,
             replies: [
                 "Stand here long enough and you feel the bass in your ribs. Best spot in the room.",
                 "I am learning to DJ. Watching a real set up close is the whole education.",
@@ -132,7 +132,7 @@ enum NPCData {
         bodyColor: UIColor(red: 0.20, green: 0.35, blue: 0.70, alpha: 1),
         skinColor: UIColor(red: 0.85, green: 0.62, blue: 0.45, alpha: 1),
         hairColor: UIColor(red: 0.30, green: 0.18, blue: 0.08, alpha: 1),
-        homePosition: SIMD3<Float>(14, 0, 1.2), facingYaw: -Float.pi / 2,
+        homePosition: SIMD3<Float>(14, 0, 0.8), facingYaw: -Float.pi / 2,
         model: .m2, dancesOnFloor: false, carriesSign: false,
         replies: [
             "Boutique first, club after. That is the order on this street.",
@@ -145,7 +145,7 @@ enum NPCData {
         bodyColor: UIColor(red: 0.15, green: 0.70, blue: 0.55, alpha: 1),
         skinColor: UIColor(red: 0.92, green: 0.72, blue: 0.55, alpha: 1),
         hairColor: UIColor(red: 0.55, green: 0.30, blue: 0.12, alpha: 1),
-        homePosition: SIMD3<Float>(-5, 0, -8.2), facingYaw: 0.3,
+        homePosition: SIMD3<Float>(3.5, 0, -10.65), facingYaw: 0,
         model: .f1, dancesOnFloor: false, carriesSign: false,
         replies: [
             "You found the roof. Good.",
@@ -158,7 +158,7 @@ enum NPCData {
         bodyColor: UIColor(red: 0.95, green: 0.60, blue: 0.15, alpha: 1),
         skinColor: UIColor(red: 0.45, green: 0.30, blue: 0.20, alpha: 1),
         hairColor: UIColor(red: 0.06, green: 0.05, blue: 0.05, alpha: 1),
-        homePosition: SIMD3<Float>(10, 0, 0), facingYaw: -0.8,
+        homePosition: SIMD3<Float>(11.6, 0, 0), facingYaw: -0.8,
         model: .m1, dancesOnFloor: false, carriesSign: false,
         replies: [
             "Cabana side is calmer. Bar side is where the stories start.",
@@ -171,7 +171,7 @@ enum NPCData {
         bodyColor: UIColor(red: 0.85, green: 0.65, blue: 0.10, alpha: 1),
         skinColor: UIColor(red: 0.58, green: 0.38, blue: 0.25, alpha: 1),
         hairColor: UIColor(red: 0.08, green: 0.05, blue: 0.05, alpha: 1),
-        homePosition: SIMD3<Float>(-7, 0, 3.5), facingYaw: 1.2,
+        homePosition: SIMD3<Float>(-9.9, 0, 0), facingYaw: -Float.pi / 2,
         model: .f2, dancesOnFloor: false, carriesSign: false,
         replies: [
             "The mannequins in the middle change every week. I check every week.",
@@ -184,7 +184,7 @@ enum NPCData {
         bodyColor: UIColor(red: 0.25, green: 0.25, blue: 0.30, alpha: 1),
         skinColor: UIColor(red: 0.96, green: 0.78, blue: 0.62, alpha: 1),
         hairColor: UIColor(red: 0.70, green: 0.55, blue: 0.30, alpha: 1),
-        homePosition: SIMD3<Float>(2.5, 0, -6.2), facingYaw: 0,
+        homePosition: SIMD3<Float>(-7.2, 0, -7.55), facingYaw: 0,
         model: .m1, dancesOnFloor: false, carriesSign: false,
         replies: [
             "Let me look at you. Okay, we can work with this.",
@@ -210,7 +210,7 @@ enum NPCData {
         bodyColor: UIColor(red: 0.95, green: 0.92, blue: 0.88, alpha: 1),
         skinColor: UIColor(red: 0.50, green: 0.33, blue: 0.22, alpha: 1),
         hairColor: UIColor(red: 0.07, green: 0.05, blue: 0.05, alpha: 1),
-        homePosition: SIMD3<Float>(-0.8, 0, -10.6), facingYaw: Float.pi / 2,
+        homePosition: SIMD3<Float>(-0.45, 0, 3.4), facingYaw: Float.pi,
         model: .f2, dancesOnFloor: false, carriesSign: false,
         replies: [
             "We picked this chapel because the street outside is where we met.",
@@ -223,7 +223,7 @@ enum NPCData {
         bodyColor: UIColor(red: 0.12, green: 0.14, blue: 0.25, alpha: 1),
         skinColor: UIColor(red: 0.78, green: 0.56, blue: 0.40, alpha: 1),
         hairColor: UIColor(red: 0.15, green: 0.10, blue: 0.07, alpha: 1),
-        homePosition: SIMD3<Float>(0.8, 0, -10.6), facingYaw: -Float.pi / 2,
+        homePosition: SIMD3<Float>(0.45, 0, 3.4), facingYaw: Float.pi,
         model: .m2, dancesOnFloor: false, carriesSign: false,
         replies: [
             "I rehearsed my lines all week. I will still forget one.",
@@ -236,7 +236,7 @@ enum NPCData {
         bodyColor: UIColor(red: 0.30, green: 0.20, blue: 0.45, alpha: 1),
         skinColor: UIColor(red: 0.65, green: 0.45, blue: 0.32, alpha: 1),
         hairColor: UIColor(red: 0.40, green: 0.40, blue: 0.42, alpha: 1),
-        homePosition: SIMD3<Float>(0, 0, -12), facingYaw: 0,
+        homePosition: SIMD3<Float>(0.9, 0, -12.35), facingYaw: 0,
         model: .m1, dancesOnFloor: false, carriesSign: false,
         replies: [
             "Welcome in. Love brought you, or curiosity?",
