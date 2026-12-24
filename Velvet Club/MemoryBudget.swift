@@ -7,11 +7,14 @@
 //  os_proc_available_memory() is the live budget. Optional
 //  streaming (cast walks, signwalk, effects, extra traffic)
 //  must stop while that budget is still above the kill line.
+//  Floors come from the active device TierBudget.
 //
 
+import Darwin
 import Foundation
 import os
 
+@MainActor
 enum MemoryBudget {
 
     /// Bytes of headroom that must remain before an optional
@@ -29,23 +32,24 @@ enum MemoryBudget {
         case streetTraffic
         /// Sign boards and table props.
         case clubProps
+    }
 
-        var floorBytes: Int {
-            switch self {
-            case .essential: return 80 * 1_048_576
-            case .castIdle: return 140 * 1_048_576
-            case .secondaryAnimation: return 180 * 1_048_576
-            case .effects: return 160 * 1_048_576
-            case .streetTraffic: return 150 * 1_048_576
-            case .clubProps: return 140 * 1_048_576
-            }
-        }
+    static var availableFloorMB: Int {
+        DeviceProfile.budget.availableMemoryFloorMB
+    }
+
+    static var emergencyShedMB: Int {
+        DeviceProfile.budget.emergencyShedMB
+    }
+
+    static var steadyFootprintTargetMB: Int {
+        DeviceProfile.budget.steadyFootprintTargetMB
     }
 
     /// Remaining bytes this process may still allocate
     /// before iOS Jetsam. Zero means the API is unavailable
     /// or already exhausted; callers treat zero as "unknown"
-    /// and fall back to the resident watermark.
+    /// and fall back to the footprint watermark.
     static func availableBytes() -> Int {
         Int(os_proc_available_memory())
     }
@@ -54,14 +58,58 @@ enum MemoryBudget {
         Double(availableBytes()) / 1_048_576
     }
 
-    /// True when optional work may proceed. A missing API
-    /// reading does not fail open into unlimited streaming:
-    /// the resident watermark still has to stay under 420 MB.
-    static func allows(_ stage: Stage, residentMB: Double) -> Bool {
-        let available = availableBytes()
-        if available > 0 {
-            return available >= stage.floorBytes
+    /// Jetsam-facing footprint from `TASK_VM_INFO`.
+    /// `phys_footprint` is the value iOS compares against
+    /// the process limit. `resident_size` under-reports
+    /// compressed and IOKit mappings.
+    static func physFootprintMB() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<task_vm_info_data_t>.size
+                / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(
+                to: integer_t.self, capacity: Int(count)) { rebound in
+                task_info(mach_task_self_,
+                          task_flavor_t(TASK_VM_INFO),
+                          rebound, &count)
+            }
         }
-        return residentMB > 0 && residentMB < 420
+        guard result == KERN_SUCCESS else { return 0 }
+        return Double(info.phys_footprint) / 1_048_576
+    }
+
+    /// True when optional work may proceed. Headroom must
+    /// stay above the tier floor, and footprint must stay
+    /// under the tier steady target.
+    static func allows(_ stage: Stage, footprintMB: Double) -> Bool {
+        if PerformanceGovernor.shared.pauseBackgroundStreaming,
+           stage != .essential {
+            return false
+        }
+        let available = availableBytes()
+        let floorMB = Double(availableFloorMB)
+        if available > 0 {
+            if Double(available) / 1_048_576 < floorMB {
+                return false
+            }
+        } else if footprintMB > 0,
+                  footprintMB >= Double(steadyFootprintTargetMB) {
+            return false
+        }
+        if footprintMB > 0,
+           footprintMB >= Double(steadyFootprintTargetMB),
+           stage != .essential {
+            return false
+        }
+        return true
+    }
+
+    static func shouldEmergencyShed(footprintMB: Double) -> Bool {
+        let available = availableMemoryMB()
+        if available > 0, available < Double(emergencyShedMB) {
+            return true
+        }
+        return footprintMB >= Double(steadyFootprintTargetMB) * 1.15
     }
 }

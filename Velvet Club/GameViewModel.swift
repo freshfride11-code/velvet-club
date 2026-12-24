@@ -228,9 +228,10 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var nearestNPCName: String = ""
     @Published var nearestStage: String = "Stranger"
     @Published var framesPerSecond: Int = 0
-    /// Frame cap: display link preferred range asks
-    /// for 30 Hz. No software gate in step().
-    let frameRateCap = 30
+    /// Frame cap from the active device tier and thermal
+    /// overlay. iPhone 14 Pro Max is Medium, 30 Hz.
+    var frameRateCap: Int { PerformanceGovernor.shared.effectiveFPS }
+    @Published var deviceTierLabel: String = DeviceProfile.hudLabel
     @Published var showChat: Bool = false
     @Published var emoteVisible: Bool = false
     @Published var isLoadingAssets: Bool = true
@@ -490,6 +491,13 @@ final class GameViewModel: NSObject, ObservableObject {
             selector: #selector(handleMemoryWarning),
             name: UIApplication.didReceiveMemoryWarningNotification,
             object: nil)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleThermalChange),
+            name: ProcessInfo.thermalStateDidChangeNotification,
+            object: nil)
+        PerformanceGovernor.shared.start()
+        deviceTierLabel = DeviceProfile.hudLabel
         startLoop()
     }
 
@@ -511,6 +519,18 @@ final class GameViewModel: NSObject, ObservableObject {
     @objc private nonisolated func handleMemoryWarning() {
         runOnMainActor {
             self.trimResidencyForMemoryWarning()
+        }
+    }
+
+    /// Thermal notifications arrive on the main thread,
+    /// but Swift 6 still treats `#selector` as
+    /// `nonisolated`. Hop before touching the governor,
+    /// display link, or Metal layers.
+    @objc private nonisolated func handleThermalChange() {
+        runOnMainActor {
+            PerformanceGovernor.shared.handleThermalChange()
+            self.applyFrameRateCap()
+            self.deviceTierLabel = DeviceProfile.hudLabel
         }
     }
 
@@ -569,6 +589,7 @@ final class GameViewModel: NSObject, ObservableObject {
         if let sceneRoot { return sceneRoot }
         let root = ClubScene.build()
         sceneRoot = root
+        RenderScale.applyToVisibleMetalLayers()
         proceduralClub = root.findEntity(named: "proceduralClub")
         collectEffects(in: root)
 
@@ -829,7 +850,7 @@ final class GameViewModel: NSObject, ObservableObject {
 
     private func hasMemoryHeadroom(
         for stage: MemoryBudget.Stage) -> Bool {
-        MemoryBudget.allows(stage, residentMB: residentMemoryMB())
+        MemoryBudget.allows(stage, footprintMB: physFootprintMB())
     }
 
     /// Drops lasers and layered lights under memory
@@ -860,6 +881,14 @@ final class GameViewModel: NSObject, ObservableObject {
     /// check this watermark before adding residency:
     /// optional streams defer under pressure,
     /// exactly like a streaming pool budget.
+    /// Jetsam footprint in MB (`phys_footprint`).
+    /// Breadcrumbs persist this instead of resident_size.
+    func physFootprintMB() -> Double {
+        let footprint = MemoryBudget.physFootprintMB()
+        if footprint > 0 { return footprint }
+        return residentMemoryMB()
+    }
+
     func residentMemoryMB() -> Double {
         var info = mach_task_basic_info()
         var count = mach_msg_type_number_t(
@@ -885,8 +914,10 @@ final class GameViewModel: NSObject, ObservableObject {
         let defaults = UserDefaults.standard
         defaults.set(stage, forKey: "vc.loading.stage")
         defaults.set(progress, forKey: "vc.loading.progress")
-        defaults.set(residentMemoryMB(),
+        defaults.set(physFootprintMB(),
                      forKey: "vc.loading.mb")
+        defaults.set(MemoryBudget.availableMemoryMB(),
+                     forKey: "vc.loading.availableMB")
         defaults.synchronize()
     }
 
@@ -1104,11 +1135,11 @@ final class GameViewModel: NSObject, ObservableObject {
 
             // Cast one by one behind gameplay, idle then
             // walk or signWalk, animation separated.
-            let sortedCast = NPCData.all.sorted { a, b in
+            let sortedCast = Array(NPCData.all.sorted { a, b in
                 simd_distance(a.homePosition, playerPosition)
                     < simd_distance(b.homePosition,
                                     playerPosition)
-            }
+            }.prefix(DeviceProfile.budget.maxHeroNPCs))
             var castCount = 0
             for npc in sortedCast {
                 guard stillLaunchClub(generation) else { return }
@@ -1201,7 +1232,8 @@ final class GameViewModel: NSObject, ObservableObject {
                 false, forKey: "vc.loading.incomplete")
             UserDefaults.standard.synchronize()
             assetStatus = "\(clubNote), cast \(castCount), "
-                + "\(Int(residentMemoryMB())) MB"
+                + "\(Int(physFootprintMB())) MB footprint, "
+                + "\(Int(availableMemoryMB())) MB headroom"
         }
     }
 
@@ -1811,12 +1843,16 @@ final class GameViewModel: NSObject, ObservableObject {
 
     private func startLoop() {
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
-        // 30 FPS cap via preferred range only. The
-        // software gate from the crashing build is gone.
-        link.preferredFrameRateRange = CAFrameRateRange(
-            minimum: 30, maximum: 30, preferred: 30)
+        applyFrameRateCap(on: link)
         link.add(to: .main, forMode: .common)
         displayLink = link
+    }
+
+    private func applyFrameRateCap(on link: CADisplayLink? = nil) {
+        let cap = Float(PerformanceGovernor.shared.effectiveFPS)
+        let target = link ?? displayLink
+        target?.preferredFrameRateRange = CAFrameRateRange(
+            minimum: cap, maximum: cap, preferred: cap)
     }
 
     @objc private func step(_ link: CADisplayLink) {
@@ -1839,6 +1875,13 @@ final class GameViewModel: NSObject, ObservableObject {
         // one step, so a hitch cannot tunnel movement.
         let dt = Float(min(rawDt, 1.0 / 20.0))
         elapsed += dt
+        PerformanceGovernor.shared.tickNominalHold()
+        applyFrameRateCap()
+        if MemoryBudget.shouldEmergencyShed(
+            footprintMB: physFootprintMB()),
+           !memoryPressureActive {
+            trimResidencyForMemoryWarning()
+        }
 
         if isLoadingAssets {
             // Loading screen holds input and gameplay
@@ -2190,6 +2233,21 @@ final class GameViewModel: NSObject, ObservableObject {
         }
     }
 
+    /// LED tile cadence: Medium 2 Hz, Low 1 Hz, Safe
+    /// static. High and Ultra keep the authored beat.
+    private static func tileUpdateInterval() -> Float {
+        switch DeviceProfile.detectedTier {
+        case .ultra, .high:
+            return 0.28
+        case .medium:
+            return 0.5
+        case .low:
+            return 1.0
+        case .safe:
+            return 60
+        }
+    }
+
     /// Animated dance floor, moving heads, lasers, pulsing
     /// lights. Tile colours step a few times a second, spot
     /// targets and laser sweeps move every frame,
@@ -2201,7 +2259,7 @@ final class GameViewModel: NSObject, ObservableObject {
         // Their entities are hidden outside the club too.
         guard currentVenue == .club else { return }
         if elapsed >= nextTileChangeAt {
-            nextTileChangeAt = elapsed + 0.28
+            nextTileChangeAt = elapsed + Self.tileUpdateInterval()
             fxStep += 1
             let palette = ClubScene.tilePalette
             // Procedural tiles, fallback room only
@@ -2816,10 +2874,11 @@ extension GameViewModel {
             if clubResidencyUnloaded {
                 unloadClubResidencyForStreet()
             }
+            let movingCap = DeviceProfile.budget.maxMovingTrafficCars
             persistVenueBreadcrumb(
-                "Street traffic: first wave of 6")
+                "Street traffic: first wave of \(min(6, movingCap))")
             await traffic.loadMovingWave(
-                limit: 6, staggerMs: 120,
+                limit: min(6, movingCap), staggerMs: 120,
                 breadcrumb: breadcrumb,
                 shouldContinue: shouldContinue)
             guard shouldContinue() else { return }
@@ -2832,7 +2891,8 @@ extension GameViewModel {
             if !memoryPressureActive,
                hasMemoryHeadroom(for: .streetTraffic) {
                 await traffic.loadMovingWave(
-                    limit: Int.max, staggerMs: 350,
+                    limit: DeviceProfile.budget.maxMovingTrafficCars,
+                    staggerMs: 350,
                     breadcrumb: breadcrumb,
                     shouldContinue: shouldContinue)
             }
@@ -2857,7 +2917,8 @@ extension GameViewModel {
                 "Street traffic: complete")
             clearVenueBreadcrumb()
             assetStatus = "Velvet Street, traffic "
-                + "resident, \(Int(residentMemoryMB())) MB"
+                + "resident, \(Int(physFootprintMB())) MB footprint, "
+                + "\(Int(availableMemoryMB())) MB headroom"
         }
     }
 
@@ -2910,7 +2971,8 @@ extension GameViewModel {
                 return heightScales[
                     index % heightScales.count]
             }
-            for npc in NPCData.all {
+            let heroCap = DeviceProfile.budget.maxHeroNPCs
+            for npc in NPCData.all.prefix(heroCap) {
                 guard stillClub() else { return }
                 persistVenueBreadcrumb(
                     "Club return cast idle: "
@@ -2932,7 +2994,7 @@ extension GameViewModel {
                 try? await Task.sleep(
                     nanoseconds: 100_000_000)
             }
-            for npc in NPCData.all {
+            for npc in NPCData.all.prefix(heroCap) {
                 guard stillClub() else { return }
                 let stem = npc.carriesSign
                     ? "signwalk" : "walk"
@@ -2967,7 +3029,8 @@ extension GameViewModel {
             persistVenueBreadcrumb("Club return: complete")
             clearVenueBreadcrumb()
             assetStatus = "Velvet Club, cast resident, "
-                + "\(Int(residentMemoryMB())) MB"
+                + "\(Int(physFootprintMB())) MB footprint, "
+                + "\(Int(availableMemoryMB())) MB headroom"
         }
     }
 
@@ -3003,7 +3066,10 @@ extension GameViewModel {
         }
         for group in clubTileGroups { group.isEnabled = inClub }
         for head in movingHeads { head.isEnabled = inClub }
-        for pivot in laserPivots { pivot.isEnabled = inClub }
+        let laserCap = PerformanceGovernor.shared.effectiveLasers
+        for (index, pivot) in laserPivots.enumerated() {
+            pivot.isEnabled = inClub && index < laserCap
+        }
         mirrorBall?.isEnabled = inClub && !clubUSDZLoaded
         for light in clubLights { light.isEnabled = inClub }
         for up in stageUps { up.isEnabled = inClub }
@@ -3048,7 +3114,8 @@ extension GameViewModel {
         }
         let generation = venueNPCLoadGeneration
         Task { @MainActor in
-            for placement in layout.npcPlacements {
+            let heroCap = DeviceProfile.budget.maxHeroNPCs
+            for placement in layout.npcPlacements.prefix(heroCap) {
                 let npc = placement.npc
                 guard generation == venueNPCLoadGeneration,
                       currentVenue == venue,
@@ -3072,7 +3139,7 @@ extension GameViewModel {
                 try? await Task.sleep(nanoseconds: 150_000_000)
             }
             try? await Task.sleep(nanoseconds: 400_000_000)
-            for placement in layout.npcPlacements {
+            for placement in layout.npcPlacements.prefix(heroCap) {
                 let npc = placement.npc
                 guard generation == venueNPCLoadGeneration,
                       currentVenue == venue,

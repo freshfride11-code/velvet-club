@@ -56,6 +56,7 @@ enum RooftopFire {
 
     /// Release strong refs so the rooftop holder frees
     /// when the venue unloads.
+    @MainActor
     static func uninstall() {
         lights = []
         lastIntensityBucket = []
@@ -63,6 +64,7 @@ enum RooftopFire {
     }
 
     /// Flicker the pit lights. No-op until install has run.
+    @MainActor
     static func update(elapsed: Float, venue: Venue) {
         guard venue == .rooftop else { return }
         if lastIntensityBucket.count != lights.count {
@@ -92,6 +94,7 @@ enum RooftopFire {
         walk(root)
     }
 
+    @MainActor
     private static func makeFlameEmitter() -> Entity {
         let entity = Entity()
         entity.name = "rooftopFlameParticles"
@@ -102,10 +105,12 @@ enum RooftopFire {
         particles.birthDirection = .local
         particles.emissionDirection = SIMD3<Float>(0, 1, 0)
         particles.speed = 0.42
-        particles.mainEmitter.birthRate = 70
+        let ember = DeviceProfile.budget.emberScale
+            * PerformanceGovernor.shared.effectsScale
+        particles.mainEmitter.birthRate = 70 * ember
         particles.mainEmitter.lifeSpan = 0.72
         particles.mainEmitter.lifeSpanVariation = 0.18
-        particles.mainEmitter.birthRateVariation = 12
+        particles.mainEmitter.birthRateVariation = 12 * ember
         particles.mainEmitter.size = 0.07
         particles.mainEmitter.sizeVariation = 0.025
         particles.mainEmitter.sizeMultiplierAtEndOfLifespan = 0.15
@@ -122,6 +127,7 @@ enum RooftopFire {
         return entity
     }
 
+    @MainActor
     private static func makeEmberEmitter() -> Entity {
         let entity = Entity()
         entity.name = "rooftopEmberParticles"
@@ -133,7 +139,9 @@ enum RooftopFire {
         particles.birthDirection = .local
         particles.emissionDirection = SIMD3<Float>(0, 1, 0)
         particles.speed = 0.28
-        particles.mainEmitter.birthRate = 18
+        let ember = DeviceProfile.budget.emberScale
+            * PerformanceGovernor.shared.effectsScale
+        particles.mainEmitter.birthRate = 18 * ember
         particles.mainEmitter.lifeSpan = 1.1
         particles.mainEmitter.size = 0.018
         particles.mainEmitter.sizeVariation = 0.008

@@ -242,6 +242,15 @@ def check_swift() -> dict:
         ],
         "MemoryBudget.swift": [
             "os_proc_available_memory",
+            "phys_footprint",
+            "TASK_VM_INFO",
+        ],
+        "DeviceProfile.swift": [
+            "iPhone15,3",
+            "DeviceTier",
+            "TierBudget",
+            "thermalStateDidChangeNotification",
+            "CAMetalLayer",
         ],
         "ClubScene.swift": [
             "sharedBoxMesh",
@@ -288,6 +297,21 @@ def check_swift() -> dict:
     if "hasMemoryHeadroom" not in gvm:
         result["errors"].append(
             "launch stream is missing memory headroom checks")
+    pbx = (ROOT / "Velvet Club.xcodeproj" / "project.pbxproj").read_text()
+    for needle in (
+        "DeviceProfile.swift in Sources",
+        "MemoryBudget.swift in Sources",
+        "CODE_SIGN_ENTITLEMENTS",
+        "VelvetClub.entitlements",
+    ):
+        if needle not in pbx:
+            result["errors"].append(f"project.pbxproj missing {needle}")
+    entitlements = SWIFT / "VelvetClub.entitlements"
+    if not entitlements.exists():
+        result["errors"].append("VelvetClub.entitlements is missing")
+    elif "com.apple.developer.kernel.increased-memory-limit" not in entitlements.read_text():
+        result["errors"].append(
+            "entitlements missing increased-memory-limit")
     return result
 
 

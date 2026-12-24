@@ -147,7 +147,7 @@ enum ClubScene {
     /// club still reads, with fewer entities and shared
     /// materials at install time. GameViewModel sweeps
     /// against this list, never the full rig table.
-    static let laserActiveRig: [(origin: SIMD3<Float>,
+    static let laserActiveRigAll: [(origin: SIMD3<Float>,
                             target: SIMD3<Float>,
                             color: UIColor,
                             sweep: SIMD3<Float>,
@@ -155,6 +155,18 @@ enum ClubScene {
                             thickness: Float)] =
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 17, 20, 22, 24]
             .map { laserRig[$0] }
+
+    /// Tier laser cap. Safe devices install none;
+    /// Medium keeps 8 of the 16 authored beams.
+    /// Thermal scaling hides extras at runtime.
+    static var laserActiveRig: [(origin: SIMD3<Float>,
+                            target: SIMD3<Float>,
+                            color: UIColor,
+                            sweep: SIMD3<Float>,
+                            speed: Float, phase: Float,
+                            thickness: Float)] {
+        Array(laserActiveRigAll.prefix(DeviceProfile.budget.lasers))
+    }
 
     /// Procedural room, animated effects and lights. The room
     /// sits in a named group so GameViewModel can hide it when
@@ -195,6 +207,7 @@ enum ClubScene {
 
     @MainActor
     static func addLaserEffects(to root: Entity) {
+        guard DeviceProfile.budget.lasers > 0 else { return }
         if root.findEntity(named: "laser_00") == nil {
             addLasers(to: root)
         }
@@ -354,7 +367,7 @@ enum ClubScene {
             // spots, the other two fixtures stay emissive
             // only. Lasers are emissive geometry and do not
             // touch this budget.
-            if index < 4 {
+            if index < PerformanceGovernor.shared.effectiveMovingHeadsLit {
                 holder.components.set(SpotLightComponent(
                     color: spec.color, intensity: spec.intensity,
                     innerAngleInDegrees: 17,

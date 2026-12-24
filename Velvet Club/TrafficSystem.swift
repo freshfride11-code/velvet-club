@@ -281,7 +281,8 @@ final class TrafficSystem {
             ("van", 48.4, 4.05, 0, 5.15),
             ("hatchback", -17.75, 9.95, .pi, 4.25)
         ]
-        while nextParkedIndex < spots.count {
+        let parkedCap = min(spots.count, DeviceProfile.budget.maxParkedCars)
+        while nextParkedIndex < parkedCap {
             guard generation == loadGeneration,
                   shouldContinue() else { break }
             let spot = spots[nextParkedIndex]
@@ -323,7 +324,7 @@ final class TrafficSystem {
     private func updateFullyLoaded() {
         fullyLoaded = nextMovingIndex
                 >= Self.movingSpecs.count
-            && nextParkedIndex >= 14
+            && nextParkedIndex >= min(14, DeviceProfile.budget.maxParkedCars)
     }
 
     private func collectWheels(in root: Entity, into car: inout Car) {
