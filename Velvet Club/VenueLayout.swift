@@ -24,7 +24,7 @@
 import Foundation
 import simd
 
-enum Venue: String, CaseIterable, Identifiable {
+enum Venue: String, CaseIterable, Identifiable, Sendable {
     case club
     case street
     case rooftop

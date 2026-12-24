@@ -15,6 +15,7 @@ import ImageIO
 import RealityKit
 import UIKit
 
+@MainActor
 enum RenderPolish {
 
     /// Loads the dusk equirectangular HDRI and binds it as

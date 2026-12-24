@@ -286,9 +286,22 @@ final class PerformanceGovernor {
     }
 
     var effectiveRenderScale: Float {
-        let native = Float(UIScreen.main.scale)
+        let native = Self.nativeScreenScale()
         let requested = DeviceProfile.budget.renderScale + renderScaleDelta
         return max(1.0, min(requested, native))
+    }
+
+    /// iOS 26 isolates the deprecated shared screen to
+    /// the main actor. Prefer the connected scene screen
+    /// and fall back to the tier budget when no window
+    /// scene is connected yet.
+    private static func nativeScreenScale() -> Float {
+        for scene in UIApplication.shared.connectedScenes {
+            if let windowScene = scene as? UIWindowScene {
+                return Float(windowScene.screen.scale)
+            }
+        }
+        return max(1.0, DeviceProfile.budget.renderScale)
     }
 
     var effectiveLasers: Int {

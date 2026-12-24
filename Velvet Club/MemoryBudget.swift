@@ -14,12 +14,11 @@ import Darwin
 import Foundation
 import os
 
-@MainActor
 enum MemoryBudget {
 
     /// Bytes of headroom that must remain before an optional
     /// stage is allowed to parse another USDZ.
-    enum Stage {
+    enum Stage: Sendable {
         /// Club mesh, player idle, first capsules.
         case essential
         /// Background NPC idle rigs.
@@ -50,11 +49,11 @@ enum MemoryBudget {
     /// before iOS Jetsam. Zero means the API is unavailable
     /// or already exhausted; callers treat zero as "unknown"
     /// and fall back to the footprint watermark.
-    static func availableBytes() -> Int {
+    nonisolated static func availableBytes() -> Int {
         Int(os_proc_available_memory())
     }
 
-    static func availableMemoryMB() -> Double {
+    nonisolated static func availableMemoryMB() -> Double {
         Double(availableBytes()) / 1_048_576
     }
 
@@ -62,7 +61,7 @@ enum MemoryBudget {
     /// `phys_footprint` is the value iOS compares against
     /// the process limit. `resident_size` under-reports
     /// compressed and IOKit mappings.
-    static func physFootprintMB() -> Double {
+    nonisolated static func physFootprintMB() -> Double {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(
             MemoryLayout<task_vm_info_data_t>.size
@@ -81,7 +80,9 @@ enum MemoryBudget {
 
     /// True when optional work may proceed. Headroom must
     /// stay above the tier floor, and footprint must stay
-    /// under the tier steady target.
+    /// under the tier steady target. Reads the live
+    /// thermal overlay, so this stays on the main actor.
+    @MainActor
     static func allows(_ stage: Stage, footprintMB: Double) -> Bool {
         if PerformanceGovernor.shared.pauseBackgroundStreaming,
            stage != .essential {
@@ -105,7 +106,7 @@ enum MemoryBudget {
         return true
     }
 
-    static func shouldEmergencyShed(footprintMB: Double) -> Bool {
+    nonisolated static func shouldEmergencyShed(footprintMB: Double) -> Bool {
         let available = availableMemoryMB()
         if available > 0, available < Double(emergencyShedMB) {
             return true

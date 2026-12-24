@@ -31,6 +31,7 @@ import RealityKit
 import simd
 import UIKit
 
+@MainActor
 enum ClubScene {
 
     static let neonPink = UIColor(red: 0.95, green: 0.05, blue: 0.42, alpha: 1)

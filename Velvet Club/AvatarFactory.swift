@@ -13,6 +13,7 @@ import RealityKit
 import simd
 import UIKit
 
+@MainActor
 enum AvatarFactory {
 
     /// Builds one avatar with its feet at the entity origin.
