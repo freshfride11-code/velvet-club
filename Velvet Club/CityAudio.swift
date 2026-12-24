@@ -57,6 +57,26 @@ final class CityAudio {
         dayPlayer?.play()
         nightPlayer?.play()
         clubPlayer?.play()
+
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: session, queue: .main) { [weak self] note in
+            self?.handleInterruption(note)
+        }
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: session, queue: .main) { [weak self] _ in
+            self?.resume()
+        }
+    }
+
+    private func handleInterruption(_ note: Notification) {
+        let typeValue = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+        let type = typeValue.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+        if type == .ended {
+            try? AVAudioSession.sharedInstance().setActive(true)
+            resume()
+        }
     }
 
     // MARK: - Per-frame mix

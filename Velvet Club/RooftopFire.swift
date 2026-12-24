@@ -24,6 +24,7 @@ enum RooftopFire {
 
     private static var lights: [Entity] = []
     private static weak var installedOn: Entity?
+    private static var lastIntensityBucket: [Int] = []
 
     /// Call after the rooftop USDZ is loaded. Safe to call
     /// again: a second install on the same holder is ignored.
@@ -37,6 +38,7 @@ enum RooftopFire {
         let rig = Entity()
         rig.name = "rooftopFireRig"
         lights.removeAll()
+        lastIntensityBucket = []
         for (index, pit) in pits.enumerated() {
             let fire = Entity()
             fire.name = "rooftopFire_\(index)"
@@ -56,16 +58,23 @@ enum RooftopFire {
     /// when the venue unloads.
     static func uninstall() {
         lights = []
+        lastIntensityBucket = []
         installedOn = nil
     }
 
     /// Flicker the pit lights. No-op until install has run.
     static func update(elapsed: Float, venue: Venue) {
         guard venue == .rooftop else { return }
+        if lastIntensityBucket.count != lights.count {
+            lastIntensityBucket = Array(repeating: -1, count: lights.count)
+        }
         for (index, light) in lights.enumerated() {
             let wobble = sin(elapsed * (11.0 + Float(index) * 1.7))
                 + 0.45 * sin(elapsed * (23.0 + Float(index)))
             let intensity = 1400 + wobble * 380
+            let bucket = Int((intensity / 40).rounded())
+            guard lastIntensityBucket[index] != bucket else { continue }
+            lastIntensityBucket[index] = bucket
             light.components.set(PointLightComponent(
                 color: UIColor(red: 1.0, green: 0.48, blue: 0.16, alpha: 1),
                 intensity: intensity,

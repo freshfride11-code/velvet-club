@@ -46,6 +46,7 @@ final class TrafficSystem {
         var honkCooldown: Float = 0
         var passedPlayer = false
         var lastBraking: Bool? = nil
+        var lastHeadlightBucket: Int = -1
     }
 
     private var cars: [Car] = []
@@ -98,6 +99,7 @@ final class TrafficSystem {
         loadingWave = false
         fullyLoaded = false
         root.isEnabled = false
+        AssetLoader.purgeCarCache()
     }
 
     // kind, direction, start x, cruise m/s, length, wheel r.
@@ -177,7 +179,7 @@ final class TrafficSystem {
                 + "traffic-\(spec.kind).usdz")
             let holder = Entity()
             holder.name = "trafficCar_\(spec.kind)"
-            if let model = await AssetLoader.load(
+            if let model = await AssetLoader.loadCarInstance(
                 named: "traffic-\(spec.kind)") {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
@@ -276,7 +278,7 @@ final class TrafficSystem {
                 + "traffic-\(spot.0).usdz")
             let holder = Entity()
             holder.name = "parkedCar_\(spot.0)_\(nextParkedIndex)"
-            if let model = await AssetLoader.load(
+            if let model = await AssetLoader.loadCarInstance(
                 named: "traffic-\(spot.0)") {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
@@ -533,7 +535,9 @@ final class TrafficSystem {
             }
 
             // Wheels roll from road speed around their axle.
-            car.wheelSpin -= car.speed / car.wheelRadius * dt
+            let radius = max(car.wheelRadius, 0.05)
+            car.wheelSpin -= car.speed / radius * dt
+            if !car.wheelSpin.isFinite { car.wheelSpin = 0 }
             let spin = simd_quatf(angle: car.wheelSpin,
                                   axis: SIMD3<Float>(0, 0, 1))
             for wheel in car.wheels {
@@ -542,14 +546,23 @@ final class TrafficSystem {
 
             if let head = car.headlight {
                 // Cap live headlights: only nearby cars at
-                // night carry a real point light.
+                // night carry a real point light. Intensity
+                // writes are bucketed so the component is
+                // not rebuilt every frame.
                 let headDistance: Float = abs(car.x - playerPosition.x)
-                head.isEnabled = night > 0.35 && headDistance < 38
-                head.components.set(PointLightComponent(
-                    color: UIColor(red: 1.0, green: 0.93,
-                                   blue: 0.78, alpha: 1),
-                    intensity: 60 + 1100 * night,
-                    attenuationRadius: 10))
+                let lit = night > 0.35 && headDistance < 38
+                head.isEnabled = lit
+                if lit {
+                    let bucket = Int((night * 8).rounded())
+                    if car.lastHeadlightBucket != bucket {
+                        car.lastHeadlightBucket = bucket
+                        head.components.set(PointLightComponent(
+                            color: UIColor(red: 1.0, green: 0.93,
+                                           blue: 0.78, alpha: 1),
+                            intensity: 60 + 1100 * night,
+                            attenuationRadius: 10))
+                    }
+                }
             }
             place(car)
             cars[index] = car

@@ -367,7 +367,7 @@ final class PlayerCarSystem {
                 + "\(kind.assetName).usdz")
             let holder = Entity()
             holder.name = "showroomCar_\(kind.rawValue)"
-            if let model = await AssetLoader.load(
+            if let model = await AssetLoader.loadCarInstance(
                 named: kind.assetName) {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
@@ -415,7 +415,7 @@ final class PlayerCarSystem {
                 + "\(kind.assetName).usdz")
             let holder = Entity()
             holder.name = "ownedCar_\(kind.rawValue)"
-            if let model = await AssetLoader.load(
+            if let model = await AssetLoader.loadCarInstance(
                 named: kind.assetName) {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
@@ -744,6 +744,9 @@ final class PlayerCarSystem {
                        people: [SIMD2<Float>],
                        trafficColliders: [Collider]) -> Bool {
         guard let kind = activeKind else { return false }
+        guard dt.isFinite, dt > 0,
+              throttle.isFinite, brake.isFinite, steer.isFinite
+        else { return false }
 
         // Steering eases toward the input and the lock
         // shrinks with speed, so full lock at speed
@@ -829,7 +832,13 @@ final class PlayerCarSystem {
             }
         }
 
-        wheelSpin -= speed / kind.wheelRadius * dt
+        let radius = max(kind.wheelRadius, 0.05)
+        wheelSpin -= speed / radius * dt
+        if !wheelSpin.isFinite { wheelSpin = 0 }
+        if !speed.isFinite { speed = 0 }
+        if !state.x.isFinite { state.x = 0 }
+        if !state.z.isFinite { state.z = 0 }
+        if !state.heading.isFinite { state.heading = 0 }
         syncWheels()
         setBrakeLights(brake > 0.01 || speed < -0.1)
         placeOwnedCar()
