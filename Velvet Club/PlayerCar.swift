@@ -297,6 +297,25 @@ final class PlayerCarSystem {
     /// own USDZ instance, never a clone. A missing file
     /// falls back to a procedural car, same rule as
     /// traffic, so the bays are never empty.
+    /// Frees showroom and owned car entities when
+    /// leaving the street. Ownership state persists and
+    /// cars reload on next entry. No content is lost.
+    func unload() {
+        for child in Array(root.children) {
+            child.removeFromParent()
+        }
+        displayCars = []
+        ownedEntity = nil
+        wheels = []
+        brakeLights = []
+        headlight = nil
+        headlightDiscs = []
+        loaded = false
+        loading = false
+        ownedLoading = false
+        root.isEnabled = false
+    }
+
     func loadIfNeeded() async {
         guard !loaded, !loading else { return }
         loading = true
@@ -327,7 +346,10 @@ final class PlayerCarSystem {
     /// Rebuilds the owned car entity for the active
     /// kind. Called after a purchase or a switch.
     func reloadOwnedCar() async {
-        guard !ownedLoading else { return }
+        // Buying from a sheet outside the street must not
+        // load car meshes into a club scene. The owned
+        // car builds when the street streams in.
+        guard loaded, !ownedLoading else { return }
         ownedLoading = true
         ownedEntity?.removeFromParent()
         ownedEntity = nil

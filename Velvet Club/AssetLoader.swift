@@ -86,7 +86,14 @@ enum AssetLoader {
             return nil
         }
         do {
-            return try await Entity(contentsOf: url)
+            let entity = try await Entity(contentsOf: url)
+            // Yield a frame after every USDZ parse. Loading
+            // dozens of skinned files back to back spikes
+            // memory and starves the render loop, which
+            // crashed launch on device. Content is kept,
+            // it simply streams in one file at a time.
+            try? await Task.sleep(nanoseconds: 16_000_000)
+            return entity
         } catch {
             return nil
         }

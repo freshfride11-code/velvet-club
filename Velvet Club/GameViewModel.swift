@@ -273,6 +273,8 @@ final class GameViewModel: NSObject, ObservableObject {
     private var clubTileGroups: [Entity] = []
     private var clubBeamGroups: [Entity] = []
     private var crowdCount = 0
+    private var crowdAnimationStarted = false
+    private var streetSystemsLoaded = false
     private var signEntities: [String: Entity] = [:]
     private var fxStep: Int = 0
     private var nextTileChangeAt: Float = 0
@@ -438,10 +440,9 @@ final class GameViewModel: NSObject, ObservableObject {
         root.addChild(traffic.root)
         root.addChild(playerCar.root)
         ownedCarName = playerCar.activeKind?.title ?? ""
-        Task { @MainActor in
-            await traffic.loadIfNeeded()
-            await playerCar.loadIfNeeded()
-        }
+        // Traffic and showroom cars stream in only when
+        // the player enters the street. Loading 38 car
+        // meshes beside the club cast crashed launch.
 
         let cameraEntity = Entity()
         var cameraComponent = PerspectiveCameraComponent()
@@ -460,9 +461,6 @@ final class GameViewModel: NSObject, ObservableObject {
         updateCamera()
         updateNearestNPC()
         loadBlenderAssets()
-        Task { @MainActor in
-            await RenderPolish.applyImageBasedLighting(to: root)
-        }
         return root
     }
 
@@ -631,6 +629,8 @@ final class GameViewModel: NSObject, ObservableObject {
             applyVenueVisibility()
 
             assetStatus = "Loading lighting and FX"
+            await RenderPolish.applyImageBasedLighting(to: root)
+            try? await Task.sleep(nanoseconds: 120_000_000)
             await loadTableProps(into: root)
             applyVenueVisibility()
 
@@ -658,15 +658,18 @@ final class GameViewModel: NSObject, ObservableObject {
             await loadSignBoards()
             applyVenueVisibility()
 
-            for gender in [PlayerGender.female, PlayerGender.male] {
-                let visual = await AssetLoader.loadCharacter(
-                    idleName: "player-\(gender.rawValue)-idle",
-                    danceName: "player-\(gender.rawValue)-dance",
-                    walkName: "player-\(gender.rawValue)-walk",
-                    sitName: "player-\(gender.rawValue)-sit")
-                if visual.hasAny {
-                    playerVisuals[gender] = visual
-                }
+            // Only the selected player body loads at
+            // launch. The other body streams in after the
+            // club is playable, halving player mesh memory
+            // during the heaviest load.
+            let launchGender = playerGender
+            let launchVisual = await AssetLoader.loadCharacter(
+                idleName: "player-\(launchGender.rawValue)-idle",
+                danceName: "player-\(launchGender.rawValue)-dance",
+                walkName: "player-\(launchGender.rawValue)-walk",
+                sitName: "player-\(launchGender.rawValue)-sit")
+            if launchVisual.hasAny {
+                playerVisuals[launchGender] = launchVisual
             }
             applyPlayerVisual()
             if playerRig.anyClipFound { clipCount += 1 }
@@ -676,6 +679,21 @@ final class GameViewModel: NSObject, ObservableObject {
             applyVenueVisibility()
 
             isLoadingAssets = false
+            // Deferred second player body, one file at a
+            // time after launch load has settled.
+            let otherGender: PlayerGender = launchGender == .female ? .male : .female
+            if playerVisuals[otherGender] == nil {
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                let otherVisual = await AssetLoader.loadCharacter(
+                    idleName: "player-\(otherGender.rawValue)-idle",
+                    danceName: "player-\(otherGender.rawValue)-dance",
+                    walkName: "player-\(otherGender.rawValue)-walk",
+                    sitName: "player-\(otherGender.rawValue)-sit")
+                if otherVisual.hasAny {
+                    playerVisuals[otherGender] = otherVisual
+                    applyPlayerVisual()
+                }
+            }
             if castCount > 0 && clipCount == 0 {
                 assetStatus = "\(clubNote), cast loaded, NO CLIPS FOUND"
             } else if castCount > 0 {
@@ -830,12 +848,16 @@ final class GameViewModel: NSObject, ObservableObject {
                 holder.isEnabled = currentVenue == .club
                 root.addChild(holder)
                 crowdEntities.append(holder)
-                AssetLoader.playOwnAnimation(
-                    in: entity, speed: rand(0.92...1.08),
-                    timeOffset: TimeInterval(rand(0...3)))
+                if currentVenue == .club {
+                    AssetLoader.playOwnAnimation(
+                        in: entity, speed: rand(0.92...1.08),
+                        timeOffset: TimeInterval(rand(0...3)))
+                    crowdAnimationStarted = true
+                }
                 placed += 1
-                if placed % 6 == 0 {
+                if placed % 3 == 0 {
                     assetStatus = "Loading crowd \(placed) of 36"
+                    try? await Task.sleep(nanoseconds: 50_000_000)
                 }
             }
         }
@@ -867,10 +889,16 @@ final class GameViewModel: NSObject, ObservableObject {
             holder.isEnabled = currentVenue == .club
             root.addChild(holder)
             crowdEntities.append(holder)
-            AssetLoader.playOwnAnimation(
-                in: entity, speed: rand(0.92...1.08),
-                timeOffset: TimeInterval(rand(0...3)))
+            if currentVenue == .club {
+                AssetLoader.playOwnAnimation(
+                    in: entity, speed: rand(0.92...1.08),
+                    timeOffset: TimeInterval(rand(0...3)))
+                crowdAnimationStarted = true
+            }
             placed += 1
+            if placed % 3 == 0 {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
         }
         return placed
     }
@@ -1834,6 +1862,22 @@ extension GameViewModel {
 
         Task { @MainActor in
             var note = ""
+            // Free the venue being left before loading the
+            // next one. Only one venue mesh lives in
+            // memory at a time, plus the club home scene.
+            // Every venue reloads from its bundle file on
+            // entry, so no content is deleted.
+            for (heldVenue, holder) in Array(venueHolders) {
+                if heldVenue != venue {
+                    holder.removeFromParent()
+                    venueHolders[heldVenue] = nil
+                }
+            }
+            if venue != .street && streetSystemsLoaded {
+                traffic.unload()
+                playerCar.unload()
+                streetSystemsLoaded = false
+            }
             if venue != .club && venueHolders[venue] == nil {
                 let layout = VenueLayout.layout(for: venue)
                 if let model = await AssetLoader.load(
@@ -1866,6 +1910,13 @@ extension GameViewModel {
                 }
             }
 
+            if venue == .street && !streetSystemsLoaded {
+                venueLoadingText = "Loading traffic"
+                await traffic.loadIfNeeded()
+                venueLoadingText = "Loading cars"
+                await playerCar.loadIfNeeded()
+                streetSystemsLoaded = true
+            }
             currentVenue = venue
             // Door markers move with the venue
             doorMarkerGroup?.removeFromParent()
@@ -1931,6 +1982,12 @@ extension GameViewModel {
         for panel in strobes { panel.isEnabled = inClub }
         for panel in blinders { panel.isEnabled = inClub }
         for entity in crowdEntities { entity.isEnabled = inClub }
+        if inClub && !crowdAnimationStarted && !crowdEntities.isEmpty {
+            crowdAnimationStarted = true
+            for entity in crowdEntities {
+                AssetLoader.playOwnAnimation(in: entity)
+            }
+        }
         for entity in clubPropEntities { entity.isEnabled = inClub }
         for sign in signEntities.values { sign.isEnabled = inClub }
         for brain in npcBrains.values {
@@ -1956,25 +2013,28 @@ extension GameViewModel {
     /// loads its own instances, same rule as the club cast.
     private func loadVenueNPCVisuals(for venue: Venue) {
         let layout = VenueLayout.layout(for: venue)
-        for placement in layout.npcPlacements {
-            let npc = placement.npc
-            guard !loadedVenueNPCIDs.contains(npc.id),
-                  !loadingVenueNPCIDs.contains(npc.id)
-            else { continue }
-            loadingVenueNPCIDs.insert(npc.id)
-            Task { @MainActor in
+        // One sequential task for the whole venue cast.
+        // Parallel per-NPC loads spiked memory on entry.
+        Task { @MainActor in
+            for placement in layout.npcPlacements {
+                let npc = placement.npc
+                guard !loadedVenueNPCIDs.contains(npc.id),
+                      !loadingVenueNPCIDs.contains(npc.id)
+                else { continue }
+                loadingVenueNPCIDs.insert(npc.id)
                 let visual = await AssetLoader.loadCharacter(
                     idleName: "npc-\(npc.model.rawValue)-idle",
                     danceName: "npc-\(npc.model.rawValue)-dance",
                     walkName: "npc-\(npc.model.rawValue)-walk")
                 loadingVenueNPCIDs.remove(npc.id)
-                guard var brain = venueNPCBrains[npc.id] else { return }
+                guard var brain = venueNPCBrains[npc.id] else { continue }
                 if brain.rig.install(
                     visual, heightScale: placement.scale) {
                     loadedVenueNPCIDs.insert(npc.id)
                     brain.rig.show(.idle)
                 }
                 venueNPCBrains[npc.id] = brain
+                try? await Task.sleep(nanoseconds: 60_000_000)
             }
         }
     }

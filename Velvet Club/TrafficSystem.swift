@@ -71,6 +71,19 @@ final class TrafficSystem {
     /// car owns its hierarchy and wheel pivots. A missing
     /// file falls back to a procedural car so traffic is
     /// never invisible.
+    /// Frees every traffic and parked car entity when
+    /// leaving the street. Files stay in the bundle and
+    /// reload on next entry, so no content is lost.
+    func unload() {
+        for child in Array(root.children) {
+            child.removeFromParent()
+        }
+        cars = []
+        loaded = false
+        loading = false
+        root.isEnabled = false
+    }
+
     func loadIfNeeded() async {
         guard !loaded, !loading else { return }
         loading = true
@@ -377,6 +390,10 @@ final class TrafficSystem {
             }
 
             if let head = car.headlight {
+                // Cap live headlights: only nearby cars at
+                // night carry a real point light.
+                let headDistance: Float = abs(car.x - playerPosition.x)
+                head.isEnabled = night > 0.35 && headDistance < 38
                 head.components.set(PointLightComponent(
                     color: UIColor(red: 1.0, green: 0.93,
                                    blue: 0.78, alpha: 1),
