@@ -291,10 +291,13 @@ final class TrafficSystem {
                 }
             }
             let stopLines: [Float] = car.direction > 0 ? Self.eastboundStopXs : Self.westboundStopXs
-            let toStop = stopLines
-                .map { stopX in (stopX - car.x) * car.direction - car.length / 2 }
-                .filter { $0 > -1 }
-                .min() ?? .infinity
+            var toStop: Float = .infinity
+            for stopX in stopLines {
+                let distance: Float = (stopX - car.x) * car.direction - car.length / 2
+                if distance > -1 && distance < toStop {
+                    toStop = distance
+                }
+            }
             if !trafficGreen && toStop < 14 {
                 target = min(target, max(0, toStop * 0.55))
                 if toStop < 0.35 { target = 0 }
