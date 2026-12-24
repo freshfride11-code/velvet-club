@@ -114,6 +114,21 @@ for name in cloud-cumulus-a.png cloud-cumulus-a-opacity.png \
     fi
 done
 
+# Dusk HDRI and club look maps used by RealityKit IBL and
+# the upgraded venue USDZ files. Safe to skip if the copies
+# already live in the app folder.
+mkdir -p "Velvet Club/AssetsLook" "Velvet Club/VelvetDusk.skybox"
+for name in dusk-hdri.jpg led-wall.png club-marble.jpg club-ribbed.jpg; do
+    if [ -f "$SRC/look/$name" ]; then
+        cp "$SRC/look/$name" "Velvet Club/AssetsLook/$name"
+        echo "copied $name"
+    fi
+done
+if [ -f "$SRC/look/dusk.png" ]; then
+    cp "$SRC/look/dusk.png" "Velvet Club/VelvetDusk.skybox/dusk.png"
+    echo "copied dusk skybox"
+fi
+
 echo "Assets3D total:"
 du -sh "$DST"
 ls "$DST" | wc -l

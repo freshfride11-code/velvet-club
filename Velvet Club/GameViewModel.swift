@@ -74,6 +74,7 @@ private final class CharacterRig {
             let holder = AssetLoader.makeCharacterHolder(
                 from: entity, heightScale: heightScale)
             holder.isEnabled = false
+            RenderPolish.polishLoadedAsset(holder, venue: nil)
             root.addChild(holder)
             holders[clipState] = holder
             clipEntities[clipState] = entity
@@ -444,7 +445,11 @@ final class GameViewModel: NSObject, ObservableObject {
 
         let cameraEntity = Entity()
         var cameraComponent = PerspectiveCameraComponent()
-        cameraComponent.fieldOfViewInDegrees = 62
+        // Horizontal FOV keeps a cinematic ~75 degree frame on
+        // 19.5:9 landscape phones. A 62 degree vertical lens
+        // became a wide fish-eye once the long axis was width.
+        cameraComponent.fieldOfViewOrientation = .horizontal
+        cameraComponent.fieldOfViewInDegrees = 75
         cameraComponent.near = 0.1
         cameraComponent.far = 450
         cameraEntity.components.set(cameraComponent)
@@ -455,6 +460,9 @@ final class GameViewModel: NSObject, ObservableObject {
         updateCamera()
         updateNearestNPC()
         loadBlenderAssets()
+        Task { @MainActor in
+            await RenderPolish.applyImageBasedLighting(to: root)
+        }
         return root
     }
 
@@ -592,7 +600,10 @@ final class GameViewModel: NSObject, ObservableObject {
     /// procedural club and capsules. Never a blank scene.
     private func loadBlenderAssets() {
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 150_000_000)
+            // One frame so the procedural club is on screen,
+            // then assets swap in. The dusk sky is already
+            // painted, so this wait never flashes navy.
+            try? await Task.sleep(nanoseconds: 16_000_000)
             guard let root = sceneRoot else { return }
 
             assetStatus = "Loading club"
@@ -600,6 +611,7 @@ final class GameViewModel: NSObject, ObservableObject {
             if let club = await AssetLoader.load(named: AssetLoader.clubName) {
                 let loaded = AssetLoader.makeClubHolder(from: club)
                 root.addChild(loaded.holder)
+                RenderPolish.polishLoadedAsset(loaded.holder, venue: .club)
                 blenderClub = loaded.holder
                 clubUSDZLoaded = true
                 proceduralClub?.isEnabled = false
@@ -803,6 +815,7 @@ final class GameViewModel: NSObject, ObservableObject {
                 else { continue }
                 let holder = AssetLoader.makeCharacterHolder(
                     from: entity, heightScale: rand(0.94...1.05))
+                RenderPolish.polishLoadedAsset(holder, venue: nil)
                 holder.position = SIMD3<Float>(
                     -5.5 + Float(column) * 2.2 + rand(-0.35...0.35),
                     0.12,
@@ -844,6 +857,7 @@ final class GameViewModel: NSObject, ObservableObject {
             else { continue }
             let holder = AssetLoader.makeCharacterHolder(
                 from: entity, heightScale: rand(0.94...1.05))
+            RenderPolish.polishLoadedAsset(holder, venue: nil)
             holder.position = spot
             crowdPositions.append(SIMD2<Float>(spot.x, spot.z))
             addBlobShadow(to: holder)
@@ -1527,12 +1541,9 @@ final class GameViewModel: NSObject, ObservableObject {
                 let color = palette[(index + fxStep) % palette.count]
                 tile.model?.materials = [UnlitMaterial(color: color)]
             }
-            // Club USDZ tile groups: saturated unlit cycle,
-            // darker than the pastel render Allen rejected
-            for (index, group) in clubTileGroups.enumerated() {
-                let color = palette[(index + fxStep) % palette.count]
-                setUnlitColor(color, in: group)
-            }
+            // Club USDZ dance tiles keep their glossy marble
+            // PBR. Recolouring them unlit every beat flattened
+            // the floor and killed the LED reflections.
             // CO2 fog jets pulse on the beat, not constant
         }
         // Moving heads: aim each spotlight at a lissajous
@@ -1828,6 +1839,8 @@ extension GameViewModel {
                     named: venue.assetName) {
                     let loaded = AssetLoader.makeVenueHolder(
                         from: model, venue: venue)
+                    RenderPolish.polishLoadedAsset(
+                        loaded.holder, venue: venue)
                     loaded.holder.isEnabled = false
                     root.addChild(loaded.holder)
                     venueHolders[venue] = loaded.holder

@@ -97,6 +97,7 @@ final class TrafficSystem {
             holder.name = "trafficCar_\(spec.0)"
             if let model = await AssetLoader.load(
                 named: "traffic-\(spec.0)") {
+                RenderPolish.polishLoadedAsset(model, venue: .street)
                 holder.addChild(model)
             } else {
                 holder.addChild(Self.makeFallbackCar(kind: spec.0))

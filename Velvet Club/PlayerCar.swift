@@ -305,6 +305,7 @@ final class PlayerCarSystem {
             holder.name = "showroomCar_\(kind.rawValue)"
             if let model = await AssetLoader.load(
                 named: kind.assetName) {
+                RenderPolish.polishLoadedAsset(model, venue: .street)
                 holder.addChild(model)
             } else {
                 holder.addChild(Self.makeFallbackCar(kind: kind))
@@ -339,6 +340,7 @@ final class PlayerCarSystem {
             holder.name = "ownedCar_\(kind.rawValue)"
             if let model = await AssetLoader.load(
                 named: kind.assetName) {
+                RenderPolish.polishLoadedAsset(model, venue: .street)
                 holder.addChild(model)
             } else {
                 holder.addChild(Self.makeFallbackCar(kind: kind))

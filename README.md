@@ -66,6 +66,16 @@ gates Stranger to Married, proposal needs a ring, wedding in
 the chapel. Sitting works on registered seats in every venue.
 Allen approved building everything 24 Dec 2026.
 
+AA dusk visual pass, 24 Dec 2026: Street, Rooftop and
+Club USDZ files now carry 1K PBR maps, wet asphalt and
+marble, translucent glass and a magenta LED wall. Cast
+and traffic files are metre scale, Z-up, feet and tyres
+on the ground, with dielectric skin and cloth. RealityKit
+loads a dusk HDRI for image based lighting, a 75 degree
+horizontal camera, sun shadows outdoors, and dielectric
+cast materials. Verification renders of the exported
+USDZ files live with the pull request.
+
 ## Structure
 
 Pattern followed: the Kraken Rush project layout already in use.

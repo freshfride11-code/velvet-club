@@ -195,14 +195,20 @@ enum AssetLoader {
                                     heightScale: Float) -> Entity {
         let holder = Entity()
         let bounds = model.visualBounds(relativeTo: nil)
-        let height = bounds.extents.y
+        var height = bounds.extents.y
         var scale = heightScale
+        // Centimetre figures are about 175 to 230 units tall.
+        // Convert those to metres before the 1.75 m fit.
+        if height > 10 && height < 400 {
+            scale = 0.01 * heightScale
+            height *= 0.01
+        }
         if height > 0.5 && height < 3.5 {
             scale = (1.75 / height) * heightScale
         }
         model.scale = SIMD3<Float>(repeating: scale)
         let offsetX = clampOffset(-bounds.center.x * scale, limit: 0.6)
-        let offsetY = clampOffset(-bounds.min.y * scale, limit: 0.15)
+        let offsetY = clampOffset(-bounds.min.y * scale, limit: 0.35)
         let offsetZ = clampOffset(-bounds.center.z * scale, limit: 0.6)
         model.position = SIMD3<Float>(offsetX, offsetY, offsetZ)
         holder.addChild(model)
