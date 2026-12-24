@@ -357,6 +357,7 @@ final class GameViewModel: NSObject, ObservableObject {
         position: SIMD3<Float>, yaw: Float, scale: Float,
         speed: Float)] = []
     private var crowdUpgradeStarted = false
+    private var crowdUpgradesStopped = false
     private var streetSystemsLoaded = false
     private var signEntities: [String: Entity] = [:]
     private var fxStep: Int = 0
@@ -433,6 +434,7 @@ final class GameViewModel: NSObject, ObservableObject {
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
+            self.crowdUpgradesStopped = true
             self.crowdImpostorSpecs = []
             self.playerRig.unloadClip(.dance)
             self.playerRig.unloadClip(.sit)
@@ -728,17 +730,23 @@ final class GameViewModel: NSObject, ObservableObject {
         return Double(info.resident_size) / 1_000_000
     }
 
-    private func setLoading(_ progress: Double, _ stage: String) {
-        loadingProgress = progress
-        loadingStage = stage
-        assetStatus = stage
-        // Crash breadcrumb: persisted before the next load
-        // starts, so a death names its stage next launch.
+    /// Crash breadcrumb: persisted before the next load
+    /// starts, so a death names its exact stage, person
+    /// and file next launch.
+    private func persistBreadcrumb(_ stage: String,
+                                   progress: Double) {
         let defaults = UserDefaults.standard
         defaults.set(stage, forKey: "vc.loading.stage")
         defaults.set(progress, forKey: "vc.loading.progress")
         defaults.set(residentMemoryMB(),
                      forKey: "vc.loading.mb")
+    }
+
+    private func setLoading(_ progress: Double, _ stage: String) {
+        loadingProgress = progress
+        loadingStage = stage
+        assetStatus = stage
+        persistBreadcrumb(stage, progress: progress)
     }
 
     /// On-demand player clip: dance and sit load when
@@ -966,7 +974,11 @@ final class GameViewModel: NSObject, ObservableObject {
             // is a launch spike and the spot/point rig
             // already carries the club. Function kept in
             // RenderPolish for a later opt-in quality tier.
-            try? await Task.sleep(nanoseconds: 600_000_000)
+            // Crowd upgrades wait for 30 seconds of real
+            // gameplay first. Entry already showed a full
+            // club; nothing optional loads during the
+            // fragile first moments.
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
             await upgradeCrowdImpostors(into: root)
         }
     }
@@ -1069,10 +1081,12 @@ final class GameViewModel: NSObject, ObservableObject {
 
     /// Crowd, two residency tiers like a streaming LOD
     /// system. All 36 people are placed and visible so
-    /// the club is full: 12 real skinned dancers and
-    /// idlers resident at launch, 24 three-mesh
-    /// impostors in club colours. Impostors upgrade to
-    /// the real files one by one behind gameplay only
+    /// the club is full: 6 real skinned dancers and
+    /// idlers resident at launch, 30 three-mesh
+    /// impostors in club colours. Breadcrumb evidence:
+    /// the crash died in this stage at 258 MB, so entry
+    /// real tier is 6 max. Impostors upgrade one every
+    /// 2 seconds after 30 seconds of gameplay, only
     /// while the memory watermark allows. Nobody is
     /// deleted, residency is budgeted.
     private func loadCrowd(into root: Entity) async -> Int {
@@ -1131,14 +1145,20 @@ final class GameViewModel: NSObject, ObservableObject {
                 scale: rand(0.94...1.05),
                 speed: rand(0.92...1.08)))
         }
-        // Every other person is real at launch, spread
-        // across floor and idlers. The rest are
-        // impostors until headroom upgrades them.
+        // One in six is real at entry, spread across
+        // floor and idlers: 6 skeletons, 30 impostors.
         var placed = 0
         for (index, spec) in specs.enumerated() {
             crowdPositions.append(SIMD2<Float>(
                 spec.position.x, spec.position.z))
-            if index % 3 == 0,
+            // Breadcrumb per person, before any load, so
+            // a death names the exact person and file.
+            persistBreadcrumb(
+                "Filling the dance floor person \(index + 1)"
+                    + "/\(specs.count) \(spec.file)",
+                progress: 0.72 + 0.22 * Double(index)
+                    / Double(max(specs.count, 1)))
+            if index % 6 == 0,
                let entity = await AssetLoader.load(named: spec.file) {
                 let holder = AssetLoader.makeCharacterHolder(
                     from: entity, heightScale: spec.scale)
@@ -1243,15 +1263,27 @@ final class GameViewModel: NSObject, ObservableObject {
         while let spec = crowdImpostorSpecs.first {
             // Sims budget: upgrades only in the club, fail
             // closed on memory read, cap 12 so real crowd
-            // never passes 24 resident skeletons.
-            guard currentVenue == .club, upgraded < 12 else { return }
+            // never passes 18 resident skeletons. A memory
+            // warning stops upgrades for the session.
+            guard currentVenue == .club, upgraded < 12,
+                  !crowdUpgradesStopped else { return }
             let resident = residentMemoryMB()
             guard resident > 0, resident < 460 else { return }
+            persistBreadcrumb(
+                "Crowd upgrade person \(spec.index + 1)"
+                    + " \(spec.file)",
+                progress: 1.0)
             guard spec.index < crowdEntities.count,
                   let entity = await AssetLoader.load(
                       named: spec.file) else {
                 crowdImpostorSpecs.removeFirst()
                 continue
+            }
+            // Warning landed during the load: discard the
+            // new skeleton instead of installing it.
+            guard !crowdUpgradesStopped else {
+                crowdImpostorSpecs = []
+                return
             }
             let holder = AssetLoader.makeCharacterHolder(
                 from: entity, heightScale: spec.scale)
@@ -1274,7 +1306,7 @@ final class GameViewModel: NSObject, ObservableObject {
             }
             crowdImpostorSpecs.removeFirst()
             upgraded += 1
-            try? await Task.sleep(nanoseconds: 350_000_000)
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
         }
     }
 
