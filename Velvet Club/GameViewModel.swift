@@ -287,7 +287,7 @@ final class GameViewModel: NSObject, ObservableObject {
     // and timers. Originals clear whenever the player model
     // is reinstalled, so stale entity keys never tint the
     // wrong mesh.
-    private var tintOriginalMaterials: [ObjectIdentifier: [Material]] = [:]
+    private var tintOriginalMaterials: [ObjectIdentifier: [RealityKit.Material]] = [:]
     private var tintOriginalHairScales: [ObjectIdentifier: SIMD3<Float>] = [:]
     private var checkpointMarker: ModelEntity?
     private var bottleRouteStartedAt: Float = 0

@@ -206,7 +206,7 @@ enum AppearanceTint {
     /// Material name when the material carries one. Read
     /// through reflection so an unnamed material type is a
     /// soft miss, not a compile or runtime failure.
-    private static func materialName(_ material: Material) -> String {
+    private static func materialName(_ material: RealityKit.Material) -> String {
         for child in Mirror(reflecting: material).children {
             if child.label == "name", let name = child.value as? String {
                 return name
@@ -220,8 +220,8 @@ enum AppearanceTint {
     /// colour multiplies the texture and a full-strength
     /// tint over a skin or dress texture reads too dark.
     /// Unknown material types pass through unchanged.
-    private static func tinted(_ material: Material,
-                               with colour: UIColor) -> Material {
+    private static func tinted(_ material: RealityKit.Material,
+                               with colour: UIColor) -> RealityKit.Material {
         if var pbr = material as? PhysicallyBasedMaterial {
             if pbr.baseColor.texture != nil {
                 pbr.baseColor.tint = blend(colour, towardWhite: 0.45)
@@ -257,7 +257,7 @@ enum AppearanceTint {
     /// model entities were tinted, for status reporting.
     @discardableResult
     static func apply(_ appearance: PlayerAppearance, to root: Entity,
-                      originalMaterials: inout [ObjectIdentifier: [Material]],
+                      originalMaterials: inout [ObjectIdentifier: [RealityKit.Material]],
                       originalHairScales: inout [ObjectIdentifier: SIMD3<Float>])
         -> Int {
         var tintedCount = 0
