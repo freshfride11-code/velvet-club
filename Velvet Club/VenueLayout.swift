@@ -277,8 +277,8 @@ enum VenueLayout {
         cameraMinZ: -6,
         cameraMaxZ: 13,
         cameraMinY: 0.9,
-        cameraMaxY: 9,
-        cameraDistance: 8.5,
+        cameraMaxY: 16,
+        cameraDistance: 11,
         obstacles: [
             // Parked cars on the road
             Obstacle(x: -22, z: 7, radius: 2.8),
@@ -369,8 +369,8 @@ enum VenueLayout {
         cameraMinZ: -14,
         cameraMaxZ: 14,
         cameraMinY: 0.9,
-        cameraMaxY: 10,
-        cameraDistance: 8,
+        cameraMaxY: 16,
+        cameraDistance: 10.5,
         obstacles: [
             // Pool, west
             Obstacle(x: -12.5, z: -4, radius: 3.8),

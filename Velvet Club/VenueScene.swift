@@ -196,6 +196,72 @@ enum VenueScene {
         return root
     }
 
+    /// Night sky for the street and the rooftop. A sphere
+    /// large enough to hold the 160 metre street and the
+    /// 53 metre skyline, drawn from the inside, with a dusk
+    /// gradient from deep blue overhead to a warm horizon.
+    /// Indoor venues keep their ceilings and hide this.
+    static func makeSky() -> Entity {
+        let root = Entity()
+        root.name = "citySky"
+        var material = UnlitMaterial()
+        material.color = .init(
+            tint: UIColor(red: 0.07, green: 0.08, blue: 0.20, alpha: 1))
+        let sphere = ModelEntity(
+            mesh: .generateSphere(radius: 220),
+            materials: [material])
+        // Negative X shows the inside of the sphere.
+        sphere.scale = SIMD3<Float>(-1, 1, 1)
+        sphere.name = "citySkySphere"
+        root.addChild(sphere)
+        root.isEnabled = false
+        return root
+    }
+
+    /// Paints the dusk gradient onto the sky sphere. Called
+    /// after the first frame, once a texture can be built.
+    static func paintSky(_ root: Entity) async {
+        guard let sphere = root.findEntity(named: "citySkySphere")
+                as? ModelEntity,
+              let cgImage = skyImage(),
+              let texture = try? await TextureResource(
+                image: cgImage,
+                options: TextureResource.CreateOptions(semantic: .color))
+        else { return }
+        var material = UnlitMaterial()
+        material.color = .init(texture: .init(texture))
+        sphere.model?.materials = [material]
+    }
+
+    /// Vertical dusk gradient, deep blue overhead warming
+    /// toward the horizon.
+    private static func skyImage() -> CGImage? {
+        let size = CGSize(width: 8, height: 256)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let image = renderer.image { context in
+            let colors = [
+                UIColor(red: 0.02, green: 0.03, blue: 0.10, alpha: 1).cgColor,
+                UIColor(red: 0.07, green: 0.08, blue: 0.22, alpha: 1).cgColor,
+                UIColor(red: 0.28, green: 0.12, blue: 0.32, alpha: 1).cgColor,
+                UIColor(red: 0.72, green: 0.32, blue: 0.28, alpha: 1).cgColor,
+                UIColor(red: 0.16, green: 0.10, blue: 0.18, alpha: 1).cgColor
+            ] as CFArray
+            let locations: [CGFloat] = [0, 0.42, 0.62, 0.74, 1]
+            locations.withUnsafeBufferPointer { buffer in
+                guard let gradient = CGGradient(
+                    colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                    colors: colors,
+                    locations: buffer.baseAddress) else { return }
+                context.cgContext.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: 0, y: 0),
+                    end: CGPoint(x: 0, y: size.height),
+                    options: [])
+            }
+        }
+        return image.cgImage
+    }
+
     /// Plain warm lights for venues outside the club.
     /// Club point lights are coloured for the dance floor
     /// and switch off outside it, so other venues get
@@ -228,20 +294,34 @@ enum VenueScene {
     }
 
     /// Spreads the venue lights across the current venue:
-    /// centre plus quarter points along the long axis,
-    /// height clamped under indoor ceilings.
+    /// centre plus quarter points along the long axis.
+    /// Outdoor lights sit higher and reach the facades,
+    /// parked cars and the near skyline. Indoor lights stay
+    /// under the ceiling.
     static func placeVenueLights(_ root: Entity,
                                  layout: VenueLayout.Layout) {
-        let height = min(layout.wallHeight - 0.5, 6)
+        let outdoor = layout.venue == .street
+            || layout.venue == .rooftop
+        let height: Float = outdoor
+            ? 14
+            : min(layout.wallHeight - 0.5, 6)
         let spreadX = layout.width / 4
         let positions = [
             SIMD3<Float>(0, height, 0),
             SIMD3<Float>(-spreadX, height, 0),
             SIMD3<Float>(spreadX, height, 0)
         ]
+        let radius: Float = outdoor ? 90 : 22
+        let boost: Float = outdoor ? 1.45 : 1
         for (index, child) in root.children.enumerated()
         where index < positions.count {
             child.position = positions[index]
+            if var light = child.components[PointLightComponent.self] {
+                let base: Float = index == 0 ? 2600 : (index == 1 ? 1500 : 1200)
+                light.intensity = base * boost
+                light.attenuationRadius = radius
+                child.components.set(light)
+            }
         }
     }
 }

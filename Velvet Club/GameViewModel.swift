@@ -228,6 +228,7 @@ final class GameViewModel: NSObject, ObservableObject {
     private var venueHolders: [Venue: Entity] = [:]
     private var doorMarkerGroup: Entity?
     private var venueLights: Entity?
+    private var citySky: Entity?
     private var crowdEntities: [Entity] = []
     private var clubPropEntities: [Entity] = []
     private var nearbyDoor: VenueLayout.Door?
@@ -333,6 +334,9 @@ final class GameViewModel: NSObject, ObservableObject {
         let lights = VenueScene.makeVenueLights()
         root.addChild(lights)
         venueLights = lights
+        let sky = VenueScene.makeSky()
+        root.addChild(sky)
+        citySky = sky
         let markers = VenueScene.makeDoorMarkers(
             layout: VenueLayout.layout(for: .club))
         root.addChild(markers)
@@ -414,6 +418,8 @@ final class GameViewModel: NSObject, ObservableObject {
         let cameraEntity = Entity()
         var cameraComponent = PerspectiveCameraComponent()
         cameraComponent.fieldOfViewInDegrees = 62
+        cameraComponent.near = 0.08
+        cameraComponent.far = 700
         cameraEntity.components.set(cameraComponent)
         root.addChild(cameraEntity)
         camera = cameraEntity
@@ -484,6 +490,9 @@ final class GameViewModel: NSObject, ObservableObject {
             try? await Task.sleep(nanoseconds: 150_000_000)
             guard let root = sceneRoot else { return }
 
+            if let citySky {
+                await VenueScene.paintSky(citySky)
+            }
             assetStatus = "Loading club"
             var clubNote = "procedural club"
             if let club = await AssetLoader.load(named: AssetLoader.clubName) {
@@ -597,7 +606,8 @@ final class GameViewModel: NSObject, ObservableObject {
             SIMD3<Float>(-17.9, 1.22, 0)
         ]
         for spot in spots {
-            if let bucket = await AssetLoader.load(named: "bottle-bucket") {
+            if let loaded = await AssetLoader.load(named: "bottle-bucket") {
+                let bucket = AssetLoader.makeMeterProp(loaded)
                 bucket.name = "clubProp"
                 bucket.position = spot
                 bucket.isEnabled = currentVenue == .club
@@ -612,8 +622,9 @@ final class GameViewModel: NSObject, ObservableObject {
     /// vertical. Position follows the hand joint each frame.
     private func loadSignBoards() async {
         for npc in NPCData.all where npc.carriesSign {
-            guard let sign = await AssetLoader.load(named: "sign-board"),
+            guard let loaded = await AssetLoader.load(named: "sign-board"),
                   let brain = npcBrains[npc.id] else { continue }
+            let sign = AssetLoader.makeMeterProp(loaded)
             sign.name = "clubSign"
             brain.rig.root.findEntity(named: "clubSign")?
                 .removeFromParent()
@@ -1303,6 +1314,16 @@ final class GameViewModel: NSObject, ObservableObject {
                          layout.cameraMaxY)
         camera.position = position
         camera.look(at: target, from: position, relativeTo: nil)
+        // Outdoor venues open the lens so cars, facades and
+        // the skyline share the frame with the player.
+        if var lens = camera.components[PerspectiveCameraComponent.self] {
+            let outdoor = currentVenue == .street
+                || currentVenue == .rooftop
+            lens.fieldOfViewInDegrees = previewMode ? 62 : (outdoor ? 70 : 62)
+            lens.near = 0.08
+            lens.far = 700
+            camera.components.set(lens)
+        }
     }
 
     private func nearestNPC() -> NPC? {
@@ -1487,6 +1508,8 @@ extension GameViewModel {
         }
         checkpointMarker?.isEnabled = inClub && bottleRouteActive
         venueLights?.isEnabled = !inClub
+        citySky?.isEnabled = currentVenue == .street
+            || currentVenue == .rooftop
         for (venue, holder) in venueHolders {
             holder.isEnabled = venue == currentVenue
         }

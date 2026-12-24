@@ -166,11 +166,17 @@ No iOS 27-only APIs are used.
   status line shows what is live: Club and cast loaded, a partial
   fallback note, or Procedural fallback.
 - Character scale is normalised from model bounds to about 1.75
-  metres with feet at the floor, offsets clamped so bad bounds
-  cannot move a character off the floor. Club scale is normalised
-  to the ClubLayout 40 metre room width, centred on the origin
-  with floor at y = 0, and the HUD status shows the scaled club
-  size so a wrong export is visible on the phone.
+  metres with feet at the floor. Cast files are authored about
+  175 units tall: player meshes stand on Y, Rocketbox NPC and
+  crowd meshes stand on Z. The loader stands each figure on Y,
+  converts that centimetre height to metres, and clamps offsets
+  so bad bounds cannot move a character off the floor. Club scale
+  is normalised to the ClubLayout 40 metre room width, centred on
+  the origin with floor at y = 0, and the HUD status shows the
+  scaled club size so a wrong export is visible on the phone.
+  Cars, doors, facades and skyline towers in the venue files are
+  already metres, so they stay at export size once the figure
+  scale matches them.
 - Animation clips ship one USDZ per clip, because RealityKit
   collapses multiple NLA actions in one USDZ into a single baked
   animation. Each clip file loads as its own full entity instance
@@ -289,16 +295,21 @@ for the first Mac runner build and Allen's phone.
   loading label can render. Large USDZ files may hitch briefly.
 - Chat history, memory and relationship state persist per NPC
   in UserDefaults. Local only until the backend deploys.
-- Venue USDZ files load at contract size with no bounds scaling,
-  because rooftop skyline towers and street facades sit beyond
-  the playable rectangle. The HUD asset status shows the loaded
-  venue bounds after a switch, so a wrong export size is visible
-  on the phone. Furniture must sit inside the VenueLayout
-  obstacle circles and seats and doors at the VenueLayout
-  coordinates, or movement, sitting and door prompts will not
-  line up with the art. Door glow markers are drawn in Swift at
-  the exact trigger positions over both the USDZ and the
-  fallback room.
+- Venue USDZ files load at contract size. The loader stands a
+  Z-up export upright when its bounds still match Blender axes,
+  and converts a centimetre venue only when the width is hundreds
+  of units. It does not rescale a metre venue to the playable
+  rectangle, because rooftop skyline towers and street facades
+  sit beyond that rectangle. Street and rooftop draw a dusk sky
+  sphere around the city, and the outdoor camera sits farther
+  back with a wider lens so cars, buildings and sky share the
+  frame. The HUD asset status shows the loaded venue bounds after
+  a switch, so a wrong export size is visible on the phone.
+  Furniture must sit inside the VenueLayout obstacle circles and
+  seats and doors at the VenueLayout coordinates, or movement,
+  sitting and door prompts will not line up with the art. Door
+  glow markers are drawn in Swift at the exact trigger positions
+  over both the USDZ and the fallback room.
 - Venue NPCs have no sit clip, so rooftop loungers stand and
   wander near the daybeds instead of sitting on them. The player
   sit clip works on every venue seat.
