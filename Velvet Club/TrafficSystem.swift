@@ -99,7 +99,22 @@ final class TrafficSystem {
         loadingWave = false
         fullyLoaded = false
         root.isEnabled = false
-        AssetLoader.purgeCarCache()
+        // `unload()` is reachable from the nonisolated
+        // memory-warning selector. The car prototype
+        // cache is MainActor, so hop before dropping it.
+        Self.purgeCarCacheOnMainActor()
+    }
+
+    private static func purgeCarCacheOnMainActor() {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                AssetLoader.purgeCarCache()
+            }
+        } else {
+            Task { @MainActor in
+                AssetLoader.purgeCarCache()
+            }
+        }
     }
 
     // kind, direction, start x, cruise m/s, length, wheel r.

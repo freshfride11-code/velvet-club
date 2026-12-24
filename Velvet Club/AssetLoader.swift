@@ -117,6 +117,11 @@ enum AssetLoader {
         return loaded.clone(recursive: true)
     }
 
+    /// Drops rigid car prototypes. Isolated to the main
+    /// actor because the cache stores RealityKit entities.
+    /// Callers on `@objc` selectors or NotificationCenter
+    /// callbacks must hop first: those contexts are
+    /// `nonisolated` under Swift 6 even on the main thread.
     @MainActor
     static func purgeCarCache() {
         carPrototypes.removeAll()

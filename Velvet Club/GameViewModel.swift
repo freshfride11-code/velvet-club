@@ -488,7 +488,20 @@ final class GameViewModel: NSObject, ObservableObject {
     /// process. Core venue, player idle/walk and the
     /// current capsule fallbacks stay so the scene never
     /// goes blank.
-    @objc private func handleMemoryWarning() {
+    ///
+    /// `#selector` handlers are `nonisolated` under Swift 6
+    /// even though UIKit posts this warning on the main
+    /// thread. RealityKit clip unloads and the car cache
+    /// stay on the main actor, so the trim runs there
+    /// before this callback returns and jetsam can fire.
+    @objc private nonisolated func handleMemoryWarning() {
+        runOnMainActor {
+            self.trimResidencyForMemoryWarning()
+        }
+    }
+
+    @MainActor
+    private func trimResidencyForMemoryWarning() {
         memoryPressureActive = true
         playerRig.unloadClip(.dance)
         playerRig.unloadClip(.sit)
@@ -513,6 +526,21 @@ final class GameViewModel: NSObject, ObservableObject {
             streetLoadGeneration += 1
         }
         assetStatus = "Memory trimmed to stay alive"
+    }
+
+    /// Re-enter the main actor from a `nonisolated` UIKit
+    /// callback. Memory warnings arrive on the main thread,
+    /// so `assumeIsolated` keeps the trim synchronous.
+    private nonisolated func runOnMainActor(
+        _ body: @escaping @MainActor () -> Void
+    ) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(body)
+        } else {
+            Task { @MainActor in
+                body()
+            }
+        }
     }
 
     // MARK: - Scene assembly
