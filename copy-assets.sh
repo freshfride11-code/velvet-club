@@ -1,5 +1,7 @@
 #!/bin/sh
-# Copies club, cast, crowd, FX and lighting assets into the app.
+# Copies club, Phase 2 venues, cast, crowd and prop
+# assets into the app. Missing venue files are reported and
+# the app shows its procedural fallback room for that venue.
 # File-system-synchronized Xcode group: no project edit needed.
 # Run from velvet-club-ios before building. Local integration only.
 set -e
@@ -14,7 +16,8 @@ rm -f "$DST"/crowd-f1-c-dance.usdz "$DST"/crowd-f2-c-dance.usdz \
       "$DST"/character-female-opt.usdz "$DST"/character-male-opt.usdz \
       "$DST"/character-female-idle.usdz "$DST"/character-female-dance.usdz \
       "$DST"/character-male-idle.usdz "$DST"/character-male-dance.usdz \
-      "$DST"/club-env-1024.png
+      "$DST"/club-env-1024.png "$DST"/club-env-1024.exr \
+      "$DST"/fx-haze-lasers.usdz
 
 copy_one() {
     src="$1"
@@ -29,6 +32,14 @@ copy_one() {
 
 # Big 40 by 30 club. USDZ goes in bundle resources, not rkassets.
 copy_one "$SRC/velvet-club-opt.usdz" "velvet-club-opt.usdz"
+
+# Phase 2 venues, one USDZ each at contract size. Names
+# must match Venue.assetName in VenueLayout.swift.
+for name in venue-street.usdz venue-rooftop.usdz \
+            venue-boutique.usdz venue-apartment.usdz \
+            venue-chapel.usdz; do
+    copy_one "$SRC/$name" "$name"
+done
 
 # Named NPCs: final files, idle dance walk each.
 for name in npc-f1-idle.usdz npc-f1-dance.usdz npc-f1-walk.usdz \
@@ -56,11 +67,13 @@ for name in crowd-f1-a-dance.usdz crowd-f1-b-dance.usdz \
     copy_one "$REALISM/crowd/$name" "$name"
 done
 
-# Props, FX and image based lighting environment.
+# Props and sign and sit clips.
 copy_one "$CAST/sign-board.usdz" "sign-board.usdz"
+copy_one "$CAST/npc-f1-signwalk.usdz" "npc-f1-signwalk.usdz"
+copy_one "$CAST/npc-f2-signwalk.usdz" "npc-f2-signwalk.usdz"
+copy_one "$CAST/player-female-sit.usdz" "player-female-sit.usdz"
+copy_one "$CAST/player-male-sit.usdz" "player-male-sit.usdz"
 copy_one "$CAST/bottle-bucket.usdz" "bottle-bucket.usdz"
-copy_one "$REALISM/fx-haze-lasers.usdz" "fx-haze-lasers.usdz"
-copy_one "$REALISM/club-env-1024.exr" "club-env-1024.exr"
 
 echo "Assets3D total:"
 du -sh "$DST"

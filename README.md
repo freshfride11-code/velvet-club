@@ -1,11 +1,14 @@
-# Velvet Club (working name)
+# Velvet City
 
-Native iOS prototype of Allen's social life-sim game. One venue, the
-Velvet Club. Final cast architecture, approved by Allen: Rocketbox
+Native iOS prototype of Allen's social life-sim game, Velvet
+City. The club venue inside it remains the Velvet Club. Six venues:
+the Velvet Club, Velvet Street, Skyline Rooftop, Drip District
+boutique, The Residence apartment and Velvet Chapel. Final cast architecture, approved by Allen: Rocketbox
 NPCs and a Mixamo player base, loaded from USDZ assets when present,
 with a procedural RealityKit club and capsule avatars as automatic
-fallback. No backend, no multiplayer yet. Chat replies are local
-placeholder lines, labelled as such in the app.
+fallback. No backend deployed and no multiplayer yet. Chat uses local
+NPC personalities, memory and relationship rules; the backend
+contract is designed but not deployed.
 
 ## Status
 
@@ -25,18 +28,43 @@ Mac runner build. Allen stopped the push 23 Dec evening:
 integration stays local, no upload or build until he approves
 screenshots. Lighting and defects keep improving locally.
 
-Big club integration, local only: 40 by 30 venue USDZ with
-named tile, beam, haze, fog and LED groups; crowd of 36
+Big club integration: 40 by 30 venue USDZ, crowd of 36
 (24 dancing, 12 idle) from 8 dance and 4 idle variants, each
 person loads its own instance, random offset and speed;
-player hires 2048 diffuse; fx-haze-lasers replaces club beam
-cones; sign-board props grip at the hand joint; bottle
-buckets on tables; image based lighting from
-club-env-1024.exr at intensityExponent 0.6; four point
-lights per REALISM.md, green key 4000, magenta and cyan
-2200, warm DJ 3000, intensity pulsed on the beat, colours
-fixed. Dance floor centre corrected to z -2 from venue
-coordinates. Assets3D is 35 files, 87 MiB.
+player hires 2048 diffuse; Swift beams with known transparent
+material (club beam, haze and fog groups stripped from the
+export and disabled in code, they rendered solid grey on
+device); sign boards held overhead on signwalk clips; bottle
+buckets on tables; four point lights, green key 4000, magenta
+and cyan 2200, warm DJ 3000, intensity pulsed on the beat,
+colours fixed. No image based lighting: its initializer
+failed the run 3 compile, point lights carry the room.
+Dance floor centre z -2. Floor fix: club holder offsetY is 0,
+the export floor top is trusted, characters stand on it.
+
+Phase 2 venues, local only: Venue enum and VenueLayout data for
+club, street, rooftop, boutique, apartment and chapel, each with
+bounds, obstacles, seats, doors, spawn, camera limits and NPC
+placements. Street doors enter each venue, every venue has a
+return door to the street, and the club south door exits to the
+street. Walking near a door shows an Enter prompt button. The
+HUD shows the current venue name and a venue menu switches
+venues for testing. Switching loads that venue USDZ once and
+caches it, hides club crowd, tiles, beams, signs, props, club
+lights and club cast outside the club, and shows a procedural
+fallback room at layout size if the venue file is missing, so a
+venue is never blank. Venue NPCs use the existing Rocketbox
+models and idle, dance and walk clips, load on first entry to
+their venue, and keep simple wander or idle state per venue.
+Club brains, jobs and the bottle route only run in the club.
+Creator and economy: skin tone, hair colour, outfit and shoe
+colourways with live preview and runtime tint applied on load
+and on gender swap; wallet, DJ, bartender and bottle service
+jobs, boutique outfits, shoes and rings. AI people: six club
+personalities plus venue NPCs, persisted memory, relationship
+gates Stranger to Married, proposal needs a ring, wedding in
+the chapel. Sitting works on registered seats in every venue.
+Allen approved building everything 24 Dec 2026.
 
 ## Structure
 
@@ -55,16 +83,29 @@ velvet-club-ios/
     GameViewModel.swift         update loop, movement, camera, chat state
     ClubLayout.swift            shared 40 by 30 room contract: zones,
                                 bounds, obstacles, waypoints
+    VenueLayout.swift           Phase 2 venue contract: Venue enum,
+                                bounds, obstacles, seats, doors,
+                                spawn, camera, NPC placements
+    VenueScene.swift            procedural fallback room, door glow
+                                markers, venue light rig
     ClubScene.swift             procedural room and animated effects:
                                 tiles, beams, DJ stage, bar, VIP
                                 sections, neon, lights
     AvatarFactory.swift         capsule fallback figures
     AssetLoader.swift           Blender USDZ loading and scaling
     Assets3D/                   copied USDZ files, see copy-assets.sh
-    NPCData.swift               six NPCs, local replies, relationship store
+    NPCData.swift               club and venue NPC placements
+    NPCBrainData.swift          personalities and reply pools
+    NPCMemoryStore.swift        persisted per NPC memory
+    NPCReplyEngine.swift        local reply fallback engine
+    RelationshipEngine.swift    Stranger to Married gates
+    PlayerAppearance.swift      creator appearance and tint
+    PlayerEconomy.swift         wallet, shop, jobs data
+    CreatorShopViews.swift      creator and boutique sheets
+    JobViews.swift              job sheets and prompts
     ThumbstickView.swift        left virtual thumbstick
     ChatSheetView.swift         chat sheet with relationship meter
-    Info.plist                  landscape only, display name Velvet Club
+    Info.plist                  landscape only, display name Velvet City
     Assets.xcassets/            empty AppIcon and AccentColor slots
 ```
 
@@ -76,6 +117,18 @@ No iOS 27-only APIs are used.
 
 ## What the prototype does
 
+- Six venues joined by doors. Street is 60 by 24 metres with
+  facades north: boutique x -19, apartment lobby x -9, club x 0,
+  rooftop lift lobby x 9, chapel x 19. Rooftop 36 by 24, boutique
+  24 by 16, apartment 22 by 16, chapel 20 by 30, club 40 by 30.
+  Return doors: club south (0, 13.6), rooftop south (0, 11.2),
+  boutique south (0, 7.2), apartment north-west (-8, -7.2),
+  chapel south (0, 14.2). Player spawns just inside each door
+  facing into the room. Sit, movement, camera bounds and nearest
+  NPC all follow the current venue. Venue cast: Mina and Theo
+  walk the street, Nova and Kai on the rooftop, Priya shops and
+  Zara staffs the boutique, Ren lives in the apartment, Amara,
+  Elias and Pastor Eli are at the chapel altar.
 - Big club room, 40 by 30 metres, 7 metre walls: animated dance
   floor tiles cycling colour, sweeping light beams, mirror ball,
   DJ stage with big screen and speaker stacks, long bar with
@@ -108,7 +161,7 @@ No iOS 27-only APIs are used.
 - Scene builds synchronously in the RealityView make closure, so
   there is no blank first frame. Assets then load behind a loading
   label and swap in per file: velvet-club-opt.usdz replaces the
-  procedural room (lights stay), Rocketbox models clone onto the
+  procedural room (lights stay), Rocketbox models install as their own instances on the
   NPC roots, the Mixamo base swaps onto the player root. The HUD
   status line shows what is live: Club and cast loaded, a partial
   fallback note, or Procedural fallback.
@@ -126,16 +179,10 @@ No iOS 27-only APIs are used.
   the cast in rest pose on device, so that route is gone. If no
   clip is found in any loaded cast file, the HUD status says NO
   CLIPS FOUND instead of failing silently.
-- Export request for the asset worker: npc-f1-walk.usdz,
-  npc-f2-walk.usdz, npc-m1-walk.usdz, npc-m2-walk.usdz, same
-  Rocketbox rigs and walk cycle as the player walk, feet at
-  y = 0, horizontal root motion stripped. Code already loads
-  these names; until they exist NPCs move with idle visuals. Cast files, built in velvet-club-assets/
-  final_characters: npc-f1-idle, npc-f1-dance, npc-f2-idle,
-  npc-f2-dance, npc-m1-idle, npc-m1-dance, npc-m2-idle,
-  npc-m2-dance, player-female-idle, player-female-dance,
-  player-female-walk, player-male-idle, player-male-dance,
-  player-male-walk, all .usdz. Any missing file keeps the capsule
+- Cast files in velvet-club-assets/final_characters and
+  realism: NPC idle, dance, walk and signwalk, player idle,
+  dance, walk and sit for both genders, crowd variants, sign
+  board and bottle bucket. Any missing file keeps the capsule
   for that character, never a blank scene.
 - USDZ files go directly in bundle resources, not .rkassets,
   after reported Xcode 26.3 compile failures with Blender USDZ
@@ -144,13 +191,16 @@ No iOS 27-only APIs are used.
   lights stay on even when the Blender club loads. Tune on
   device.
 
-## Cast and club assets
+## Cast, club and venue assets
 
 Run `./copy-assets.sh` from this folder before building. It copies
-the big club, named NPC idle/dance/walk, player hires, crowd
-variants, sign and bucket props, FX and the EXR environment
-into Velvet Club/Assets3D, and removes stale files no longer
-shipped. Their sources stay on disk in
+the big club, the five Phase 2 venue files (venue-street.usdz,
+venue-rooftop.usdz, venue-boutique.usdz, venue-apartment.usdz,
+venue-chapel.usdz) when present, named NPC idle/dance/walk,
+player hires, crowd variants, sign and bucket props, signwalk and sit clips into Velvet Club/Assets3D, and removes stale
+files no longer shipped. A missing venue file is reported by the
+script and the app shows the procedural fallback room for that
+venue instead of a blank scene. Their sources stay on disk in
 velvet-club-assets. The file-system-synchronized project group
 puts the copies in the app bundle with no project edit. Any
 missing or unparseable file falls back per asset, never a blank
@@ -165,8 +215,8 @@ existing Apple secrets, publishes the .ipa as a public release, and
 Allen installs from the Safari link. Workflow env values would be
 PROJECT `velvet-src/Velvet Club.xcodeproj`, SCHEME `Velvet Club`,
 BUNDLE_IDENTIFIER `com.freshfride11.velvetclub`, APP_NAME
-`Velvet Club`. That push and build need Allen's go-ahead and are
-not done here.
+`Velvet Club` (target and scheme keep the old name, display
+name on the phone is Velvet City, bundle ID unchanged).
 
 ## Proven vs not proven
 
@@ -197,9 +247,8 @@ for the first Mac runner build and Allen's phone.
   certain across versions. Neon and tiles are unlit, so they read
   even if the scene lights are weaker than expected.
 - Light values come from REALISM.md and are starting values,
-  tune on device. EnvironmentResource(fromImage:) with EXR,
-  ImageBasedLightComponent and receiver, AnimationPlayback
-  Controller speed and time, and Entity.convert(position:from:)
+  tune on device. AnimationPlayback Controller speed and time, and
+  Entity.convert(position:from:)
   are documented RealityKit APIs, compile check still pending.
 - `SimpleMaterial(color:roughness:isMetallic:)` and
   `PointLightComponent(color:intensity:attenuationRadius:)` are
@@ -238,5 +287,21 @@ for the first Mac runner build and Allen's phone.
   a button.
 - Asset parse runs on the main actor after a short delay so the
   loading label can render. Large USDZ files may hitch briefly.
-- Chat history is kept in memory per NPC and lost on relaunch.
-  Relationship scores persist. Both are local only.
+- Chat history, memory and relationship state persist per NPC
+  in UserDefaults. Local only until the backend deploys.
+- Venue USDZ files load at contract size with no bounds scaling,
+  because rooftop skyline towers and street facades sit beyond
+  the playable rectangle. The HUD asset status shows the loaded
+  venue bounds after a switch, so a wrong export size is visible
+  on the phone. Furniture must sit inside the VenueLayout
+  obstacle circles and seats and doors at the VenueLayout
+  coordinates, or movement, sitting and door prompts will not
+  line up with the art. Door glow markers are drawn in Swift at
+  the exact trigger positions over both the USDZ and the
+  fallback room.
+- Venue NPCs have no sit clip, so rooftop loungers stand and
+  wander near the daybeds instead of sitting on them. The player
+  sit clip works on every venue seat.
+- Switching venue during the first asset load is allowed. Club
+  crowd, props, signs and cast check the current venue when they
+  finish loading and stay hidden outside the club.
