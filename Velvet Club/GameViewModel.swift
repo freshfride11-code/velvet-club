@@ -8,7 +8,7 @@
 //  and local chat state all live here. Chat runs the Phase 4 local NPC engine.
 //  Phase 2 venues: VenueLayout holds bounds, obstacles, seats,
 //  doors, spawn and NPC placements per venue. Switching loads
-//  that venue USDZ once and caches it, hides club crowd, tiles,
+//  that venue USDZ once and caches it, hides club tiles,
 //  moving heads, signs, props and club cast outside the club, and
 //  falls back to a procedural room if the venue file is missing.
 //  Backend model later, local engine stays as fallback.
@@ -288,7 +288,7 @@ final class GameViewModel: NSObject, ObservableObject {
     private var npcBrains: [String: NPCBrain] = [:]
 
     // Phase 2 venue entities. Club room pair, cached venue
-    // holders, door markers, venue lights, crowd and props
+    // holders, door markers, venue lights and props
     // tracked so visibility can switch per venue. Venue NPC
     // brains are separate from club brains and only update
     // in their own venue.
@@ -298,8 +298,6 @@ final class GameViewModel: NSObject, ObservableObject {
     private var venueHolders: [Venue: Entity] = [:]
     private var doorMarkerGroup: Entity?
     private var venueLights: Entity?
-    private var crowdEntities: [Entity] = []
-    private var crowdPositions: [SIMD2<Float>] = []
     private var clubPropEntities: [Entity] = []
     private var nearbyDoor: VenueLayout.Door?
     private var isSwitchingVenue = false
@@ -344,20 +342,9 @@ final class GameViewModel: NSObject, ObservableObject {
     private var mirrorBall: Entity?
     private var clubTileGroups: [Entity] = []
     private var clubBeamGroups: [Entity] = []
-    private var crowdCount = 0
-    private var crowdAnimationStarted = false
-    private var crowdControllers: [(holder: Entity,
-        controller: AnimationPlaybackController,
-        baseSpeed: Float)] = []
-    private var nextCrowdThrottleAt: Float = 0
     private var loadingPlayerGender: PlayerGender?
     private var onDemandLoading: Set<String> = []
     private var npcDanceLastShown: [String: Float] = [:]
-    private var crowdImpostorSpecs: [(index: Int, file: String,
-        position: SIMD3<Float>, yaw: Float, scale: Float,
-        speed: Float)] = []
-    private var crowdUpgradeStarted = false
-    private var crowdUpgradesStopped = false
     private var streetSystemsLoaded = false
     private var signEntities: [String: Entity] = [:]
     private var fxStep: Int = 0
@@ -428,14 +415,12 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         defaults.set(true, forKey: "vc.loading.incomplete")
         // Memory pressure: shed optional residency before
-        // iOS jetsams the app. On-demand clips unload and
-        // crowd upgrades stop; core scene stays.
+        // iOS jetsams the app. On-demand clips unload;
+        // core scene stays.
         NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
-            self.crowdUpgradesStopped = true
-            self.crowdImpostorSpecs = []
             self.playerRig.unloadClip(.dance)
             self.playerRig.unloadClip(.sit)
             for npc in NPCData.all
@@ -711,7 +696,7 @@ final class GameViewModel: NSObject, ObservableObject {
     /// Resident memory of this process in MB, from Mach
     /// task info. The loading screen and optional streams
     /// check this watermark before adding residency:
-    /// crowd upgrades and HDRI defer under pressure,
+    /// optional streams defer under pressure,
     /// exactly like a streaming pool budget.
     func residentMemoryMB() -> Double {
         var info = mach_task_basic_info()
@@ -858,16 +843,17 @@ final class GameViewModel: NSObject, ObservableObject {
                 clubNote = loaded.boundsNote
             }
             applyVenueVisibility()
-            setLoading(0.14, "Club ready")
+            setLoading(0.18, "Club ready")
 
             // Resident budget, Fortnite style: only clips
             // in use live in memory. Player and cast keep
             // idle plus walk (sign carriers keep signWalk
             // instead of walk). Dance and sit load on
             // demand and unload after use. The loading
-            // screen holds input until this core plus the
-            // first crowd tier is resident and checked
-            // against the memory watermark.
+            // screen holds input until this core is
+            // resident and checked against the memory
+            // watermark. No crowd characters: player,
+            // named cast and sign carriers only.
             let heightScales: [Float] = [1.0, 1.0, 0.98, 1.02, 0.94, 1.05]
             func heightScale(for npc: NPC) -> Float {
                 let index = NPCData.all.firstIndex { $0.id == npc.id } ?? 0
@@ -908,10 +894,10 @@ final class GameViewModel: NSObject, ObservableObject {
                 return true
             }
 
-            setLoading(0.18, "Loading your character")
+            setLoading(0.30, "Loading your character")
             let launchGender = playerGender
             _ = await streamPlayer(launchGender, .idle, "idle")
-            setLoading(0.26, "Loading your character")
+            setLoading(0.38, "Loading your character")
             _ = await streamPlayer(launchGender, .walk, "walk")
             applyVenueVisibility()
 
@@ -921,7 +907,7 @@ final class GameViewModel: NSObject, ObservableObject {
             }
             var castCount = 0
             for (index, npc) in sortedCast.enumerated() {
-                setLoading(0.30 + 0.20 * Double(index)
+                setLoading(0.42 + 0.26 * Double(index)
                                / Double(max(sortedCast.count, 1)),
                            "Loading the cast")
                 if await streamNPC(npc, .idle, "idle") {
@@ -931,7 +917,7 @@ final class GameViewModel: NSObject, ObservableObject {
                 try? await Task.sleep(nanoseconds: 80_000_000)
             }
             for (index, npc) in sortedCast.enumerated() {
-                setLoading(0.50 + 0.16 * Double(index)
+                setLoading(0.68 + 0.18 * Double(index)
                                / Double(max(sortedCast.count, 1)),
                            "Loading the cast")
                 if npc.carriesSign {
@@ -943,17 +929,13 @@ final class GameViewModel: NSObject, ObservableObject {
             }
             await loadSignBoards()
             applyVenueVisibility()
-            setLoading(0.68, "Setting the lights")
+            setLoading(0.90, "Setting the lights")
             await loadTableProps(into: root)
             applyVenueVisibility()
 
-            setLoading(0.72, "Filling the dance floor")
-            crowdCount = await loadCrowd(into: root)
-            applyVenueVisibility()
-
             // Watermark check before opening the doors.
-            // Optional residency (crowd upgrades, HDRI)
-            // only streams later with real headroom.
+            // Optional residency only streams later
+            // with real headroom.
             let resident = residentMemoryMB()
             setLoading(1.0, "Welcome to Velvet City")
             try? await Task.sleep(nanoseconds: 250_000_000)
@@ -961,25 +943,8 @@ final class GameViewModel: NSObject, ObservableObject {
                 false, forKey: "vc.loading.incomplete")
             isLoadingAssets = false
             assetStatus = castCount > 0
-                ? "\(clubNote), cast \(castCount), crowd \(crowdCount), \(Int(resident)) MB"
-                : "\(clubNote), cast fallback, crowd \(crowdCount)"
-
-            // Behind gameplay, optional only: HDRI first
-            // if the watermark allows, then crowd
-            // impostors upgrade one by one while headroom
-            // lasts. Under pressure they stay impostors
-            // and the club stays full either way.
-            // HDRI image based lighting is off by default
-            // in the mobile LOD tier: environment compile
-            // is a launch spike and the spot/point rig
-            // already carries the club. Function kept in
-            // RenderPolish for a later opt-in quality tier.
-            // Crowd upgrades wait for 30 seconds of real
-            // gameplay first. Entry already showed a full
-            // club; nothing optional loads during the
-            // fragile first moments.
-            try? await Task.sleep(nanoseconds: 30_000_000_000)
-            await upgradeCrowdImpostors(into: root)
+                ? "\(clubNote), cast \(castCount), \(Int(resident)) MB"
+                : "\(clubNote), cast fallback"
         }
     }
 
@@ -1077,237 +1042,6 @@ final class GameViewModel: NSObject, ObservableObject {
         disc.position.y = 0.015
         disc.scale = SIMD3<Float>(1, 1, 1.25)
         holder.addChild(disc)
-    }
-
-    /// Crowd, two residency tiers like a streaming LOD
-    /// system. All 36 people are placed and visible so
-    /// the club is full: 6 real skinned dancers and
-    /// idlers resident at launch, 30 three-mesh
-    /// impostors in club colours. Breadcrumb evidence:
-    /// the crash died in this stage at 258 MB, so entry
-    /// real tier is 6 max. Impostors upgrade one every
-    /// 2 seconds after 30 seconds of gameplay, only
-    /// while the memory watermark allows. Nobody is
-    /// deleted, residency is budgeted.
-    private func loadCrowd(into root: Entity) async -> Int {
-        let danceFiles = [
-            "crowd-f1-a-dance", "crowd-f1-b-dance",
-            "crowd-f2-a-dance", "crowd-f2-b-dance",
-            "crowd-m1-a-dance", "crowd-m1-b-dance",
-            "crowd-m2-a-dance", "crowd-m2-b-dance"
-        ]
-        let idleFiles = [
-            "crowd-f1-a-idle", "crowd-f2-a-idle",
-            "crowd-m1-a-idle", "crowd-m2-a-idle"
-        ]
-        var seed: UInt64 = 0x9E3779B97F4A7C15
-        func rand(_ range: ClosedRange<Float>) -> Float {
-            seed = seed &* 6364136223846793005 &+ 1442695040888963407
-            let unit = Float((seed >> 33) % 10000) / 10000
-            return range.lowerBound
-                + unit * (range.upperBound - range.lowerBound)
-        }
-        struct Spec {
-            let file: String
-            let position: SIMD3<Float>
-            let yaw: Float
-            let scale: Float
-            let speed: Float
-        }
-        var specs: [Spec] = []
-        for row in 0..<4 {
-            for column in 0..<6 {
-                let index = row * 6 + column
-                specs.append(Spec(
-                    file: danceFiles[index % danceFiles.count],
-                    position: SIMD3<Float>(
-                        -5.5 + Float(column) * 2.2 + rand(-0.35...0.35),
-                        0.12,
-                        -5.3 + Float(row) * 2.2 + rand(-0.35...0.35)),
-                    yaw: .pi + rand(-0.55...0.55),
-                    scale: rand(0.94...1.05),
-                    speed: rand(0.92...1.08)))
-            }
-        }
-        let idleSpots: [SIMD3<Float>] = [
-            SIMD3<Float>(-14.6, 0, -6), SIMD3<Float>(-14.6, 0, 0.8),
-            SIMD3<Float>(-14.6, 0, 6.4), SIMD3<Float>(10.4, 0, -7),
-            SIMD3<Float>(10.4, 0, 0.6), SIMD3<Float>(10.4, 0, 7.4),
-            SIMD3<Float>(-9.9, 0, 6), SIMD3<Float>(-9.9, 0, -9.5),
-            SIMD3<Float>(10.6, 0, 7), SIMD3<Float>(10.6, 0, -9.5),
-            SIMD3<Float>(-6, 0, 8.6), SIMD3<Float>(5, 0, 8.6)
-        ]
-        for (index, spot) in idleSpots.enumerated() {
-            specs.append(Spec(
-                file: idleFiles[index % idleFiles.count],
-                position: spot,
-                yaw: rand(0...6.28),
-                scale: rand(0.94...1.05),
-                speed: rand(0.92...1.08)))
-        }
-        // One in six is real at entry, spread across
-        // floor and idlers: 6 skeletons, 30 impostors.
-        var placed = 0
-        for (index, spec) in specs.enumerated() {
-            crowdPositions.append(SIMD2<Float>(
-                spec.position.x, spec.position.z))
-            // Breadcrumb per person, before any load, so
-            // a death names the exact person and file.
-            persistBreadcrumb(
-                "Filling the dance floor person \(index + 1)"
-                    + "/\(specs.count) \(spec.file)",
-                progress: 0.72 + 0.22 * Double(index)
-                    / Double(max(specs.count, 1)))
-            if index % 6 == 0,
-               let entity = await AssetLoader.load(named: spec.file) {
-                let holder = AssetLoader.makeCharacterHolder(
-                    from: entity, heightScale: spec.scale)
-                RenderPolish.polishLoadedAsset(holder, venue: nil)
-                holder.position = spec.position
-                holder.orientation = simd_quatf(
-                    angle: spec.yaw, axis: SIMD3<Float>(0, 1, 0))
-                addBlobShadow(to: holder)
-                holder.name = "crowdReal"
-                holder.isEnabled = currentVenue == .club
-                root.addChild(holder)
-                crowdEntities.append(holder)
-                if let controller = AssetLoader.startOwnAnimation(
-                    in: entity, speed: spec.speed,
-                    timeOffset: TimeInterval(rand(0...3))) {
-                    crowdControllers.append((holder: holder,
-                        controller: controller,
-                        baseSpeed: spec.speed))
-                    crowdAnimationStarted = true
-                }
-            } else {
-                let impostor = makeCrowdImpostor(index: index)
-                impostor.position = spec.position
-                impostor.orientation = simd_quatf(
-                    angle: spec.yaw, axis: SIMD3<Float>(0, 1, 0))
-                impostor.scale = SIMD3<Float>(repeating: spec.scale)
-                addBlobShadow(to: impostor)
-                impostor.name = "crowdImpostor"
-                impostor.isEnabled = currentVenue == .club
-                root.addChild(impostor)
-                crowdEntities.append(impostor)
-                crowdImpostorSpecs.append((
-                    index: index, file: spec.file,
-                    position: spec.position, yaw: spec.yaw,
-                    scale: spec.scale, speed: spec.speed))
-            }
-            placed += 1
-            if placed % 6 == 0 {
-                setLoading(0.72 + 0.22 * Double(placed)
-                               / Double(max(specs.count, 1)),
-                           "Filling the dance floor")
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
-        }
-        return placed
-    }
-
-    /// Three-mesh club person: body, head, hair. About
-    /// three draw calls and no skeleton or textures, so
-    /// the room reads full at a fraction of the cost
-    /// until the real file streams in.
-    private func makeCrowdImpostor(index: Int) -> Entity {
-        let outfits: [UIColor] = [
-            UIColor(red: 0.75, green: 0.10, blue: 0.25, alpha: 1),
-            UIColor(red: 0.10, green: 0.35, blue: 0.65, alpha: 1),
-            UIColor(red: 0.08, green: 0.08, blue: 0.10, alpha: 1),
-            UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 1),
-            UIColor(red: 0.45, green: 0.15, blue: 0.65, alpha: 1),
-            UIColor(red: 0.90, green: 0.88, blue: 0.85, alpha: 1)
-        ]
-        let skins: [UIColor] = [
-            UIColor(red: 0.45, green: 0.28, blue: 0.18, alpha: 1),
-            UIColor(red: 0.65, green: 0.45, blue: 0.30, alpha: 1),
-            UIColor(red: 0.85, green: 0.65, blue: 0.50, alpha: 1),
-            UIColor(red: 0.35, green: 0.20, blue: 0.13, alpha: 1)
-        ]
-        let root = Entity()
-        let body = ModelEntity(
-            mesh: .generateCylinder(height: 1.25, radius: 0.24),
-            materials: [SimpleMaterial(
-                color: outfits[index % outfits.count],
-                roughness: 0.7, isMetallic: false)])
-        body.position.y = 0.72
-        root.addChild(body)
-        let head = ModelEntity(
-            mesh: .generateSphere(radius: 0.21),
-            materials: [SimpleMaterial(
-                color: skins[index % skins.count],
-                roughness: 0.7, isMetallic: false)])
-        head.position.y = 1.62
-        root.addChild(head)
-        let hair = ModelEntity(
-            mesh: .generateSphere(radius: 0.225),
-            materials: [SimpleMaterial(
-                color: UIColor(red: 0.05, green: 0.04,
-                               blue: 0.04, alpha: 1),
-                roughness: 0.85, isMetallic: false)])
-        hair.position = SIMD3<Float>(0, 1.70, -0.03)
-        hair.scale = SIMD3<Float>(1, 0.72, 1)
-        root.addChild(hair)
-        return root
-    }
-
-    /// Upgrades impostors to real crowd files behind
-    /// gameplay, one at a time, only while resident
-    /// memory stays under the watermark. Stops cleanly
-    /// under pressure and leaves the rest as impostors.
-    private func upgradeCrowdImpostors(into root: Entity) async {
-        guard !crowdUpgradeStarted else { return }
-        crowdUpgradeStarted = true
-        var upgraded = 0
-        while let spec = crowdImpostorSpecs.first {
-            // Sims budget: upgrades only in the club, fail
-            // closed on memory read, cap 12 so real crowd
-            // never passes 18 resident skeletons. A memory
-            // warning stops upgrades for the session.
-            guard currentVenue == .club, upgraded < 12,
-                  !crowdUpgradesStopped else { return }
-            let resident = residentMemoryMB()
-            guard resident > 0, resident < 460 else { return }
-            persistBreadcrumb(
-                "Crowd upgrade person \(spec.index + 1)"
-                    + " \(spec.file)",
-                progress: 1.0)
-            guard spec.index < crowdEntities.count,
-                  let entity = await AssetLoader.load(
-                      named: spec.file) else {
-                crowdImpostorSpecs.removeFirst()
-                continue
-            }
-            // Warning landed during the load: discard the
-            // new skeleton instead of installing it.
-            guard !crowdUpgradesStopped else {
-                crowdImpostorSpecs = []
-                return
-            }
-            let holder = AssetLoader.makeCharacterHolder(
-                from: entity, heightScale: spec.scale)
-            RenderPolish.polishLoadedAsset(holder, venue: nil)
-            holder.position = spec.position
-            holder.orientation = simd_quatf(
-                angle: spec.yaw, axis: SIMD3<Float>(0, 1, 0))
-            addBlobShadow(to: holder)
-            holder.name = "crowdReal"
-            holder.isEnabled = currentVenue == .club
-            crowdEntities[spec.index].removeFromParent()
-            crowdEntities[spec.index] = holder
-            root.addChild(holder)
-            if let controller = AssetLoader.startOwnAnimation(
-                in: entity, speed: spec.speed,
-                timeOffset: TimeInterval(spec.index % 3)) {
-                crowdControllers.append((holder: holder,
-                    controller: controller,
-                    baseSpeed: spec.speed))
-            }
-            crowdImpostorSpecs.removeFirst()
-            upgraded += 1
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-        }
     }
 
     /// Creator gender choice: persists the choice and swaps
@@ -1466,7 +1200,7 @@ final class GameViewModel: NSObject, ObservableObject {
 
     /// Floor positions of everyone else in the current
     /// venue, for body collision. Nobody walks through
-    /// a person. Club crowd included.
+    /// a person.
     private func peoplePositions(
         excludingNPC id: String? = nil,
         includePlayer: Bool = false) -> [SIMD2<Float>] {
@@ -1480,7 +1214,6 @@ final class GameViewModel: NSObject, ObservableObject {
                 people.append(SIMD2<Float>(brain.position.x,
                                            brain.position.z))
             }
-            people.append(contentsOf: crowdPositions)
         } else {
             for (npcID, brain) in venueNPCBrains
             where npcID != id
@@ -1753,7 +1486,6 @@ final class GameViewModel: NSObject, ObservableObject {
         RooftopFire.update(elapsed: elapsed, venue: currentVenue)
         updatePlayer(dt: dt)
         updateNPCs(dt: dt)
-        updateCrowdThrottle()
         updateEffects()
         updateCamera()
         // Simulation budget, Sims style: prompts and
@@ -1961,7 +1693,7 @@ final class GameViewModel: NSObject, ObservableObject {
                     brain.rig.show(npc.carriesSign ? .signWalk
                         : npc.dancesOnFloor ? .dance : .idle)
                 } else {
-                    // Steer around tables, ropes, crowd and
+                    // Steer around tables, ropes and
                     // the player, then capsule move so
                     // nothing is ever walked through.
                     let layout = currentLayout
@@ -2088,7 +1820,7 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         // Moving heads: aim each spotlight at a lissajous
         // target on the dance floor, gobo pool rides the
-        // target. Light pools sweep the tiles and crowd.
+        // target. Light pools sweep the tiles.
         let centre = ClubLayout.danceFloorCentre
         for (index, head) in movingHeads.enumerated()
         where head.isEnabled {
@@ -2316,31 +2048,6 @@ final class GameViewModel: NSObject, ObservableObject {
         }
     }
 
-    /// Animation LOD for the crowd, checked four times
-    /// a second: full speed near the player, slowed at
-    /// mid distance, paused across the room or outside
-    /// the club. People stay visible, only their
-    /// skeleton updates are budgeted.
-    private func updateCrowdThrottle() {
-        guard elapsed >= nextCrowdThrottleAt else { return }
-        nextCrowdThrottleAt = elapsed + 0.25
-        for entry in crowdControllers {
-            if currentVenue != .club {
-                entry.controller.speed = 0
-                continue
-            }
-            let distance = simd_distance(
-                entry.holder.position, playerPosition)
-            if distance < 14 {
-                entry.controller.speed = entry.baseSpeed
-            } else if distance < 24 {
-                entry.controller.speed = entry.baseSpeed * 0.55
-            } else {
-                entry.controller.speed = 0
-            }
-        }
-    }
-
     private func updateFrameCounter(now: CFTimeInterval) {
         frameCounter += 1
         let window = now - fpsWindowStart
@@ -2515,7 +2222,7 @@ extension GameViewModel {
 
     /// One visibility rule for every venue switch and for
     /// assets that finish loading after a switch. Club
-    /// crowd, tiles, moving heads, signs, props, club lights and
+    /// tiles, moving heads, signs, props, club lights and
     /// club cast show only in the club. Venue holders and
     /// venue cast show only in their venue. Venue lights
     /// show only outside the club.
@@ -2537,10 +2244,6 @@ extension GameViewModel {
         for streak in reflections { streak.isEnabled = inClub }
         for panel in strobes { panel.isEnabled = inClub }
         for panel in blinders { panel.isEnabled = inClub }
-        for entity in crowdEntities { entity.isEnabled = inClub }
-        // Crowd controllers start on load and the
-        // distance throttle pauses them outside the
-        // club. Restarting here would resync everyone.
         for entity in clubPropEntities { entity.isEnabled = inClub }
         for sign in signEntities.values { sign.isEnabled = inClub }
         for brain in npcBrains.values {
