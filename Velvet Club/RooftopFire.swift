@@ -23,7 +23,7 @@ enum RooftopFire {
     ]
 
     private static var lights: [Entity] = []
-    private static var installedOn: Entity?
+    private static weak var installedOn: Entity?
 
     /// Call after the rooftop USDZ is loaded. Safe to call
     /// again: a second install on the same holder is ignored.
@@ -50,6 +50,13 @@ enum RooftopFire {
         }
         holder.addChild(rig)
         installedOn = holder
+    }
+
+    /// Release strong refs so the rooftop holder frees
+    /// when the venue unloads.
+    static func uninstall() {
+        lights = []
+        installedOn = nil
     }
 
     /// Flicker the pit lights. No-op until install has run.

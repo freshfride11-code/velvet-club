@@ -529,6 +529,14 @@ struct ContentView: View {
                                         .weight(.bold))
                                     .foregroundStyle(.white)
                             }
+                            if !viewModel.previousCrashStage.isEmpty {
+                                Text(viewModel.previousCrashStage)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color(
+                                        red: 1.0, green: 0.75,
+                                        blue: 0.35))
+                                    .multilineTextAlignment(.center)
+                            }
                             Text("Only what you need loads first. The rest streams in while you play.")
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.65))

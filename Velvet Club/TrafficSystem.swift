@@ -43,6 +43,7 @@ final class TrafficSystem {
         var wheelSpin: Float = 0
         var honkCooldown: Float = 0
         var passedPlayer = false
+        var lastBraking: Bool? = nil
     }
 
     private var cars: [Car] = []
@@ -349,11 +350,14 @@ final class TrafficSystem {
                              min(rate * dt, target - car.speed))
             car.speed = max(0, car.speed)
             let braking = car.speed < oldSpeed - 0.02
-            for brake in car.brakeLights {
-                brake.model?.materials = [UnlitMaterial(color:
-                    braking
-                    ? UIColor(red: 1.0, green: 0.08, blue: 0.05, alpha: 1)
-                    : UIColor(red: 0.55, green: 0.03, blue: 0.03, alpha: 1))]
+            if car.lastBraking != braking {
+                car.lastBraking = braking
+                for brake in car.brakeLights {
+                    brake.model?.materials = [UnlitMaterial(color:
+                        braking
+                        ? UIColor(red: 1.0, green: 0.08, blue: 0.05, alpha: 1)
+                        : UIColor(red: 0.55, green: 0.03, blue: 0.03, alpha: 1))]
+                }
             }
             if brakingForPlayer && car.honkCooldown <= 0 {
                 let dist = simd_distance(

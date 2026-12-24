@@ -199,6 +199,10 @@ final class GameViewModel: NSObject, ObservableObject {
     /// 0 to 1. Stages land as files finish, never faked.
     @Published var loadingProgress: Double = 0.02
     @Published var loadingStage: String = "Opening Velvet City"
+    /// Last stage reached before a crash, read at launch
+    /// from the breadcrumb the previous run persisted.
+    /// Empty when the previous run finished loading.
+    @Published var previousCrashStage: String = ""
     @Published var isSeated: Bool = false
     @Published var nearbySeatLabel: String = ""
     @Published var assetStatus: String = "Loading club assets"
@@ -396,6 +400,11 @@ final class GameViewModel: NSObject, ObservableObject {
     private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
     private var frameCounter: Int = 0
+    private var nextPromptCheckAt: Float = 0
+    private var nextLayerColourAt: Float = 0
+    private var lastStrobeOn = false
+    private var lastBlinderOn = false
+    private var nextCarSaveAt: Float = 0
     private var fpsWindowStart: CFTimeInterval = 0
 
     override init() {
@@ -408,6 +417,31 @@ final class GameViewModel: NSObject, ObservableObject {
         ownedItemIDs = PlayerStore.loadOwnedItemIDs()
         equippedRingID = PlayerStore.loadEquippedRingID()
         jobProgress = PlayerStore.loadJobProgress()
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "vc.loading.incomplete"),
+           let stage = defaults.string(
+               forKey: "vc.loading.stage") {
+            let mb = defaults.double(forKey: "vc.loading.mb")
+            previousCrashStage =
+                "Last run stopped at: \(stage) (\(Int(mb)) MB)"
+        }
+        defaults.set(true, forKey: "vc.loading.incomplete")
+        // Memory pressure: shed optional residency before
+        // iOS jetsams the app. On-demand clips unload and
+        // crowd upgrades stop; core scene stays.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.crowdImpostorSpecs = []
+            self.playerRig.unloadClip(.dance)
+            self.playerRig.unloadClip(.sit)
+            for npc in NPCData.all
+            where !npc.dancesOnFloor && !npc.carriesSign {
+                self.npcBrains[npc.id]?.rig.unloadClip(.dance)
+            }
+            self.assetStatus = "Memory trimmed to stay alive"
+        }
         startLoop()
     }
 
@@ -422,6 +456,7 @@ final class GameViewModel: NSObject, ObservableObject {
     /// tiles, beams and capsule avatars standing on the dance
     /// floor. USDZ assets then swap in per file.
     func buildScene() -> Entity {
+        if let sceneRoot { return sceneRoot }
         let root = ClubScene.build()
         sceneRoot = root
         proceduralClub = root.findEntity(named: "proceduralClub")
@@ -697,6 +732,13 @@ final class GameViewModel: NSObject, ObservableObject {
         loadingProgress = progress
         loadingStage = stage
         assetStatus = stage
+        // Crash breadcrumb: persisted before the next load
+        // starts, so a death names its stage next launch.
+        let defaults = UserDefaults.standard
+        defaults.set(stage, forKey: "vc.loading.stage")
+        defaults.set(progress, forKey: "vc.loading.progress")
+        defaults.set(residentMemoryMB(),
+                     forKey: "vc.loading.mb")
     }
 
     /// On-demand player clip: dance and sit load when
@@ -907,6 +949,8 @@ final class GameViewModel: NSObject, ObservableObject {
             let resident = residentMemoryMB()
             setLoading(1.0, "Welcome to Velvet City")
             try? await Task.sleep(nanoseconds: 250_000_000)
+            UserDefaults.standard.set(
+                false, forKey: "vc.loading.incomplete")
             isLoadingAssets = false
             assetStatus = castCount > 0
                 ? "\(clubNote), cast \(castCount), crowd \(crowdCount), \(Int(resident)) MB"
@@ -1195,8 +1239,14 @@ final class GameViewModel: NSObject, ObservableObject {
     private func upgradeCrowdImpostors(into root: Entity) async {
         guard !crowdUpgradeStarted else { return }
         crowdUpgradeStarted = true
+        var upgraded = 0
         while let spec = crowdImpostorSpecs.first {
-            guard residentMemoryMB() < 520 else { return }
+            // Sims budget: upgrades only in the club, fail
+            // closed on memory read, cap 12 so real crowd
+            // never passes 24 resident skeletons.
+            guard currentVenue == .club, upgraded < 12 else { return }
+            let resident = residentMemoryMB()
+            guard resident > 0, resident < 460 else { return }
             guard spec.index < crowdEntities.count,
                   let entity = await AssetLoader.load(
                       named: spec.file) else {
@@ -1223,6 +1273,7 @@ final class GameViewModel: NSObject, ObservableObject {
                     baseSpeed: spec.speed))
             }
             crowdImpostorSpecs.removeFirst()
+            upgraded += 1
             try? await Task.sleep(nanoseconds: 350_000_000)
         }
     }
@@ -1231,6 +1282,8 @@ final class GameViewModel: NSObject, ObservableObject {
     /// the player model. Before assets load it only records
     /// the choice.
     func setPlayerGender(_ gender: PlayerGender) {
+        tintOriginalMaterials = [:]
+        tintOriginalHairScales = [:]
         var updated = appearance
         updated.gender = gender
         applyAppearance(updated)
@@ -1671,9 +1724,17 @@ final class GameViewModel: NSObject, ObservableObject {
         updateCrowdThrottle()
         updateEffects()
         updateCamera()
-        updateNearestNPC()
+        // Simulation budget, Sims style: prompts and
+        // nearest-NPC checks run at 5 Hz, not per frame.
+        // Movement and animation stay per frame.
+        if elapsed >= nextPromptCheckAt {
+            nextPromptCheckAt = elapsed + 0.2
+            updateNearestNPC()
+            if currentVenue == .club {
+                updateNearbyJob()
+            }
+        }
         if currentVenue == .club {
-            updateNearbyJob()
             updateBottleRoute()
         } else if nearbyJob != nil {
             // Job zones are club coordinates. Never offer a
@@ -2028,7 +2089,14 @@ final class GameViewModel: NSObject, ObservableObject {
         // Back layers move slow and coordinated. LED halo
         // and reflection streaks share the cycle colour,
         // platform glow offsets per platform, uplights
-        // breathe opposite the truss chase.
+        // breathe opposite the truss chase. Material
+        // writes are budgeted to 10 Hz: allocating new
+        // materials every frame churns the GPU pipeline.
+        guard elapsed >= nextLayerColourAt else {
+            updateStrobesAndLights()
+            return
+        }
+        nextLayerColourAt = elapsed + 0.1
         let backColour = layerColour(offset: 0)
         for halo in ledHalos {
             halo.model?.materials = [UnlitMaterial(
@@ -2051,12 +2119,23 @@ final class GameViewModel: NSObject, ObservableObject {
                 dimmedColour(colour, by: CGFloat(pulse)),
                 in: glow)
         }
+        updateStrobesAndLights()
+    }
+
+    private func updateStrobesAndLights() {
         // Strobe accent: one brief flash every 3.6 seconds,
         // 90ms. Audience blinders: warm wash 160ms every
         // 7.2 seconds, offset. Rare and short, no rapid
         // flashing, panels sit dim grey between hits.
         let strobeOn = elapsed.truncatingRemainder(
             dividingBy: 3.6) < 0.09
+        let blinderOnNow = (elapsed + 1.8)
+            .truncatingRemainder(dividingBy: 7.2) < 0.16
+        guard strobeOn != lastStrobeOn
+            || blinderOnNow != lastBlinderOn
+            || elapsed >= nextLightChangeAt else { return }
+        lastStrobeOn = strobeOn
+        lastBlinderOn = blinderOnNow
         for panel in strobes {
             panel.model?.materials = [UnlitMaterial(
                 color: strobeOn
@@ -2094,7 +2173,7 @@ final class GameViewModel: NSObject, ObservableObject {
             // Spot intensities chase on the same beat, offset
             // per head so pools breathe instead of blinking.
             for (index, head) in movingHeads.enumerated()
-            where index < ClubScene.movingHeadRig.count {
+            where index < min(4, ClubScene.movingHeadRig.count) {
                 let spec = ClubScene.movingHeadRig[index]
                 let pulse: Float = (fxStep + index) % 2 == 0
                     ? 1.22 : 0.78
@@ -2316,6 +2395,8 @@ extension GameViewModel {
                     venueHolders[heldVenue] = nil
                 }
             }
+            cityEnvironment.invalidateVenueCache()
+            RooftopFire.uninstall()
             if venue != .street && streetSystemsLoaded {
                 traffic.unload()
                 playerCar.unload()
@@ -3094,7 +3175,10 @@ extension GameViewModel {
         // Persist the parked spot as we go, cheap and
         // only while the car actually moves.
         if abs(playerCar.speed) > 0.2 {
-            playerCar.save()
+            if elapsed >= nextCarSaveAt {
+                nextCarSaveAt = elapsed + 2
+                playerCar.save()
+            }
         }
     }
 }
