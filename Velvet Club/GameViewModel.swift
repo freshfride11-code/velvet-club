@@ -53,15 +53,18 @@ private final class CharacterRig {
     private(set) var state: AssetLoader.ClipState?
     private(set) var hasClipForState = false
     private(set) var anyClipFound = false
+    private var capsule: Entity?
 
     /// Installs loaded clip entities. Returns false when no
     /// file loaded, so the caller keeps the capsule.
     func install(_ visual: AssetLoader.CharacterVisual,
                  heightScale: Float) -> Bool {
         guard visual.hasAny else { return false }
-        for child in Array(root.children) where child.name != "clubSign" {
+        for child in Array(root.children)
+        where child.name != "clubSign" && child !== capsule {
             child.removeFromParent()
         }
+        capsule?.isEnabled = false
         holders = [:]
         clipEntities = [:]
         let pairs: [(AssetLoader.ClipState, Entity?)] = [
@@ -88,7 +91,48 @@ private final class CharacterRig {
 
     func installCapsule(_ capsule: Entity) {
         capsule.name = "capsuleVisual"
+        self.capsule = capsule
         root.addChild(capsule)
+    }
+
+    /// Installs one streamed clip without touching clips
+    /// already resident. Playable-first loading installs
+    /// idle, then walk and dance land behind gameplay.
+    func installClip(_ clipState: AssetLoader.ClipState,
+                     entity: Entity, heightScale: Float) {
+        holders[clipState]?.removeFromParent()
+        let holder = AssetLoader.makeCharacterHolder(
+            from: entity, heightScale: heightScale)
+        holder.isEnabled = false
+        RenderPolish.polishLoadedAsset(holder, venue: nil)
+        root.addChild(holder)
+        holders[clipState] = holder
+        clipEntities[clipState] = entity
+        capsule?.isEnabled = false
+        if AssetLoader.animations(in: entity) != nil {
+            anyClipFound = true
+        }
+        // Re-show current state so a late dance or walk
+        // clip replaces the idle fallback at once.
+        if let current = state {
+            state = nil
+            show(current)
+        }
+    }
+
+    /// Frees every USDZ clip and restores the capsule.
+    /// Venue cast unloads on exit and streams back on
+    /// entry, so only the current venue cast is resident.
+    func unloadClips() {
+        for holder in holders.values {
+            holder.removeFromParent()
+        }
+        holders = [:]
+        clipEntities = [:]
+        state = nil
+        anyClipFound = false
+        hasClipForState = false
+        capsule?.isEnabled = true
     }
 
     /// Shows one clip state and starts its own animation.
@@ -274,6 +318,11 @@ final class GameViewModel: NSObject, ObservableObject {
     private var clubBeamGroups: [Entity] = []
     private var crowdCount = 0
     private var crowdAnimationStarted = false
+    private var crowdControllers: [(holder: Entity,
+        controller: AnimationPlaybackController,
+        baseSpeed: Float)] = []
+    private var nextCrowdThrottleAt: Float = 0
+    private var loadingPlayerGender: PlayerGender?
     private var streetSystemsLoaded = false
     private var signEntities: [String: Entity] = [:]
     private var fxStep: Int = 0
@@ -628,75 +677,118 @@ final class GameViewModel: NSObject, ObservableObject {
             // menu while the club file was loading.
             applyVenueVisibility()
 
+            // Playable-first streaming, mapped from Unreal
+            // async level streaming and texture budgets:
+            // club, player idle, nearest two NPC idles,
+            // then gameplay starts. Every other clip,
+            // person, prop and light streams in behind
+            // play in small batches with yields. Nothing
+            // is deleted, residency is budgeted.
+            let heightScales: [Float] = [1.0, 1.0, 0.98, 1.02, 0.94, 1.05]
+            func heightScale(for npc: NPC) -> Float {
+                let index = NPCData.all.firstIndex { $0.id == npc.id } ?? 0
+                return heightScales[index % heightScales.count]
+            }
+            func streamNPC(_ npc: NPC,
+                           _ clipState: AssetLoader.ClipState,
+                           _ stem: String) async -> Bool {
+                guard let entity = await AssetLoader.load(
+                    named: "npc-\(npc.model.rawValue)-\(stem)"),
+                      let brain = npcBrains[npc.id] else {
+                    return false
+                }
+                brain.rig.installClip(clipState, entity: entity,
+                                      heightScale: heightScale(for: npc))
+                return true
+            }
+            func streamPlayer(_ gender: PlayerGender,
+                              _ clipState: AssetLoader.ClipState,
+                              _ stem: String) async -> Bool {
+                guard let entity = await AssetLoader.load(
+                    named: "player-\(gender.rawValue)-\(stem)")
+                else { return false }
+                if clipState == .idle {
+                    // First clip of a body replaces the old
+                    // body, freeing its meshes and textures.
+                    var visual = AssetLoader.CharacterVisual()
+                    visual.idle = entity
+                    playerVisuals = [gender: visual]
+                    if playerRig.install(visual, heightScale: 1.0) {
+                        playerInstalledGender = gender
+                        playerRig.show(.idle)
+                        applyAppearanceTint()
+                    }
+                } else if playerInstalledGender == gender {
+                    playerRig.installClip(clipState, entity: entity,
+                                          heightScale: 1.0)
+                    applyAppearanceTint()
+                }
+                return true
+            }
+
+            assetStatus = "Loading player"
+            let launchGender = playerGender
+            _ = await streamPlayer(launchGender, .idle, "idle")
+            applyVenueVisibility()
+
+            assetStatus = "Loading cast"
+            let sortedCast = NPCData.all.sorted { a, b in
+                simd_distance(a.homePosition, playerPosition)
+                    < simd_distance(b.homePosition, playerPosition)
+            }
+            var castCount = 0
+            for npc in sortedCast.prefix(2) {
+                if await streamNPC(npc, .idle, "idle") {
+                    castCount += 1
+                    npcBrains[npc.id]?.rig.show(.idle)
+                }
+            }
+            applyVenueVisibility()
+
+            // Playable now. The rest streams behind play.
+            isLoadingAssets = false
+            assetStatus = "\(clubNote), streaming cast"
+            try? await Task.sleep(nanoseconds: 400_000_000)
+
+            _ = await streamPlayer(launchGender, .walk, "walk")
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            _ = await streamPlayer(launchGender, .dance, "dance")
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            _ = await streamPlayer(launchGender, .sit, "sit")
+
+            for npc in sortedCast.dropFirst(2) {
+                if await streamNPC(npc, .idle, "idle") {
+                    castCount += 1
+                    npcBrains[npc.id]?.rig.show(.idle)
+                }
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+            for npc in sortedCast {
+                _ = await streamNPC(npc, .walk, "walk")
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+            for npc in sortedCast {
+                if npc.carriesSign {
+                    _ = await streamNPC(npc, .signWalk, "signwalk")
+                } else {
+                    _ = await streamNPC(npc, .dance, "dance")
+                }
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+            await loadSignBoards()
+            applyVenueVisibility()
+
             assetStatus = "Loading lighting and FX"
             await RenderPolish.applyImageBasedLighting(to: root)
             try? await Task.sleep(nanoseconds: 120_000_000)
             await loadTableProps(into: root)
             applyVenueVisibility()
 
-            assetStatus = "Loading cast"
-            var castCount = 0
-            var clipCount = 0
-            let heightScales: [Float] = [1.0, 1.0, 0.98, 1.02, 0.94, 1.05]
-            for (index, npc) in NPCData.all.enumerated() {
-                let visual = await AssetLoader.loadCharacter(
-                    idleName: "npc-\(npc.model.rawValue)-idle",
-                    danceName: "npc-\(npc.model.rawValue)-dance",
-                    walkName: "npc-\(npc.model.rawValue)-walk",
-                    signWalkName: npc.carriesSign
-                        ? "npc-\(npc.model.rawValue)-signwalk" : nil)
-                guard var brain = npcBrains[npc.id] else { continue }
-                if brain.rig.install(
-                    visual,
-                    heightScale: heightScales[index % heightScales.count]) {
-                    castCount += 1
-                    if brain.rig.anyClipFound { clipCount += 1 }
-                    brain.rig.show(npc.dancesOnFloor ? .dance : .idle)
-                }
-                npcBrains[npc.id] = brain
-            }
-            await loadSignBoards()
-            applyVenueVisibility()
-
-            // Only the selected player body loads at
-            // launch. The other body streams in after the
-            // club is playable, halving player mesh memory
-            // during the heaviest load.
-            let launchGender = playerGender
-            let launchVisual = await AssetLoader.loadCharacter(
-                idleName: "player-\(launchGender.rawValue)-idle",
-                danceName: "player-\(launchGender.rawValue)-dance",
-                walkName: "player-\(launchGender.rawValue)-walk",
-                sitName: "player-\(launchGender.rawValue)-sit")
-            if launchVisual.hasAny {
-                playerVisuals[launchGender] = launchVisual
-            }
-            applyPlayerVisual()
-            if playerRig.anyClipFound { clipCount += 1 }
-
             assetStatus = "Loading crowd"
             crowdCount = await loadCrowd(into: root)
             applyVenueVisibility()
 
-            isLoadingAssets = false
-            // Deferred second player body, one file at a
-            // time after launch load has settled.
-            let otherGender: PlayerGender = launchGender == .female ? .male : .female
-            if playerVisuals[otherGender] == nil {
-                try? await Task.sleep(nanoseconds: 600_000_000)
-                let otherVisual = await AssetLoader.loadCharacter(
-                    idleName: "player-\(otherGender.rawValue)-idle",
-                    danceName: "player-\(otherGender.rawValue)-dance",
-                    walkName: "player-\(otherGender.rawValue)-walk",
-                    sitName: "player-\(otherGender.rawValue)-sit")
-                if otherVisual.hasAny {
-                    playerVisuals[otherGender] = otherVisual
-                    applyPlayerVisual()
-                }
-            }
-            if castCount > 0 && clipCount == 0 {
-                assetStatus = "\(clubNote), cast loaded, NO CLIPS FOUND"
-            } else if castCount > 0 {
+            if castCount > 0 {
                 assetStatus = "\(clubNote), cast, clips, crowd \(crowdCount)"
             } else {
                 assetStatus = "\(clubNote), cast fallback, crowd \(crowdCount)"
@@ -848,16 +940,24 @@ final class GameViewModel: NSObject, ObservableObject {
                 holder.isEnabled = currentVenue == .club
                 root.addChild(holder)
                 crowdEntities.append(holder)
-                if currentVenue == .club {
-                    AssetLoader.playOwnAnimation(
-                        in: entity, speed: rand(0.92...1.08),
-                        timeOffset: TimeInterval(rand(0...3)))
+                let crowdSpeed = rand(0.92...1.08)
+                if let controller = AssetLoader.startOwnAnimation(
+                    in: entity, speed: crowdSpeed,
+                    timeOffset: TimeInterval(rand(0...3))) {
+                    crowdControllers.append((holder: holder,
+                        controller: controller,
+                        baseSpeed: crowdSpeed))
                     crowdAnimationStarted = true
                 }
                 placed += 1
-                if placed % 3 == 0 {
+                if placed == 12 {
+                    // First crowd half resident, let memory
+                    // settle before the second half streams.
+                    assetStatus = "Loading crowd 12 of 36"
+                    try? await Task.sleep(nanoseconds: 700_000_000)
+                } else if placed % 3 == 0 {
                     assetStatus = "Loading crowd \(placed) of 36"
-                    try? await Task.sleep(nanoseconds: 50_000_000)
+                    try? await Task.sleep(nanoseconds: 150_000_000)
                 }
             }
         }
@@ -889,15 +989,19 @@ final class GameViewModel: NSObject, ObservableObject {
             holder.isEnabled = currentVenue == .club
             root.addChild(holder)
             crowdEntities.append(holder)
-            if currentVenue == .club {
-                AssetLoader.playOwnAnimation(
-                    in: entity, speed: rand(0.92...1.08),
-                    timeOffset: TimeInterval(rand(0...3)))
+            let crowdSpeed = rand(0.92...1.08)
+            if let controller = AssetLoader.startOwnAnimation(
+                in: entity, speed: crowdSpeed,
+                timeOffset: TimeInterval(rand(0...3))) {
+                crowdControllers.append((holder: holder,
+                    controller: controller,
+                    baseSpeed: crowdSpeed))
                 crowdAnimationStarted = true
             }
             placed += 1
             if placed % 3 == 0 {
-                try? await Task.sleep(nanoseconds: 50_000_000)
+                assetStatus = "Loading crowd \(placed) of 36"
+                try? await Task.sleep(nanoseconds: 150_000_000)
             }
         }
         return placed
@@ -913,8 +1017,14 @@ final class GameViewModel: NSObject, ObservableObject {
     }
 
     private func applyPlayerVisual() {
-        guard playerInstalledGender != playerGender,
-              let visual = playerVisuals[playerGender] else {
+        guard playerInstalledGender != playerGender else {
+            return
+        }
+        guard let visual = playerVisuals[playerGender] else {
+            // Unselected body is never resident. It
+            // streams in only when the creator asks,
+            // and the old body frees on install.
+            loadPlayerBody(playerGender)
             return
         }
         if playerRig.install(visual, heightScale: 1.0) {
@@ -925,6 +1035,43 @@ final class GameViewModel: NSObject, ObservableObject {
             // the originals and compound the tint.
             playerRig.show(.idle)
             applyAppearanceTint()
+        }
+    }
+
+    /// Streams the requested player body clip by clip:
+    /// idle swaps in first, walk, dance and sit follow.
+    private func loadPlayerBody(_ gender: PlayerGender) {
+        guard loadingPlayerGender != gender else { return }
+        loadingPlayerGender = gender
+        Task { @MainActor in
+            if let entity = await AssetLoader.load(
+                named: "player-\(gender.rawValue)-idle") {
+                var visual = AssetLoader.CharacterVisual()
+                visual.idle = entity
+                playerVisuals = [gender: visual]
+                if playerGender == gender,
+                   playerRig.install(visual, heightScale: 1.0) {
+                    playerInstalledGender = gender
+                    playerRig.show(.idle)
+                    applyAppearanceTint()
+                }
+            }
+            let rest: [(AssetLoader.ClipState, String)] = [
+                (.walk, "walk"), (.dance, "dance"), (.sit, "sit")
+            ]
+            for (clipState, stem) in rest {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                guard playerGender == gender,
+                      let entity = await AssetLoader.load(
+                        named: "player-\(gender.rawValue)-\(stem)")
+                else { continue }
+                playerRig.installClip(clipState, entity: entity,
+                                      heightScale: 1.0)
+                applyAppearanceTint()
+            }
+            if loadingPlayerGender == gender {
+                loadingPlayerGender = nil
+            }
         }
     }
 
@@ -1273,6 +1420,7 @@ final class GameViewModel: NSObject, ObservableObject {
         RooftopFire.update(elapsed: elapsed, venue: currentVenue)
         updatePlayer(dt: dt)
         updateNPCs(dt: dt)
+        updateCrowdThrottle()
         updateEffects()
         updateCamera()
         updateNearestNPC()
@@ -1787,6 +1935,31 @@ final class GameViewModel: NSObject, ObservableObject {
         }
     }
 
+    /// Animation LOD for the crowd, checked four times
+    /// a second: full speed near the player, slowed at
+    /// mid distance, paused across the room or outside
+    /// the club. People stay visible, only their
+    /// skeleton updates are budgeted.
+    private func updateCrowdThrottle() {
+        guard elapsed >= nextCrowdThrottleAt else { return }
+        nextCrowdThrottleAt = elapsed + 0.25
+        for entry in crowdControllers {
+            if currentVenue != .club {
+                entry.controller.speed = 0
+                continue
+            }
+            let distance = simd_distance(
+                entry.holder.position, playerPosition)
+            if distance < 14 {
+                entry.controller.speed = entry.baseSpeed
+            } else if distance < 24 {
+                entry.controller.speed = entry.baseSpeed * 0.55
+            } else {
+                entry.controller.speed = 0
+            }
+        }
+    }
+
     private func updateFrameCounter(now: CFTimeInterval) {
         frameCounter += 1
         let window = now - fpsWindowStart
@@ -1982,12 +2155,9 @@ extension GameViewModel {
         for panel in strobes { panel.isEnabled = inClub }
         for panel in blinders { panel.isEnabled = inClub }
         for entity in crowdEntities { entity.isEnabled = inClub }
-        if inClub && !crowdAnimationStarted && !crowdEntities.isEmpty {
-            crowdAnimationStarted = true
-            for entity in crowdEntities {
-                AssetLoader.playOwnAnimation(in: entity)
-            }
-        }
+        // Crowd controllers start on load and the
+        // distance throttle pauses them outside the
+        // club. Restarting here would resync everyone.
         for entity in clubPropEntities { entity.isEnabled = inClub }
         for sign in signEntities.values { sign.isEnabled = inClub }
         for brain in npcBrains.values {
@@ -2013,28 +2183,52 @@ extension GameViewModel {
     /// loads its own instances, same rule as the club cast.
     private func loadVenueNPCVisuals(for venue: Venue) {
         let layout = VenueLayout.layout(for: venue)
-        // One sequential task for the whole venue cast.
-        // Parallel per-NPC loads spiked memory on entry.
+        // Only the current venue cast is resident.
+        // Leaving frees every other venue cast back to
+        // capsules; entry streams idle first, then
+        // walk and dance behind gameplay.
+        for (npcID, brain) in venueNPCBrains
+        where venueNPCVenue[npcID] != venue {
+            brain.rig.unloadClips()
+            loadedVenueNPCIDs.remove(npcID)
+        }
         Task { @MainActor in
             for placement in layout.npcPlacements {
                 let npc = placement.npc
                 guard !loadedVenueNPCIDs.contains(npc.id),
-                      !loadingVenueNPCIDs.contains(npc.id)
+                      !loadingVenueNPCIDs.contains(npc.id),
+                      let brain = venueNPCBrains[npc.id]
                 else { continue }
                 loadingVenueNPCIDs.insert(npc.id)
-                let visual = await AssetLoader.loadCharacter(
-                    idleName: "npc-\(npc.model.rawValue)-idle",
-                    danceName: "npc-\(npc.model.rawValue)-dance",
-                    walkName: "npc-\(npc.model.rawValue)-walk")
-                loadingVenueNPCIDs.remove(npc.id)
-                guard var brain = venueNPCBrains[npc.id] else { continue }
-                if brain.rig.install(
-                    visual, heightScale: placement.scale) {
-                    loadedVenueNPCIDs.insert(npc.id)
+                if let entity = await AssetLoader.load(
+                    named: "npc-\(npc.model.rawValue)-idle") {
+                    brain.rig.installClip(.idle, entity: entity,
+                                          heightScale: placement.scale)
                     brain.rig.show(.idle)
+                    loadedVenueNPCIDs.insert(npc.id)
                 }
-                venueNPCBrains[npc.id] = brain
-                try? await Task.sleep(nanoseconds: 60_000_000)
+                loadingVenueNPCIDs.remove(npc.id)
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            for placement in layout.npcPlacements {
+                let npc = placement.npc
+                guard currentVenue == venue,
+                      let brain = venueNPCBrains[npc.id]
+                else { continue }
+                if let entity = await AssetLoader.load(
+                    named: "npc-\(npc.model.rawValue)-walk") {
+                    brain.rig.installClip(.walk, entity: entity,
+                                          heightScale: placement.scale)
+                }
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                guard currentVenue == venue else { continue }
+                if let entity = await AssetLoader.load(
+                    named: "npc-\(npc.model.rawValue)-dance") {
+                    brain.rig.installClip(.dance, entity: entity,
+                                          heightScale: placement.scale)
+                }
+                try? await Task.sleep(nanoseconds: 150_000_000)
             }
         }
     }

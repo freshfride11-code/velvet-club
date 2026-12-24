@@ -106,9 +106,20 @@ enum AssetLoader {
     static func playOwnAnimation(in entity: Entity,
                                  speed: Float = 1,
                                  timeOffset: TimeInterval = 0) -> Bool {
+        return startOwnAnimation(in: entity, speed: speed,
+                                 timeOffset: timeOffset) != nil
+    }
+
+    /// Same playback, returning the controller so crowd
+    /// animation can be throttled by distance, the
+    /// RealityKit equivalent of Unreal animation LOD.
+    static func startOwnAnimation(in entity: Entity,
+                                  speed: Float = 1,
+                                  timeOffset: TimeInterval = 0)
+        -> AnimationPlaybackController? {
         guard let found = animations(in: entity),
               let clip = found.clip else {
-            return false
+            return nil
         }
         let controller = found.owner.playAnimation(
             clip.repeat(), transitionDuration: 0.2)
@@ -116,7 +127,7 @@ enum AssetLoader {
         if timeOffset > 0 {
             controller.time = timeOffset
         }
-        return true
+        return controller
     }
 
     /// Finds the first node in the hierarchy carrying an
