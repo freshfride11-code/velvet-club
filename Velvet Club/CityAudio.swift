@@ -481,8 +481,7 @@ final class CityAudio: @unchecked Sendable {
         heliPlayer = Self.loopPlayer(named: "heli-rotor")
         birdsPlayer = Self.loopPlayer(named: "birds-ambient")
         fountainPlayer = Self.loopPlayer(named: "fountain-water")
-        enginePlayer = Self.loopPlayer(named: "car-engine-loop")
-        enginePlayer?.enableRate = true
+        enginePlayer = Self.loopPlayer(named: "car-engine-loop", enableRate: true)
         honkNearPool = Self.pool(names: ["car-honk", "car-honk-b"], copies: 2)
         honkFarPool = Self.pool(names: ["car-honk-far"], copies: 3)
         passNearPool = Self.pool(names: ["car-pass"], copies: 2)
@@ -572,10 +571,11 @@ final class CityAudio: @unchecked Sendable {
         player.play()
     }
 
-    private static func loopPlayer(named name: String) -> AVAudioPlayer? {
+    private static func loopPlayer(named name: String, enableRate: Bool = false) -> AVAudioPlayer? {
         guard let player = player(named: name) else { return nil }
         player.numberOfLoops = -1
         player.volume = 0
+        player.enableRate = enableRate
         player.prepareToPlay()
         return player
     }
