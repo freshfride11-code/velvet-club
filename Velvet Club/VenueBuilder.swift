@@ -26,6 +26,7 @@ enum VenueBuilder {
     ) {
         addGround(to: holder, origin: origin, bank: bank, detailed: full)
         addLots(to: holder, origin: origin, bank: bank, full: full)
+        addCanalMarina(to: holder, origin: origin, bank: bank, full: full)
         if full {
             addFurniture(to: holder, origin: origin, bank: bank)
             addVenues(to: holder, origin: origin, bank: bank)
@@ -53,7 +54,7 @@ enum VenueBuilder {
         let chunkMinZ = origin.z
         let chunkMaxZ = origin.z + CityMap.chunkSize
 
-        // 1. Base terrain tiles (park grass, beach sand, ocean water, concrete lots — zero muddy gaps)
+        // 1. Base terrain tiles (turquoise ocean/canal, warm Miami sand, vibrant emerald park turf, bright limestone urban base)
         let tile: Float = 8
         var z: Float = 0
         while z < CityMap.chunkSize {
@@ -62,12 +63,12 @@ enum VenueBuilder {
                 let wx = origin.x + x + tile * 0.5
                 let wz = origin.z + z + tile * 0.5
                 let local = SIMD3<Float>(x + tile * 0.5, 0, z + tile * 0.5)
-                if CityMap.isOcean(x: wx, z: wz) {
+                if CityMap.isOcean(x: wx, z: wz) || CityMap.isCanal(x: wx, z: wz) {
                     holder.addChild(bank.entity(
                         mesh: bank.plane(width: tile, depth: tile),
                         material: bank.water,
                         at: SIMD3<Float>(local.x, 0.008, local.z),
-                        name: "oceanTile"))
+                        name: "waterTile"))
                 } else if CityMap.isBeach(x: wx, z: wz) {
                     holder.addChild(bank.entity(
                         mesh: bank.plane(width: tile, depth: tile),
@@ -92,9 +93,33 @@ enum VenueBuilder {
             z += tile
         }
 
-        // 2. Exact North-South cross-street asphalt strips (y = 0.016)
+        // 1b. Exact shimmering turquoise Biscayne Canal water strip (z = 86..120, crisp seawall edges)
+        let canal = CityMap.canal
+        let cx1 = max(chunkMinX, canal.minX)
+        let cx2 = min(chunkMaxX, canal.maxX)
+        let cz1 = max(chunkMinZ, canal.minZ)
+        let cz2 = min(chunkMaxZ, canal.maxZ)
+        if cx2 - cx1 > 0.2 && cz2 - cz1 > 0.2 {
+            var wx = cx1
+            while wx < cx2 {
+                let nwx = min(cx2, wx + 16.0)
+                var wz = cz1
+                while wz < cz2 {
+                    let nwz = min(cz2, wz + 16.0)
+                    holder.addChild(bank.entity(
+                        mesh: bank.plane(width: nwx - wx, depth: nwz - wz),
+                        material: bank.water,
+                        at: SIMD3<Float>((wx + nwx) * 0.5 - origin.x, 0.014, (wz + nwz) * 0.5 - origin.z),
+                        name: "biscayneCanalWater"))
+                    wz = nwz
+                }
+                wx = nwx
+            }
+        }
+
+        // 2. Exact North-South cross-street asphalt avenues + causeway bridges over Biscayne Canal
         let nsMinZ: Float = -172
-        let nsMaxZ: Float = 154
+        let nsMaxZ: Float = 164
         let nsHalf = CityMap.northSouthHalfWidth
         for centre in CityMap.northSouthCentres {
             let rx1 = max(chunkMinX, centre - nsHalf)
@@ -109,13 +134,36 @@ enum VenueBuilder {
                 let segWidth = rx2 - rx1
                 let lx = (rx1 + rx2) * 0.5 - origin.x
                 let lz = (segZ + nextZ) * 0.5 - origin.z
+                let midZ = (segZ + nextZ) * 0.5
+                let onBridge = midZ >= canal.minZ - 0.5 && midZ <= canal.maxZ + 0.5
+                let deckY: Float = onBridge ? 0.032 : 0.016
                 holder.addChild(bank.entity(
                     mesh: bank.plane(width: segWidth, depth: segDepth),
                     material: bank.asphalt,
-                    at: SIMD3<Float>(lx, 0.016, lz),
-                    name: "nsAsphalt"))
+                    at: SIMD3<Float>(lx, deckY, lz),
+                    name: onBridge ? "canalBridgeDeck" : "nsAsphalt"))
+                // Elevated white limestone sidewalks + parapets on canal bridges
+                if onBridge && segDepth > 0.25 {
+                    for side: Float in [-1, 1] {
+                        let walkX = centre + side * (nsHalf + 1.7)
+                        if walkX >= chunkMinX && walkX < chunkMaxX {
+                            holder.addChild(bank.entity(
+                                mesh: bank.box(SIMD3<Float>(3.4, 0.10, segDepth)),
+                                material: bank.sidewalk,
+                                at: SIMD3<Float>(walkX - origin.x, 0.05, lz),
+                                name: "bridgeWalkway"))
+                        }
+                        let railX = centre + side * (nsHalf + 3.25)
+                        if railX >= chunkMinX && railX < chunkMaxX {
+                            holder.addChild(bank.entity(
+                                mesh: bank.box(SIMD3<Float>(0.32, 0.88, segDepth)),
+                                material: bank.curb,
+                                at: SIMD3<Float>(railX - origin.x, 0.44, lz),
+                                name: "bridgeParapet"))
+                        }
+                    }
+                }
                 if detailed && segDepth > 0.25 {
-                    let midZ = (segZ + nextZ) * 0.5
                     let inEW = CityMap.eastWestRoads.contains {
                         midZ >= $0.minZ - 0.5 && midZ <= $0.maxZ + 0.5
                     }
@@ -124,7 +172,7 @@ enum VenueBuilder {
                             holder.addChild(bank.entity(
                                 mesh: bank.box(SIMD3<Float>(0.10, 0.014, segDepth - 0.1)),
                                 material: bank.yellowPaint,
-                                at: SIMD3<Float>(centre + dx - origin.x, 0.023, lz),
+                                at: SIMD3<Float>(centre + dx - origin.x, deckY + 0.008, lz),
                                 name: "nsCenterLine"))
                         }
                     }
@@ -156,10 +204,12 @@ enum VenueBuilder {
             }
         }
 
-        // 4. Crisp 4m-slab raised concrete sidewalks along Velvet Strip (exact curb-to-building fit, cut at intersections)
+        // 4. Crisp 4m-slab bright Miami limestone sidewalks along Velvet Strip & Canal Waterfront Promenade
         let sidewalkBands: [(minZ: Float, maxZ: Float)] = [
             (-10.0, CityMap.boulevard.minZ),
-            (CityMap.boulevard.maxZ, 32.0)
+            (CityMap.boulevard.maxZ, 34.0),
+            (78.0, canal.minZ),
+            (canal.maxZ, 126.0)
         ]
         for band in sidewalkBands {
             let bz1 = max(chunkMinZ, band.minZ)
@@ -367,10 +417,8 @@ enum VenueBuilder {
                         fitFootprint: safeFootprint,
                         replacing: [])
                 } else {
-                    let leftPick = catalog.buildings.first ?? "city-building-d"
-                    let rightPick = catalog.buildings.last ?? "city-building-e"
-                    let picks = [leftPick, "city-building-c", rightPick]
-                    let spacing = width / Float(picks.count)
+                    let picks = Array(catalog.miamiArtDeco.prefix(3))
+                    let spacing = width / Float(max(1, picks.count))
                     let startX = (lot.minX - origin.x) + spacing * 0.5
                     for (i, pick) in picks.enumerated() {
                         let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
@@ -398,9 +446,9 @@ enum VenueBuilder {
                 heroLandmark = "landmark-cinema"
             } else if abs(worldCX + 100) < 10 && abs(worldCZ + 20) < 10 {
                 heroLandmark = "landmark-dealership"
-            } else if abs(worldCX - 142) < 10 && abs(worldCZ - 44) < 10 {
+            } else if abs(worldCX - 142) < 10 && abs(worldCZ - 43) < 10 {
                 heroLandmark = "landmark-casino-resort"
-            } else if abs(worldCX + 100) < 10 && abs(worldCZ - 44) < 10 {
+            } else if abs(worldCX + 100) < 10 && abs(worldCZ - 43) < 10 {
                 heroLandmark = "landmark-museum"
             } else if abs(worldCX + 180) < 10 && abs(worldCZ + 20) < 10 {
                 heroLandmark = "landmark-luxury-gym"
@@ -410,50 +458,109 @@ enum VenueBuilder {
                 heroLandmark = nil
             }
             if let heroLandmark, catalog.exists(heroLandmark) {
+                let heroWidth = width > 44 ? min(26.0, safeFootprint.x) : safeFootprint.x
                 upgradeWithUSDZ(
                     named: heroLandmark,
                     into: holder,
                     at: SIMD3<Float>(cx, 0, cz),
                     yaw: yaw,
-                    fitFootprint: safeFootprint,
+                    fitFootprint: SIMD2<Float>(heroWidth, safeFootprint.y),
+                    heightBoost: 1.15,
                     replacing: [])
+                // Flank wide 56 m blocks with gleaming white Art Deco / Brickell wings so the street canyon feels lush & dense
+                if width > 44 && !catalog.miamiArtDeco.isEmpty {
+                    let wingPool = catalog.miamiArtDeco
+                    let wingSeed = Int(worldCX * 17) ^ Int(worldCZ * 53)
+                    for (idx, side): (Int, Float) in [(0, -1), (1, 1)] {
+                        if let wing = catalog.pick(from: wingPool, seed: wingSeed &+ idx * 313) {
+                            upgradeWithUSDZ(
+                                named: wing,
+                                into: holder,
+                                at: SIMD3<Float>(cx + side * 19.0, 0, cz),
+                                yaw: yaw,
+                                fitFootprint: SIMD2<Float>(15.0, safeFootprint.y),
+                                heightBoost: 1.18,
+                                replacing: [])
+                        }
+                    }
+                }
                 return
             }
 
-            // Zero-repetition district pools drawn dynamically from all 700+ bundled USDZs
+            // Curated Miami architectural pools: bright white/aqua Brickell towers,
+            // pastel Ocean Drive Art Deco, and gleaming Venetian Island waterfront villas.
             let pool: [String]
+            let heightBoost: Float
             switch lot.style {
             case .downtown:
-                pool = catalog.skyscrapers.isEmpty ? catalog.buildings : catalog.skyscrapers
+                pool = catalog.miamiSkyscrapers.isEmpty ? catalog.buildings : catalog.miamiSkyscrapers
+                heightBoost = 1.32
             case .brick, .venue:
-                let combined = catalog.shops + catalog.buildings
-                pool = combined.isEmpty ? catalog.buildings : combined
+                pool = catalog.miamiArtDeco.isEmpty ? catalog.buildings : catalog.miamiArtDeco
+                heightBoost = 1.10
             default:
-                if worldCZ > 105 && !catalog.villas.isEmpty {
-                    pool = catalog.villas + catalog.buildings
-                } else if worldCX < -150 && worldCZ < -40 && !catalog.campuses.isEmpty {
-                    pool = catalog.campuses + catalog.buildings
+                if worldCZ > 118 && !catalog.miamiVillas.isEmpty {
+                    pool = catalog.miamiVillas
+                    heightBoost = 1.05
                 } else {
-                    pool = catalog.shops + catalog.buildings
+                    pool = catalog.miamiArtDeco.isEmpty ? catalog.buildings : catalog.miamiArtDeco
+                    heightBoost = 1.12
                 }
             }
 
-            let maxCount = full ? 3 : 2
-            let count = max(1, min(maxCount, Int((width / 14.0).rounded(.down))))
+            let isDeepWaterfront = lot.style == .downtown && depth >= 36
+            let maxCount = full ? (lot.style == .downtown ? 3 : 3) : 2
+            let count = max(1, min(maxCount, Int((width / 15.0).rounded(.down))))
             let spacing = width / Float(count)
             let startX = (lot.minX - origin.x) + spacing * 0.5
             let lotSeed = Int(worldCX * 31) ^ Int(worldCZ * 131)
-            let slotBox = SIMD2<Float>(max(8, spacing - 1.2), safeFootprint.y)
-            for i in 0..<count {
-                guard let pick = catalog.pick(from: pool, seed: lotSeed &+ i * 977) else { continue }
-                let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
-                upgradeWithUSDZ(
-                    named: pick,
-                    into: holder,
-                    at: pos,
-                    yaw: yaw,
-                    fitFootprint: slotBox,
-                    replacing: [])
+            let slotDepth = isDeepWaterfront ? min(20.0, depth * 0.46) : safeFootprint.y
+            let slotBox = SIMD2<Float>(max(10, spacing - 1.0), slotDepth)
+
+            if isDeepWaterfront {
+                // Two rows of gleaming white Brickell waterfront towers overlooking both the Strip and Biscayne Canal
+                let zRows: [(z: Float, yaw: Float)] = [
+                    ((lot.minZ + depth * 0.26) - origin.z, Float.pi),
+                    ((lot.maxZ - depth * 0.26) - origin.z, 0)
+                ]
+                for (rIdx, row) in zRows.enumerated() {
+                    for i in 0..<count {
+                        guard let pick = catalog.pick(from: pool, seed: lotSeed &+ rIdx * 409 &+ i * 977) else { continue }
+                        let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, row.z)
+                        upgradeWithUSDZ(
+                            named: pick,
+                            into: holder,
+                            at: pos,
+                            yaw: row.yaw,
+                            fitFootprint: slotBox,
+                            heightBoost: heightBoost + Float((i + rIdx) % 2) * 0.16,
+                            replacing: [])
+                    }
+                }
+            } else {
+                for i in 0..<count {
+                    guard let pick = catalog.pick(from: pool, seed: lotSeed &+ i * 977) else { continue }
+                    let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
+                    upgradeWithUSDZ(
+                        named: pick,
+                        into: holder,
+                        at: pos,
+                        yaw: yaw,
+                        fitFootprint: slotBox,
+                        heightBoost: heightBoost + (lot.style == .downtown ? Float(i % 2) * 0.18 : 0),
+                        replacing: [])
+                }
+            }
+
+            // Iconic Brickell / Wynwood colorful street-art murals on street-facing downtown podiums (photo-5.jpg)
+            if full && lot.style == .downtown && width >= 28 && worldCZ > -90 && worldCZ < 80 {
+                let muralZ = worldCZ < 0 ? (lot.maxZ - origin.z + 0.18) : (lot.minZ - origin.z - 0.18)
+                let muralPanel = bank.entity(
+                    mesh: bank.box(SIMD3<Float>(min(16.0, width * 0.36), 9.5, 0.24)),
+                    material: bank.mural,
+                    at: SIMD3<Float>(cx, 6.2, muralZ),
+                    name: "brickellMuralPanel")
+                holder.addChild(muralPanel)
             }
             return
         }
@@ -515,32 +622,51 @@ enum VenueBuilder {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        let hasHedge = Bundle.main.url(forResource: "city-hedge-wall", withExtension: "usdz") != nil
-        let hasBillboard = Bundle.main.url(forResource: "city-billboard", withExtension: "usdz") != nil
-        let hasStreetTree = Bundle.main.url(forResource: "city-tree-street", withExtension: "usdz") != nil
-        let hasTrafficLight = Bundle.main.url(forResource: "prop-traffic-light", withExtension: "usdz") != nil
-        let hasBusStop = Bundle.main.url(forResource: "prop-bus-stop", withExtension: "usdz") != nil
-        let hasHydrant = Bundle.main.url(forResource: "prop-hydrant", withExtension: "usdz") != nil
+        let catalog = CityAssetCatalog.shared
+        let hasHedge = catalog.exists("city-hedge-wall")
+        let hasBillboard = catalog.exists("city-billboard")
+        let hasStreetTree = catalog.exists("city-tree-street")
+        let hasTrafficLight = catalog.exists("prop-traffic-light")
+        let hasBusStop = catalog.exists("prop-bus-stop")
+        let hasHydrant = catalog.exists("prop-hydrant")
+        let hasUmbrella = catalog.exists("prop-umbrella-table")
+        let hasHibiscus = catalog.exists("park-bush-hibiscus-hedge")
 
-        var x = origin.x + 10
+        // Dense lush Miami tropical palms, street trees, lamps, and Ocean Drive café patios every 11 m
+        var x = origin.x + 6
         while x < origin.x + CityMap.chunkSize {
             if !isNearCrossStreet(x, margin: 10.5) {
-                for zOff: Float in [3.4, 17.6, -101.2, 86.8, 138.8] {
-                    let world = SIMD3<Float>(x, 0, zOff)
-                    guard contains(origin: origin, x: world.x, z: world.z)
-                    else { continue }
-                    addLamp(to: holder, origin: origin, world: world, bank: bank)
+                if abs(Int(x)) % 22 < 11 {
+                    for zOff: Float in [3.4, 17.6, -101.2, 82.8, 151.0] {
+                        let world = SIMD3<Float>(x, 0, zOff)
+                        guard contains(origin: origin, x: world.x, z: world.z)
+                        else { continue }
+                        addLamp(to: holder, origin: origin, world: world, bank: bank)
+                    }
                 }
             }
             if CityMap.boulevard.contains(
-                x: x, z: CityMap.boulevard.centreZ) && !isNearCrossStreet(x, margin: 11.5) {
-                // Tall palms framing both boulevard sidewalks (leaving club red carpet clear).
-                if abs(x) > 14 {
-                    addPalm(
-                        to: holder, origin: origin,
-                        world: SIMD3<Float>(x + 5, 0, 2.8), bank: bank)
-                    if hasStreetTree && (abs(Int(x)) % 36 < 18) {
-                        let treeWorld = SIMD3<Float>(x + 5, 0, 18.8)
+                x: x, z: CityMap.boulevard.centreZ) && !isNearCrossStreet(x, margin: 11.2) {
+                if abs(x) > 13 {
+                    // North Ocean Drive lush palm & tropical tree canopy
+                    if hasStreetTree && (abs(Int(x)) % 33 < 11) {
+                        let tw = SIMD3<Float>(x + 3, 0, 2.8)
+                        if contains(origin: origin, x: tw.x, z: tw.z) {
+                            upgradeWithUSDZ(
+                                named: "city-tree-street",
+                                into: holder,
+                                at: SIMD3<Float>(tw.x - origin.x, 0, tw.z - origin.z),
+                                yaw: Float(abs(Int(x)) % 6),
+                                replacing: [])
+                        }
+                    } else {
+                        addPalm(
+                            to: holder, origin: origin,
+                            world: SIMD3<Float>(x + 3, 0, 2.8), bank: bank)
+                    }
+                    // South Brickell promenade lush palms & trees
+                    if hasStreetTree && (abs(Int(x)) % 22 < 11) {
+                        let treeWorld = SIMD3<Float>(x + 4, 0, 18.8)
                         if contains(origin: origin, x: treeWorld.x, z: treeWorld.z) {
                             upgradeWithUSDZ(
                                 named: "city-tree-street",
@@ -552,10 +678,10 @@ enum VenueBuilder {
                     } else {
                         addPalm(
                             to: holder, origin: origin,
-                            world: SIMD3<Float>(x + 5, 0, 18.8), bank: bank)
+                            world: SIMD3<Float>(x + 4, 0, 18.8), bank: bank)
                     }
-                    if hasHydrant && abs(Int(x)) % 36 == 10 {
-                        let hw = SIMD3<Float>(x + 2, 0, 3.6)
+                    if hasHydrant && abs(Int(x)) % 44 == 6 {
+                        let hw = SIMD3<Float>(x + 1, 0, 3.6)
                         if contains(origin: origin, x: hw.x, z: hw.z) {
                             upgradeWithUSDZ(
                                 named: "prop-hydrant",
@@ -566,38 +692,58 @@ enum VenueBuilder {
                     }
                 }
             }
-            x += 18
+            x += 11
         }
 
-        // Place hedge planter walls flush against building frontage, leaving every landmark doorway and Palms Park wide open.
-        if hasHedge {
-            let northDoorXs: [Float] = [-180, -100, -34, -3, 62, 142, 209]
-            let southDoorXs: [Float] = [-100, 142]
-            var hx = origin.x + 4
-            while hx < origin.x + CityMap.chunkSize {
-                if abs(hx) > 18 && !isNearCrossStreet(hx, margin: 12.0) {
-                    let nearNorthDoor = northDoorXs.contains { abs(hx - $0) < 8.5 }
-                    if !nearNorthDoor && contains(origin: origin, x: hx, z: -9.3) {
+        // Ocean Drive sidewalk café patio umbrella tables + lush hibiscus planters along storefronts (clear of doorways)
+        let northDoorXs: [Float] = [-180, -100, -34, -3, 62, 142, 209]
+        let southDoorXs: [Float] = [-100, 142]
+        var hx = origin.x + 4
+        while hx < origin.x + CityMap.chunkSize {
+            if abs(hx) > 16 && !isNearCrossStreet(hx, margin: 12.0) {
+                let nearNorthDoor = northDoorXs.contains { abs(hx - $0) < 8.5 }
+                if !nearNorthDoor {
+                    if hasUmbrella && abs(Int(hx)) % 16 == 4 && contains(origin: origin, x: hx, z: -5.6) {
                         upgradeWithUSDZ(
-                            named: "city-hedge-wall",
+                            named: "prop-umbrella-table",
                             into: holder,
-                            at: SIMD3<Float>(hx - origin.x, 0, -9.3 - origin.z),
+                            at: SIMD3<Float>(hx - origin.x, 0, -5.6 - origin.z),
+                            yaw: Float(abs(Int(hx)) % 5) * 0.4,
+                            replacing: [])
+                    }
+                    let planterAsset = (hasHibiscus && abs(Int(hx)) % 16 == 12) ? "park-bush-hibiscus-hedge" : (hasHedge ? "city-hedge-wall" : nil)
+                    if let planterAsset, contains(origin: origin, x: hx, z: -9.2) {
+                        upgradeWithUSDZ(
+                            named: planterAsset,
+                            into: holder,
+                            at: SIMD3<Float>(hx - origin.x, 0, -9.2 - origin.z),
                             yaw: 0,
                             replacing: [])
                     }
-                    let inParkOpening = hx > -56 && hx < 60
-                    let nearSouthDoor = southDoorXs.contains { abs(hx - $0) < 8.5 }
-                    if !inParkOpening && !nearSouthDoor && contains(origin: origin, x: hx, z: 31.1) {
+                }
+                let inParkOpening = hx > -50 && hx < 12
+                let nearSouthDoor = southDoorXs.contains { abs(hx - $0) < 8.5 }
+                if !inParkOpening && !nearSouthDoor {
+                    if hasUmbrella && abs(Int(hx)) % 16 == 8 && contains(origin: origin, x: hx, z: 26.8) {
                         upgradeWithUSDZ(
-                            named: "city-hedge-wall",
+                            named: "prop-umbrella-table",
+                            into: holder,
+                            at: SIMD3<Float>(hx - origin.x, 0, 26.8 - origin.z),
+                            yaw: Float.pi,
+                            replacing: [])
+                    }
+                    let southAsset = (hasHibiscus && abs(Int(hx)) % 16 == 0) ? "park-bush-hibiscus-hedge" : (hasHedge ? "city-hedge-wall" : nil)
+                    if let southAsset, contains(origin: origin, x: hx, z: 31.1) {
+                        upgradeWithUSDZ(
+                            named: southAsset,
                             into: holder,
                             at: SIMD3<Float>(hx - origin.x, 0, 31.1 - origin.z),
                             yaw: Float.pi,
                             replacing: [])
                     }
                 }
-                hx += 8
             }
+            hx += 8
         }
 
         // Traffic light gantries at major boulevard intersections (when bundled).
@@ -653,13 +799,6 @@ enum VenueBuilder {
                 }
             }
         }
-
-        if origin.z > 20 && origin.z < 120 {
-            addBench(
-                to: holder, origin: origin,
-                world: SIMD3<Float>(origin.x + 16, 0, 21.4),
-                bank: bank)
-        }
     }
 
     private static func addPark(
@@ -667,76 +806,107 @@ enum VenueBuilder {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        let centre = CityMap.plazaDanceCentre
-        guard contains(origin: origin, x: centre.x, z: centre.z)
+        let park = CityMap.park
+        guard origin.x + CityMap.chunkSize > park.minX && origin.x < park.maxX
+                && origin.z + CityMap.chunkSize > park.minZ && origin.z < park.maxZ
         else { return }
-        let local = SIMD3<Float>(
-            centre.x - origin.x, 0, centre.z - origin.z)
+        let centre = CityMap.plazaDanceCentre
         let catalog = CityAssetCatalog.shared
 
-        holder.addChild(bank.entity(
-            mesh: bank.plane(width: 18, depth: 4.2),
-            material: bank.sidewalk,
-            at: SIMD3<Float>(local.x, 0.03, local.z - 18),
-            name: "parkPath"))
-
-        if catalog.exists("landmark-fountain") {
-            upgradeWithUSDZ(
-                named: "landmark-fountain",
-                into: holder,
-                at: local,
-                replacing: [])
-        } else {
+        // Bright travertine cross-promenades strictly inside [-48, 10] linking Velvet Strip to Biscayne Marina
+        if contains(origin: origin, x: centre.x, z: centre.z) {
+            let local = SIMD3<Float>(centre.x - origin.x, 0, centre.z - origin.z)
             holder.addChild(bank.entity(
-                mesh: bank.cylinder(height: 0.5, radius: 3.1),
+                mesh: bank.plane(width: 9.0, depth: park.depth + 4.0),
                 material: bank.plazaStone,
-                at: SIMD3<Float>(local.x, 0.25, local.z),
-                name: "fountainBasin"))
+                at: SIMD3<Float>(local.x, 0.032, local.z),
+                name: "bayfrontNorthSouthWalk"))
             holder.addChild(bank.entity(
-                mesh: bank.cylinder(height: 0.16, radius: 2.4),
-                material: bank.water,
-                at: SIMD3<Float>(local.x, 0.52, local.z),
-                name: "fountainWater"))
-        }
+                mesh: bank.plane(width: park.width - 6.0, depth: 6.8),
+                material: bank.plazaStone,
+                at: SIMD3<Float>(local.x, 0.033, local.z),
+                name: "bayfrontEastWestWalk"))
+            holder.addChild(bank.entity(
+                mesh: bank.cylinder(height: 0.04, radius: 9.5),
+                material: bank.plazaStone,
+                at: SIMD3<Float>(local.x, 0.035, local.z),
+                name: "bayfrontPlazaCircle"))
 
-        // Real 3D park landmarks: gazebo, statue, pergola, streetball court
-        for (asset, dx, dz, yaw): (String, Float, Float, Float) in [
-            ("landmark-gazebo", -22, 14, 0),
-            ("landmark-statue", 0, -18, 0),
-            ("park-pergola", 20, -12, Float.pi * 0.5),
-            ("park-basketball-court", 22, 18, 0),
-            ("park-tree-banyan", -24, -14, 0.7),
-            ("park-tree-jacaranda", 16, -20, 1.2),
-            ("park-tree-jacaranda", -16, 22, 2.5),
-        ] {
-            if catalog.exists(asset) {
+            if catalog.exists("landmark-fountain") {
                 upgradeWithUSDZ(
-                    named: asset,
+                    named: "landmark-fountain",
                     into: holder,
-                    at: SIMD3<Float>(local.x + dx, 0, local.z + dz),
-                    yaw: yaw,
+                    at: local,
                     replacing: [])
+            } else {
+                holder.addChild(bank.entity(
+                    mesh: bank.cylinder(height: 0.5, radius: 3.1),
+                    material: bank.plazaStone,
+                    at: SIMD3<Float>(local.x, 0.25, local.z),
+                    name: "fountainBasin"))
+                holder.addChild(bank.entity(
+                    mesh: bank.cylinder(height: 0.16, radius: 2.4),
+                    material: bank.water,
+                    at: SIMD3<Float>(local.x, 0.52, local.z),
+                    name: "fountainWater"))
             }
         }
 
-        for offset: SIMD2<Float> in [
-            SIMD2<Float>(-16, -16), SIMD2<Float>(16, -16),
-            SIMD2<Float>(-16, 16), SIMD2<Float>(16, 16),
-        ] {
-            addPalm(
-                to: holder, origin: origin,
-                world: SIMD3<Float>(
-                    centre.x + offset.x, 0, centre.z + offset.y),
-                bank: bank)
+        // Packed lush tropical park landmarks strictly inside x = -45..7, z = 37..75 (clear of x = -60 and x = 22 roads)
+        let parkFeatures: [(String, Float, Float, Float)] = [
+            ("landmark-gazebo", -36, 67, 0.4),
+            ("landmark-statue", -19, 41, 0),
+            ("park-pergola", -2, 44, Float.pi * 0.5),
+            ("park-koi-pond", -36, 45, 0),
+            ("park-pond-bridge", -36, 45, Float.pi * 0.5),
+            ("park-bandstand", -2, 67, -0.5),
+            ("park-flowerbed-plaza", -29, 41, 0),
+            ("park-flowerbed-plaza", -9, 41, 0),
+            ("park-flowerbed-plaza", -29, 71, 0),
+            ("park-flowerbed-plaza", -9, 71, 0),
+            ("park-palm-cluster", -43, 39, 0.5),
+            ("park-palm-cluster", 5, 39, 1.4),
+            ("park-palm-cluster", -43, 73, 2.2),
+            ("park-palm-cluster", 5, 73, 3.0),
+            ("park-tree-banyan", -42, 56, 0.7),
+            ("park-tree-jacaranda", 4, 56, 1.2),
+            ("park-bush-birdofparadise", -30, 51, 0),
+            ("park-bush-birdofparadise", -8, 51, 0),
+            ("park-bush-hibiscus-hedge", -30, 61, 0),
+            ("park-bush-hibiscus-hedge", -8, 61, 0),
+            ("prop-umbrella-table", -28, 47, 0.3),
+            ("prop-umbrella-table", -10, 47, -0.3),
+            ("prop-umbrella-table", -28, 65, 0.6),
+            ("prop-umbrella-table", -10, 65, -0.6),
+        ]
+        for (asset, wx, wz, yaw) in parkFeatures {
+            guard catalog.exists(asset), contains(origin: origin, x: wx, z: wz) else { continue }
+            upgradeWithUSDZ(
+                named: asset,
+                into: holder,
+                at: SIMD3<Float>(wx - origin.x, 0, wz - origin.z),
+                yaw: yaw,
+                replacing: [])
+        }
+
+        // Lush ring of 14 tall tropical palms framing Palms Bayfront Plaza toward the Biscayne Yacht Canal
+        let palmCoords: [SIMD2<Float>] = [
+            SIMD2<Float>(-45, 37), SIMD2<Float>(-30, 37), SIMD2<Float>(-19, 37),
+            SIMD2<Float>(-8, 37), SIMD2<Float>(7, 37),
+            SIMD2<Float>(-45, 56), SIMD2<Float>(-32, 56), SIMD2<Float>(-6, 56), SIMD2<Float>(7, 56),
+            SIMD2<Float>(-45, 75), SIMD2<Float>(-30, 75), SIMD2<Float>(-19, 75),
+            SIMD2<Float>(-8, 75), SIMD2<Float>(7, 75),
+        ]
+        for p in palmCoords {
+            addPalm(to: holder, origin: origin, world: SIMD3<Float>(p.x, 0, p.y), bank: bank)
         }
         for bench: SIMD2<Float> in [
-            SIMD2<Float>(-8, -12), SIMD2<Float>(8, -12),
-            SIMD2<Float>(-8, 12), SIMD2<Float>(8, 12)
+            SIMD2<Float>(-26, 47), SIMD2<Float>(-12, 47),
+            SIMD2<Float>(-26, 65), SIMD2<Float>(-12, 65)
         ] {
             addBench(
                 to: holder, origin: origin,
-                world: SIMD3<Float>(
-                    centre.x + bench.x, 0, centre.z + bench.y),
+                world: SIMD3<Float>(bench.x, 0, bench.y),
                 bank: bank)
         }
     }
@@ -747,22 +917,33 @@ enum VenueBuilder {
         bank: CityMeshBank
     ) {
         let court = CityMap.diningCourt
-        guard contains(origin: origin, x: court.centreX, z: court.centreZ)
+        guard origin.x + CityMap.chunkSize > court.minX && origin.x < court.maxX
+                && origin.z + CityMap.chunkSize > court.minZ && origin.z < court.maxZ
         else { return }
         let catalog = CityAssetCatalog.shared
-        holder.addChild(bank.entity(
-            mesh: bank.plane(width: court.width - 4, depth: court.depth - 4),
-            material: bank.plazaStone,
-            at: SIMD3<Float>(
-                court.centreX - origin.x, 0.03,
-                court.centreZ - origin.z),
-            name: "diningCourtPad"))
+        // Split plaza stone cleanly around x = -60 and x = 22 avenues so cross-streets stay crisp
+        let bz1 = max(origin.z, court.minZ + 2)
+        let bz2 = min(origin.z + CityMap.chunkSize, court.maxZ - 2)
+        if bz2 - bz1 > 0.25 {
+            let spans = clearSpans(
+                from: max(origin.x, court.minX + 2),
+                to: min(origin.x + CityMap.chunkSize, court.maxX - 2),
+                margin: CityMap.northSouthHalfWidth + 0.2)
+            for (sx1, sx2) in spans {
+                guard sx2 - sx1 > 0.25 else { continue }
+                holder.addChild(bank.entity(
+                    mesh: bank.plane(width: sx2 - sx1, depth: bz2 - bz1),
+                    material: bank.plazaStone,
+                    at: SIMD3<Float>((sx1 + sx2) * 0.5 - origin.x, 0.03, (bz1 + bz2) * 0.5 - origin.z),
+                    name: "diningCourtPad"))
+            }
+        }
 
         let tableAsset = catalog.exists("prop-umbrella-table") ? "prop-umbrella-table"
             : (catalog.exists("city-cafe-table") ? "city-cafe-table" : nil)
         let tables: [SIMD2<Float>] = [
             SIMD2<Float>(-18, -118), SIMD2<Float>(-8, -118),
-            SIMD2<Float>(18, -118), SIMD2<Float>(28, -118),
+            SIMD2<Float>(6, -118), SIMD2<Float>(40, -118),
             SIMD2<Float>(4, -122)
         ]
         for table in tables {
@@ -795,11 +976,11 @@ enum VenueBuilder {
                     replacing: [])
             }
         }
-        if catalog.exists("park-pergola") {
+        if catalog.exists("park-pergola") && contains(origin: origin, x: -2, z: -132) {
             upgradeWithUSDZ(
                 named: "park-pergola",
                 into: holder,
-                at: SIMD3<Float>(court.centreX - origin.x, 0, court.centreZ - origin.z),
+                at: SIMD3<Float>(-2 - origin.x, 0, -132 - origin.z),
                 replacing: [])
         }
     }
@@ -906,6 +1087,118 @@ enum VenueBuilder {
         }
     }
 
+    private static func addCanalMarina(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank,
+        full: Bool
+    ) {
+        let canal = CityMap.canal
+        guard origin.z + CityMap.chunkSize > 78 && origin.z < 154 else { return }
+        let catalog = CityAssetCatalog.shared
+
+        // Crisp white Miami limestone seawall coping framing the north Brickell promenade & Venetian Island
+        let wallSpans = clearSpans(
+            from: max(origin.x, canal.minX),
+            to: min(origin.x + CityMap.chunkSize, canal.maxX),
+            margin: CityMap.northSouthHalfWidth + 3.55)
+        for wallZ: Float in [canal.minZ - 0.25, canal.maxZ + 0.25] {
+            guard wallZ >= origin.z && wallZ < origin.z + CityMap.chunkSize else { continue }
+            for (sx1, sx2) in wallSpans {
+                let len = sx2 - sx1
+                guard len > 0.3 else { continue }
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(len, 0.36, 0.58)),
+                    material: bank.curb,
+                    at: SIMD3<Float>((sx1 + sx2) * 0.5 - origin.x, 0.18, wallZ - origin.z),
+                    name: "canalSeawallCoping"))
+            }
+        }
+
+        // Lush waterfront palm promenades along Brickell Marina (z = 83.2), Venetian Island (z = 122.6), and Ocean Drive (z = 149.8)
+        var px = origin.x + 8
+        while px < origin.x + CityMap.chunkSize {
+            if !isNearCrossStreet(px, margin: 12.0) {
+                for palmZ: Float in [83.2, 122.6, 149.8] {
+                    addPalm(
+                        to: holder, origin: origin,
+                        world: SIMD3<Float>(px, 0, palmZ), bank: bank)
+                }
+            }
+            px += 12
+        }
+
+        if full {
+            let hasRail = catalog.exists("transit-seawall-rail")
+            let hasPilings = catalog.exists("harbor-pilings")
+            if hasRail {
+                var rx = origin.x + 8
+                while rx < origin.x + CityMap.chunkSize {
+                    if !isNearCrossStreet(rx, margin: 12.0) {
+                        for (railZ, yaw): (Float, Float) in [(85.2, 0), (120.8, Float.pi)] {
+                            if contains(origin: origin, x: rx, z: railZ) {
+                                upgradeWithUSDZ(
+                                    named: "transit-seawall-rail",
+                                    into: holder,
+                                    at: SIMD3<Float>(rx - origin.x, 0, railZ - origin.z),
+                                    yaw: yaw,
+                                    replacing: [])
+                            }
+                        }
+                    }
+                    rx += 16
+                }
+            }
+            if hasPilings {
+                var dx = origin.x + 14
+                while dx < origin.x + CityMap.chunkSize {
+                    if !isNearCrossStreet(dx, margin: 14.0) {
+                        for pileZ: Float in [87.2, 118.8] {
+                            if contains(origin: origin, x: dx, z: pileZ) {
+                                upgradeWithUSDZ(
+                                    named: "harbor-pilings",
+                                    into: holder,
+                                    at: SIMD3<Float>(dx - origin.x, 0, pileZ - origin.z),
+                                    yaw: 0,
+                                    replacing: [])
+                            }
+                        }
+                    }
+                    dx += 28
+                }
+            }
+        }
+
+        // Docked white superyachts along Brickell Marina & Venetian Island + cruising canal watercraft (all >= 18 m clear of bridges)
+        let marinaVessels: [(String, Float, Float, Float)] = [
+            ("sea-superyacht", -180, 92.5, 0),
+            ("landmark-yacht", -100, 92.5, Float.pi),
+            ("sea-superyacht", -22, 92.5, 0),
+            ("landmark-yacht", 62, 92.5, Float.pi),
+            ("sea-superyacht", 142, 92.5, 0),
+            ("landmark-yacht", 208, 92.5, Float.pi),
+            ("landmark-yacht", -96, 114.0, 0),
+            ("sea-superyacht", -16, 114.0, Float.pi),
+            ("landmark-yacht", 64, 114.0, 0),
+            ("sea-catamaran", 144, 114.0, Float.pi),
+            ("sea-sailboat", -178, 103.0, 0.3),
+            ("sea-catamaran", -104, 103.0, -0.2),
+            ("sea-fishing-boat", -28, 103.0, 0.15),
+            ("sea-jetski", -6, 102.5, -0.4),
+            ("sea-sailboat", 58, 103.0, 0.25),
+            ("sea-jetski", 138, 102.5, 0.5),
+        ]
+        for (asset, wx, wz, yaw) in marinaVessels {
+            guard catalog.exists(asset), contains(origin: origin, x: wx, z: wz) else { continue }
+            upgradeWithUSDZ(
+                named: asset,
+                into: holder,
+                at: SIMD3<Float>(wx - origin.x, 0, wz - origin.z),
+                yaw: yaw,
+                replacing: [])
+        }
+    }
+
     private static func addBeachfront(
         to holder: Entity,
         origin: SIMD3<Float>,
@@ -917,9 +1210,11 @@ enum VenueBuilder {
         let catalog = CityAssetCatalog.shared
         var x = origin.x + 12
         while x < origin.x + CityMap.chunkSize {
-            addPalm(
-                to: holder, origin: origin,
-                world: SIMD3<Float>(x, 0, 160), bank: bank)
+            if !isNearCrossStreet(x, margin: 11.0) {
+                addPalm(
+                    to: holder, origin: origin,
+                    world: SIMD3<Float>(x, 0, 166.0), bank: bank)
+            }
             // Beach cabanas & umbrella sets along the sand
             if catalog.exists("beach-umbrella-set") && contains(origin: origin, x: x, z: 175) {
                 upgradeWithUSDZ(
@@ -932,7 +1227,7 @@ enum VenueBuilder {
             x += 18
         }
 
-        // Signature beachfront, boardwalk, harbor & ocean landmarks
+        // Signature beachfront, boardwalk, harbor & coastal ocean landmarks (cruise ship sails far offshore in makeSkyline)
         let coastalItems: [(String, Float, Float, Float)] = [
             ("landmark-pier", 0, 182, 0),
             ("landmark-ferris-wheel", 38, 166, 0),
@@ -947,7 +1242,6 @@ enum VenueBuilder {
             ("sea-superyacht", 64, 208, -Float.pi * 0.5),
             ("sea-sailboat", 18, 198, 0.8),
             ("sea-ferry-boat", -104, 204, Float.pi * 0.4),
-            ("sea-cruise-ship", 150, 214, Float.pi * 0.5),
         ]
         for (asset, wx, wz, yaw) in coastalItems {
             guard catalog.exists(asset), contains(origin: origin, x: wx, z: wz) else { continue }
@@ -975,7 +1269,8 @@ enum VenueBuilder {
             ("VELVET MUSEUM", SIMD3<Float>(-100, 5.2, 31.6), Float.pi, false),
             ("VELVET GYM", SIMD3<Float>(-180, 5.2, -9.6), 0, false),
             ("VELVET SPA", SIMD3<Float>(209, 5.2, -9.6), 0, true),
-            ("PALMS PLAZA", SIMD3<Float>(4, 4.4, 36.2), Float.pi, false),
+            ("PALMS PLAZA", SIMD3<Float>(-19, 4.4, 34.5), Float.pi, false),
+            ("BISCAYNE MARINA", SIMD3<Float>(-19, 4.4, 83.2), Float.pi, false),
             ("SUNSET CAFE", SIMD3<Float>(-52, 4.4, -124.0), 0, false),
             ("VELVET BISTRO", SIMD3<Float>(4, 4.4, -131.5), 0, true),
             ("VELVET BURGER", SIMD3<Float>(58, 4.4, -124.0), 0, false),
@@ -1121,6 +1416,7 @@ enum VenueBuilder {
         at local: SIMD3<Float>,
         yaw: Float = 0,
         fitFootprint: SIMD2<Float>? = nil,
+        heightBoost: Float = 1.0,
         replacing fallbacks: [Entity]
     ) {
         guard CityAssetCatalog.shared.exists(assetName) else {
@@ -1136,13 +1432,20 @@ enum VenueBuilder {
                 let ex = b.extents.x
                 let ez = b.extents.z
                 if ex.isFinite && ez.isFinite && ex > 0.05 && ez > 0.05 {
-                    if ex > limit.x || ez > limit.y {
-                        let s = max(0.35, min(1.0, min(limit.x / ex, limit.y / ez)))
-                        clone.scale = clone.scale * SIMD3<Float>(repeating: s)
-                        if b.min.y.isFinite { placed.y -= b.min.y * s }
-                    } else if b.min.y.isFinite && abs(b.min.y) > 0.02 {
-                        placed.y -= b.min.y
+                    let sXZ: Float = (ex > limit.x || ez > limit.y)
+                        ? max(0.35, min(1.0, min(limit.x / ex, limit.y / ez)))
+                        : 1.0
+                    let sY: Float = max(sXZ, 1.0) * heightBoost
+                    clone.scale = clone.scale * SIMD3<Float>(sXZ, sY, sXZ)
+                    if b.min.y.isFinite && abs(b.min.y) > 0.02 {
+                        placed.y -= b.min.y * sY
                     }
+                }
+            } else if heightBoost != 1.0 {
+                let b = clone.visualBounds(relativeTo: nil)
+                clone.scale = clone.scale * SIMD3<Float>(1, heightBoost, 1)
+                if b.min.y.isFinite && abs(b.min.y) > 0.02 {
+                    placed.y -= b.min.y * heightBoost
                 }
             }
             clone.position = placed

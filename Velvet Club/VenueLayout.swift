@@ -448,11 +448,11 @@ enum VenueLayout {
             Seat(4.0, 22.4, yaw: Float.pi, seatHeight: 0.585, floorHeight: 0.04, label: "bench"),
             Seat(48.0, 22.4, yaw: Float.pi, seatHeight: 0.585, floorHeight: 0.04, label: "bench"),
             Seat(76.0, 22.4, yaw: Float.pi, seatHeight: 0.585, floorHeight: 0.04, label: "bench"),
-            // Palms Central Park benches
-            Seat(-4.0, 62.0, yaw: 0, seatHeight: 0.51, floorHeight: 0.04, label: "park bench"),
-            Seat(12.0, 62.0, yaw: 0, seatHeight: 0.51, floorHeight: 0.04, label: "park bench"),
-            Seat(-4.0, 86.0, yaw: Float.pi, seatHeight: 0.51, floorHeight: 0.04, label: "park bench"),
-            Seat(12.0, 86.0, yaw: Float.pi, seatHeight: 0.51, floorHeight: 0.04, label: "park bench"),
+            // Palms Bayfront Plaza benches (clear of x = 22 avenue and Biscayne Canal seawall)
+            Seat(-26.0, 47.0, yaw: 0, seatHeight: 0.51, floorHeight: 0.04, label: "park bench"),
+            Seat(-12.0, 47.0, yaw: 0, seatHeight: 0.51, floorHeight: 0.04, label: "park bench"),
+            Seat(-26.0, 65.0, yaw: Float.pi, seatHeight: 0.51, floorHeight: 0.04, label: "park bench"),
+            Seat(-12.0, 65.0, yaw: Float.pi, seatHeight: 0.51, floorHeight: 0.04, label: "park bench"),
         ],
         doors: [
             Door(id: "street-to-boutique", position: SIMD3<Float>(-19, 0, -3.0), destination: .boutique, spawn: SIMD3<Float>(0, 0, 4.2), spawnYaw: Float.pi),

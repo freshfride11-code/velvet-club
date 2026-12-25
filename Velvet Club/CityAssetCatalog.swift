@@ -20,6 +20,9 @@ final class CityAssetCatalog {
     let allNames: Set<String>
     let buildings: [String]
     let skyscrapers: [String]
+    let miamiSkyscrapers: [String]
+    let miamiArtDeco: [String]
+    let miamiVillas: [String]
     let shops: [String]
     let landmarks: [String]
     let villas: [String]
@@ -59,9 +62,39 @@ final class CityAssetCatalog {
             : photorealBuildings
 
         skyscrapers = sorted.filter { $0.hasPrefix("city-skyscraper-") }
+
+        // Bright white, aqua-glass, silver-glass, and limestone Brickell towers (lum >= 165)
+        let curatedSkyscrapers: [String] = [
+            "city-skyscraper-aj", "city-skyscraper-an", "city-skyscraper-ad",
+            "city-skyscraper-n", "city-skyscraper-at", "city-skyscraper-c",
+            "city-skyscraper-bc", "city-skyscraper-as", "city-skyscraper-k",
+            "city-skyscraper-al", "city-skyscraper-o", "city-skyscraper-ao",
+            "city-skyscraper-ab", "city-skyscraper-ap", "city-skyscraper-bb",
+            "city-skyscraper-aa"
+        ].filter { found.contains($0) }
+        miamiSkyscrapers = curatedSkyscrapers.isEmpty ? skyscrapers : curatedSkyscrapers
+
+        // Bright crisp white, cream, seafoam-mint, peach, and coral Ocean Drive Art Deco blocks
+        let curatedArtDeco: [String] = [
+            "city-building-bh", "city-building-an", "city-building-bb",
+            "city-building-as", "city-building-bk", "city-building-bd",
+            "city-building-ar", "city-building-ax", "city-building-bm",
+            "city-building-au", "city-building-aj", "city-building-ap",
+            "city-building-aq", "city-building-ak", "city-building-am",
+            "city-building-bl"
+        ].filter { found.contains($0) }
+        miamiArtDeco = curatedArtDeco.isEmpty ? buildings : curatedArtDeco
+
         shops = sorted.filter { $0.hasPrefix("shop-") }
         landmarks = sorted.filter { $0.hasPrefix("landmark-") }
         villas = sorted.filter { $0.hasPrefix("villa-") }
+        let curatedVillas: [String] = [
+            "villa-modern-glass", "villa-artdeco-mansion", "villa-mediterranean",
+            "villa-tropical-resort", "villa-beach-bungalow", "villa-penthouse-duplex",
+            "villa-minimalist-concrete", "villa-midcentury", "villa-courtyard-hacienda"
+        ].filter { found.contains($0) }
+        miamiVillas = curatedVillas.isEmpty ? villas : curatedVillas
+
         parks = sorted.filter { $0.hasPrefix("park-") }
         parkTrees = sorted.filter { $0.hasPrefix("park-tree-") || $0 == "city-tree-street" }
         parkPalms = sorted.filter { $0.hasPrefix("park-palm-") || $0 == "city-palm-tall" }
