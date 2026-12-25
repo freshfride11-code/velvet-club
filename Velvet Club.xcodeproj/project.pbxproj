@@ -9,18 +9,30 @@
 /* Begin PBXBuildFile section */
 		0B0000000000000000000013 /* DeviceProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0000000000000000000012 /* DeviceProfile.swift */; };
 		0B0000000000000000000015 /* MemoryBudget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0000000000000000000014 /* MemoryBudget.swift */; };
+		0C0000000000000000000001 /* CityMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000000000000000000002 /* CityMap.swift */; };
+		0C0000000000000000000003 /* CityChunkStreamer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000000000000000000004 /* CityChunkStreamer.swift */; };
+		0C0000000000000000000005 /* CityOpenWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000000000000000000006 /* CityOpenWorld.swift */; };
+		0C0000000000000000000007 /* CityHUDViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000000000000000000008 /* CityHUDViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		0B0000000000000000000003 /* Velvet Club.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Velvet Club.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		0B0000000000000000000012 /* DeviceProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeviceProfile.swift; path = "Velvet Club/DeviceProfile.swift"; sourceTree = SOURCE_ROOT; };
 		0B0000000000000000000014 /* MemoryBudget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MemoryBudget.swift; path = "Velvet Club/MemoryBudget.swift"; sourceTree = SOURCE_ROOT; };
+		0C0000000000000000000002 /* CityMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityMap.swift; path = "Velvet Club/CityMap.swift"; sourceTree = SOURCE_ROOT; };
+		0C0000000000000000000004 /* CityChunkStreamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityChunkStreamer.swift; path = "Velvet Club/CityChunkStreamer.swift"; sourceTree = SOURCE_ROOT; };
+		0C0000000000000000000006 /* CityOpenWorld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityOpenWorld.swift; path = "Velvet Club/CityOpenWorld.swift"; sourceTree = SOURCE_ROOT; };
+		0C0000000000000000000008 /* CityHUDViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityHUDViews.swift; path = "Velvet Club/CityHUDViews.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		0B0000000000000000000011 /* Exceptions for "Velvet Club" folder in "Velvet Club" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				CityChunkStreamer.swift,
+				CityHUDViews.swift,
+				CityMap.swift,
+				CityOpenWorld.swift,
 				DeviceProfile.swift,
 				Info.plist,
 				MemoryBudget.swift,
@@ -57,6 +69,10 @@
 				0B0000000000000000000005 /* Velvet Club */,
 				0B0000000000000000000012 /* DeviceProfile.swift */,
 				0B0000000000000000000014 /* MemoryBudget.swift */,
+				0C0000000000000000000002 /* CityMap.swift */,
+				0C0000000000000000000004 /* CityChunkStreamer.swift */,
+				0C0000000000000000000006 /* CityOpenWorld.swift */,
+				0C0000000000000000000008 /* CityHUDViews.swift */,
 				0B0000000000000000000004 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -145,6 +161,10 @@
 			files = (
 				0B0000000000000000000013 /* DeviceProfile.swift in Sources */,
 				0B0000000000000000000015 /* MemoryBudget.swift in Sources */,
+				0C0000000000000000000001 /* CityMap.swift in Sources */,
+				0C0000000000000000000003 /* CityChunkStreamer.swift in Sources */,
+				0C0000000000000000000005 /* CityOpenWorld.swift in Sources */,
+				0C0000000000000000000007 /* CityHUDViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

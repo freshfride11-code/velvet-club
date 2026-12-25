@@ -280,10 +280,20 @@ final class GameViewModel: NSObject, ObservableObject {
     /// Empty when the previous run finished loading.
     @Published var previousCrashStage: String = ""
     @Published var isSeated: Bool = false
-    /// False is the default third-person orbit. True is
-    /// eye-level first person looking along facing.
-    @Published var isFirstPerson: Bool = false
     @Published var nearbySeatLabel: String = ""
+    @Published var nearbyVenueLabel: String = ""
+    @Published var nearbyVenuePrompt: String = ""
+    @Published var nearbyCheerLabel: String = ""
+    @Published var nearbyDeliveryLabel: String = ""
+    @Published var bag: [BagStack] = CityOpenWorldStore.loadBag()
+    @Published var equippedMerchID: String? = CityOpenWorldStore.loadEquipped()
+    @Published var energy: Int = CityOpenWorldStore.loadEnergy()
+    @Published var mood: Int = CityOpenWorldStore.loadMood()
+    @Published var cityToast: String = ""
+    @Published var delivery: DeliveryRun = DeliveryRun()
+    @Published var playerMapPosition = SIMD3<Float>(0, 0, 1.5)
+    @Published var playerMapYaw: Float = .pi
+    @Published var showCityMap: Bool = false
     @Published var assetStatus: String = "Loading club assets"
     @Published var playerGender: PlayerGender = .female
 
@@ -389,7 +399,14 @@ final class GameViewModel: NSObject, ObservableObject {
     private let traffic = TrafficSystem()
     private let playerCar = PlayerCarSystem()
     private let cityAudio = CityAudio()
+    private let cityChunks = CityChunkStreamer()
     private var daylight: Float = 1
+    private var duskIBLApplied = false
+    private var nearbyVenue: CityVenueSpot?
+    private var cityToastEndsAt: Float = 0
+    private var plazaTipCooldownUntil: Float = 0
+    private var arenaCheerCooldownUntil: Float = 0
+    var activeVenueSpot: CityVenueSpot? { nearbyVenue }
 
     @MainActor
     private struct VenueNPCBrain {
@@ -605,6 +622,7 @@ final class GameViewModel: NSObject, ObservableObject {
             streetLoadGeneration += 1
             traffic.unload()
             playerCar.unload()
+            cityChunks.unload()
             AssetLoader.purgeCarCache()
         } else {
             // Stop further street streaming; already
@@ -734,6 +752,7 @@ final class GameViewModel: NSObject, ObservableObject {
         root.addChild(cityEnvironment.root)
         root.addChild(traffic.root)
         root.addChild(playerCar.root)
+        root.addChild(cityChunks.root)
         ownedCarName = playerCar.activeKind?.title ?? ""
         // Traffic and showroom cars stream in only when
         // the player enters the street. Loading 38 car
@@ -747,7 +766,7 @@ final class GameViewModel: NSObject, ObservableObject {
         cameraComponent.fieldOfViewOrientation = .horizontal
         cameraComponent.fieldOfViewInDegrees = 75
         cameraComponent.near = 0.1
-        cameraComponent.far = 780
+        cameraComponent.far = 920
         cameraEntity.components.set(cameraComponent)
         root.addChild(cameraEntity)
         camera = cameraEntity
@@ -1530,7 +1549,7 @@ final class GameViewModel: NSObject, ObservableObject {
             // the originals and compound the tint.
             playerRig.show(.idle)
             applyAppearanceTint()
-            playerRig.setAvatarVisible(!isFirstPerson)
+            playerRig.setAvatarVisible(true)
             if !playerRig.hasClip(.walk) {
                 loadPlayerBody(playerGender)
             }
@@ -1586,39 +1605,15 @@ final class GameViewModel: NSObject, ObservableObject {
 
     func orbitCamera(deltaX: Float, deltaY: Float) {
         cameraYaw -= deltaX * 0.005
-        if isFirstPerson {
-            // First person looks around from the eyes.
-            // Pitch stays near level so the shot never
-            // drops into the old low sit/stand angle.
-            cameraPitch = min(max(cameraPitch + deltaY * 0.004,
-                                  -0.55), 0.55)
-            return
-        }
         // Pitch limits keep the camera above the floor and
         // below the ceiling at every orbit angle
         cameraPitch = min(max(cameraPitch + deltaY * 0.004, 0.16), 0.92)
-    }
-
-    /// Compact HUD toggle between the clean third-person
-    /// shot and eye-level first person.
-    func toggleCameraView() {
-        isFirstPerson.toggle()
-        playerRig.setAvatarVisible(!isFirstPerson)
-        playerMarker?.isEnabled = !isFirstPerson
-        if isFirstPerson {
-            cameraYaw = isDriving ? playerCar.driverYaw : playerYaw
-            cameraPitch = 0
-        } else {
-            restoreCleanThirdPersonCamera()
-        }
-        updateCamera()
     }
 
     /// Default third-person: behind the player, pitch 0.42,
     /// full venue distance. Sit and stand always return here
     /// so the low close back-of-head shot never sticks.
     private func restoreCleanThirdPersonCamera() {
-        guard !isFirstPerson else { return }
         let facing = isDriving ? playerCar.driverYaw : playerYaw
         cameraYaw = facing + .pi
         cameraPitch = 0.42
@@ -1641,6 +1636,7 @@ final class GameViewModel: NSObject, ObservableObject {
                 ensureVenueNPCDance(placement.npc)
             }
         }
+        awardPlazaDanceTips()
     }
 
     /// Sit on the nearest seat in reach. Snaps to the seat,
@@ -2030,6 +2026,13 @@ final class GameViewModel: NSObject, ObservableObject {
                          playerPosition: playerPosition,
                          elapsed: dt)
         RooftopFire.update(elapsed: elapsed, venue: currentVenue)
+        cityChunks.update(
+            playerPosition: playerPosition,
+            venue: currentVenue,
+            footprintMB: physFootprintMB(),
+            dt: dt)
+        playerMapPosition = playerPosition
+        playerMapYaw = playerYaw
         updatePlayer(dt: dt)
         updateNPCs(dt: dt)
         updateEffects()
@@ -2043,6 +2046,7 @@ final class GameViewModel: NSObject, ObservableObject {
             if currentVenue == .club {
                 updateNearbyJob()
             }
+            updateOpenWorldPrompts()
         }
         if currentVenue == .club {
             updateBottleRoute()
@@ -2058,6 +2062,9 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         if !jobBanner.isEmpty && elapsed > jobBannerEndsAt {
             jobBanner = ""
+        }
+        if !cityToast.isEmpty && elapsed > cityToastEndsAt {
+            cityToast = ""
         }
     }
 
@@ -2580,13 +2587,8 @@ final class GameViewModel: NSObject, ObservableObject {
     /// inside the room shell and above the floor at all times.
     /// Near a wall the clamp lifts the shot instead of
     /// dropping into a close low angle behind the back.
-    /// First person sits at eye level and looks along facing.
     private func updateCamera() {
         guard let camera else { return }
-        if isFirstPerson && !previewMode {
-            updateFirstPersonCamera(camera)
-            return
-        }
         // Creator preview moves in close so the look fills
         // the top half of the screen above the sheet.
         let layout = currentLayout
@@ -2641,54 +2643,6 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         camera.position = position
         camera.look(at: target, from: position, relativeTo: nil)
-    }
-
-    /// Eye-level camera at the head, looking along facing.
-    /// Sit, stand, drive and venue switches all share this.
-    private func updateFirstPersonCamera(_ camera: Entity) {
-        let facing = isDriving ? playerCar.driverYaw : playerYaw
-        var yawDelta = cameraYaw - facing
-        while yawDelta > .pi { yawDelta -= 2 * .pi }
-        while yawDelta < -.pi { yawDelta += 2 * .pi }
-        // Keep look close to facing so walking and driving
-        // turn the view with the player, while drag can
-        // still glance a little off-axis.
-        if abs(yawDelta) > 1.15 {
-            cameraYaw = facing
-            yawDelta = 0
-        }
-        let lookYaw = facing + yawDelta * 0.35
-        let eyeY: Float
-        if isDriving {
-            eyeY = playerCar.driverSeatPosition.y + 0.72
-        } else if isSeated, let seat = seatedSeat {
-            eyeY = seat.floorHeight
-                + max(seat.seatHeight - seat.floorHeight, 0.42)
-                + 0.62
-        } else {
-            eyeY = currentLayout.groundHeight(at: playerPosition)
-                + 1.62
-        }
-        let origin = isDriving
-            ? playerCar.driverSeatPosition : playerPosition
-        let forward = SIMD3<Float>(sin(lookYaw), 0, cos(lookYaw))
-        var position = SIMD3<Float>(
-            origin.x + forward.x * 0.14,
-            eyeY,
-            origin.z + forward.z * 0.14)
-        let pitch = cameraPitch
-        let look = position + SIMD3<Float>(
-            sin(lookYaw) * cos(pitch),
-            sin(pitch),
-            cos(lookYaw) * cos(pitch)) * 4
-        if !position.x.isFinite || !position.y.isFinite
-            || !position.z.isFinite
-            || !look.x.isFinite || !look.y.isFinite
-            || !look.z.isFinite {
-            return
-        }
-        camera.position = position
-        camera.look(at: look, from: position, relativeTo: nil)
     }
 
     private func nearestNPC() -> NPC? {
@@ -2823,6 +2777,7 @@ extension GameViewModel {
                 streetLoadGeneration += 1
                 traffic.unload()
                 playerCar.unload()
+                cityChunks.unload()
                 AssetLoader.purgeCarCache()
             }
             venueNPCLoadGeneration += 1
@@ -2909,6 +2864,10 @@ extension GameViewModel {
             if venue == .street {
                 persistVenueBreadcrumb(
                     "Street playable: traffic deferred")
+                if let root = sceneRoot {
+                    cityChunks.attach(to: root)
+                    applyDuskIBL(to: root)
+                }
                 startDeferredStreetLoad()
             } else if venue == .club && clubWasUnloaded {
                 startClubReloadAfterStreet()
@@ -3221,15 +3180,10 @@ extension GameViewModel {
                 ? streetExtraColliders() : [])
         playerYaw = yaw
         // Camera behind the player, facing the way they face
-        if isFirstPerson {
-            cameraYaw = yaw
-            cameraPitch = 0
-        } else {
-            cameraYaw = yaw + .pi
-            cameraPitch = 0.42
-        }
-        playerRig.setAvatarVisible(!isFirstPerson)
-        playerMarker?.isEnabled = !isFirstPerson
+        cameraYaw = yaw + .pi
+        cameraPitch = 0.42
+        playerRig.setAvatarVisible(true)
+        playerMarker?.isEnabled = true
         stickVector = .zero
         playerRig.root.position = playerPosition
         playerRig.root.orientation = simd_quatf(
@@ -3277,6 +3231,7 @@ extension GameViewModel {
             && currentVenue != .rooftop
         traffic.root.isEnabled = currentVenue == .street
         playerCar.root.isEnabled = currentVenue == .street
+        cityChunks.root.isEnabled = currentVenue == .street
         for (venue, holder) in venueHolders {
             holder.isEnabled = venue == currentVenue
         }
@@ -3850,15 +3805,10 @@ extension GameViewModel {
         nearbySeatLabel = ""
         playerPosition = playerCar.position
         playerYaw = playerCar.driverYaw
-        if isFirstPerson {
-            cameraYaw = playerCar.driverYaw
-            cameraPitch = 0
-        } else {
-            cameraYaw = -playerCar.heading - .pi / 2
-            cameraPitch = 0.34
-        }
-        playerRig.setAvatarVisible(!isFirstPerson)
-        playerMarker?.isEnabled = !isFirstPerson
+        cameraYaw = -playerCar.heading - .pi / 2
+        cameraPitch = 0.34
+        playerRig.setAvatarVisible(true)
+        playerMarker?.isEnabled = true
         showJobBanner(
             "Driving \(ownedCarName). Gas, brake and "
             + "steering on screen, horn and lights too.")
@@ -3896,14 +3846,9 @@ extension GameViewModel {
             extraColliders: streetExtraColliders())
         playerYaw = playerCar.driverYaw
         playerRig.show(.idle)
-        playerRig.setAvatarVisible(!isFirstPerson)
-        playerMarker?.isEnabled = !isFirstPerson
-        if isFirstPerson {
-            cameraYaw = playerYaw
-            cameraPitch = 0
-        } else {
-            restoreCleanThirdPersonCamera()
-        }
+        playerRig.setAvatarVisible(true)
+        playerMarker?.isEnabled = true
+        restoreCleanThirdPersonCamera()
         showJobBanner(
             "Parked. \(ownedCarName) stays here, gold ring "
             + "under it.")
@@ -3960,6 +3905,7 @@ extension GameViewModel {
             angle: playerYaw, axis: SIMD3<Float>(0, 1, 0))
         playerMarker?.position = SIMD3<Float>(
             playerPosition.x, 0.06, playerPosition.z)
+        playerRig.setAvatarVisible(true)
         // Persist the parked spot as we go, cheap and
         // only while the car actually moves.
         if abs(playerCar.speed) > 0.2 {
@@ -3968,5 +3914,192 @@ extension GameViewModel {
                 playerCar.save()
             }
         }
+    }
+
+    // MARK: - Open world venues, bag, delivery, cheer
+
+    private func applyDuskIBL(to root: Entity) {
+        guard !duskIBLApplied else { return }
+        duskIBLApplied = true
+        Task { @MainActor in
+            await RenderPolish.applyImageBasedLighting(to: root)
+        }
+    }
+
+    private func updateOpenWorldPrompts() {
+        guard currentVenue == .street, !isDriving,
+              !isSeated, !isSwitchingVenue else {
+            nearbyVenue = nil
+            nearbyVenueLabel = ""
+            nearbyVenuePrompt = ""
+            nearbyCheerLabel = ""
+            nearbyDeliveryLabel = ""
+            return
+        }
+        nearbyVenue = CityMap.nearestVenue(to: playerPosition)
+        nearbyVenueLabel = nearbyVenue?.name ?? ""
+        nearbyVenuePrompt = nearbyVenue?.prompt ?? ""
+        let cheerDistance = simd_distance(
+            SIMD2<Float>(playerPosition.x, playerPosition.z),
+            SIMD2<Float>(CityMap.arenaCheerSpot.x,
+                         CityMap.arenaCheerSpot.z))
+        nearbyCheerLabel = cheerDistance <= CityMap.arenaCheerRadius
+            ? "Cheer" : ""
+        nearbyDeliveryLabel = deliveryPrompt()
+    }
+
+    private func deliveryPrompt() -> String {
+        let here = SIMD2<Float>(playerPosition.x, playerPosition.z)
+        if !delivery.active {
+            let pickup = CityMap.deliveryPickup
+            if simd_distance(here, SIMD2<Float>(pickup.x, pickup.z)) < 4 {
+                return "Start Delivery"
+            }
+            return ""
+        }
+        if !delivery.carrying {
+            let pickup = CityMap.deliveryPickup
+            if simd_distance(here, SIMD2<Float>(pickup.x, pickup.z)) < 4 {
+                return "Pick Up Order"
+            }
+            return "Pickup on Dining Row"
+        }
+        let drop = delivery.dropoffPosition
+        if simd_distance(here, SIMD2<Float>(drop.x, drop.z)) < 4.5 {
+            return "Drop Off"
+        }
+        return "Deliver to \(delivery.dropoffName)"
+    }
+
+    func openNearbyVenue() {
+        guard nearbyVenue != nil else { return }
+    }
+
+    func buyCityItem(_ item: CityMenuItem) {
+        guard spendCoins(item.price, label: "Bought \(item.name)") else {
+            showCityToast("Need \(item.price) coins for \(item.name).")
+            return
+        }
+        addToBag(item.id)
+        showCityToast("Bought \(item.name). Open Bag to use it.")
+    }
+
+    func consumeBagItem(_ item: CityMenuItem) {
+        guard item.kind == .food || item.kind == .drink else { return }
+        guard removeFromBag(item.id) else { return }
+        energy = min(100, energy + item.energyBoost)
+        mood = min(100, mood + item.moodBoost)
+        CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
+        showCityToast(
+            "\(item.name): +\(item.energyBoost) Energy, +\(item.moodBoost) Mood")
+    }
+
+    func equipBagItem(_ item: CityMenuItem) {
+        guard item.kind == .merch || item.kind == .pass else { return }
+        guard bag.contains(where: { $0.id == item.id && $0.count > 0 })
+        else { return }
+        equippedMerchID = item.id
+        CityOpenWorldStore.saveEquipped(item.id)
+        mood = min(100, mood + max(item.moodBoost, 4))
+        CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
+        showCityToast("Equipped \(item.name).")
+    }
+
+    func handleDeliveryAction() {
+        guard currentVenue == .street else { return }
+        if !delivery.active {
+            startDeliveryRun()
+            return
+        }
+        let here = SIMD2<Float>(playerPosition.x, playerPosition.z)
+        if !delivery.carrying {
+            let pickup = CityMap.deliveryPickup
+            if simd_distance(here, SIMD2<Float>(pickup.x, pickup.z)) < 4 {
+                delivery.carrying = true
+                showCityToast(
+                    "Order picked up. Deliver to \(delivery.dropoffName).")
+            }
+            return
+        }
+        let drop = delivery.dropoffPosition
+        if simd_distance(here, SIMD2<Float>(drop.x, drop.z)) < 4.5 {
+            earnCoins(delivery.reward,
+                      label: "Delivery to \(delivery.dropoffName)")
+            showCityToast("Delivered. +\(delivery.reward) coins.")
+            delivery = DeliveryRun()
+        }
+    }
+
+    func cheerAtArena() {
+        guard currentVenue == .street else { return }
+        guard elapsed >= arenaCheerCooldownUntil else {
+            showCityToast("Crowd needs a moment.")
+            return
+        }
+        let distance = simd_distance(
+            SIMD2<Float>(playerPosition.x, playerPosition.z),
+            SIMD2<Float>(CityMap.arenaCheerSpot.x,
+                         CityMap.arenaCheerSpot.z))
+        guard distance <= CityMap.arenaCheerRadius else { return }
+        arenaCheerCooldownUntil = elapsed + 18
+        earnCoins(15, label: "Arena cheer bonus")
+        mood = min(100, mood + 6)
+        CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
+        showCityToast("The stands roar. +15 coins.")
+        startEmote()
+    }
+
+    private func startDeliveryRun() {
+        let options = CityMap.deliveryDropoffs
+        let pick = options[Int(elapsed) % options.count]
+        delivery = DeliveryRun(
+            active: true, carrying: false,
+            dropoffID: pick.id, dropoffName: pick.name,
+            dropoffX: pick.position.x, dropoffZ: pick.position.z,
+            reward: pick.reward)
+        showCityToast(
+            "Quick Delivery: pick up on Dining Row, drop at \(pick.name).")
+    }
+
+    private func awardPlazaDanceTips() {
+        guard currentVenue == .street else { return }
+        let distance = simd_distance(
+            SIMD2<Float>(playerPosition.x, playerPosition.z),
+            SIMD2<Float>(CityMap.plazaDanceCentre.x,
+                         CityMap.plazaDanceCentre.z))
+        guard distance <= CityMap.plazaDanceRadius else { return }
+        guard elapsed >= plazaTipCooldownUntil else { return }
+        plazaTipCooldownUntil = elapsed + 12
+        let tip = 8 + Int(elapsed) % 5
+        earnCoins(tip, label: "Plaza dance tips")
+        mood = min(100, mood + 3)
+        CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
+        showCityToast("Plaza tips: +\(tip) coins.")
+    }
+
+    private func addToBag(_ id: String) {
+        if let index = bag.firstIndex(where: { $0.id == id }) {
+            bag[index].count += 1
+        } else {
+            bag.append(BagStack(id: id, count: 1))
+        }
+        CityOpenWorldStore.saveBag(bag)
+    }
+
+    private func removeFromBag(_ id: String) -> Bool {
+        guard let index = bag.firstIndex(where: { $0.id == id }),
+              bag[index].count > 0 else { return false }
+        bag[index].count -= 1
+        if bag[index].count == 0 {
+            bag.remove(at: index)
+        }
+        CityOpenWorldStore.saveBag(bag)
+        return true
+    }
+
+    private func showCityToast(_ text: String) {
+        cityToast = text
+        cityToastEndsAt = elapsed + 3.2
+        showJobBanner(text)
     }
 }

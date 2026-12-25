@@ -60,6 +60,10 @@ struct TierBudget: Sendable {
     var movingHeadsLit: Int
     var lasers: Int
     var emberScale: Float
+    var streetLightPool: Int
+    var sunShadowDistance: Float
+    var chunkFullRadius: Float
+    var chunkShellRadius: Float
 }
 
 enum DeviceProfile {
@@ -97,7 +101,11 @@ enum DeviceProfile {
                 shadowLights: 4,
                 movingHeadsLit: 4,
                 lasers: 16,
-                emberScale: 1.0)
+                emberScale: 1.0,
+                streetLightPool: 4,
+                sunShadowDistance: 56,
+                chunkFullRadius: 240,
+                chunkShellRadius: 400)
         case .high:
             return TierBudget(
                 steadyFootprintTargetMB: 2400,
@@ -112,7 +120,11 @@ enum DeviceProfile {
                 shadowLights: 3,
                 movingHeadsLit: 4,
                 lasers: 12,
-                emberScale: 1.0)
+                emberScale: 1.0,
+                streetLightPool: 4,
+                sunShadowDistance: 48,
+                chunkFullRadius: 200,
+                chunkShellRadius: 320)
         case .medium:
             return TierBudget(
                 steadyFootprintTargetMB: 1800,
@@ -127,7 +139,11 @@ enum DeviceProfile {
                 shadowLights: 2,
                 movingHeadsLit: 2,
                 lasers: 8,
-                emberScale: 0.5)
+                emberScale: 0.5,
+                streetLightPool: 4,
+                sunShadowDistance: 40,
+                chunkFullRadius: 160,
+                chunkShellRadius: 240)
         case .low:
             return TierBudget(
                 steadyFootprintTargetMB: 1200,
@@ -142,7 +158,11 @@ enum DeviceProfile {
                 shadowLights: 1,
                 movingHeadsLit: 2,
                 lasers: 4,
-                emberScale: 0.25)
+                emberScale: 0.25,
+                streetLightPool: 3,
+                sunShadowDistance: 32,
+                chunkFullRadius: 120,
+                chunkShellRadius: 200)
         case .safe:
             return TierBudget(
                 steadyFootprintTargetMB: 900,
@@ -157,7 +177,11 @@ enum DeviceProfile {
                 shadowLights: 0,
                 movingHeadsLit: 1,
                 lasers: 0,
-                emberScale: 0.15)
+                emberScale: 0.15,
+                streetLightPool: 2,
+                sunShadowDistance: 24,
+                chunkFullRadius: 80,
+                chunkShellRadius: 160)
         }
     }
 

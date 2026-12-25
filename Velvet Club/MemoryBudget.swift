@@ -31,6 +31,8 @@ enum MemoryBudget {
         case streetTraffic
         /// Sign boards and table props.
         case clubProps
+        /// Open-world district chunks.
+        case cityChunks
     }
 
     static var availableFloorMB: Int {
