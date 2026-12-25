@@ -696,7 +696,7 @@ final class CityEnvironmentController {
                     atmosphere.skyMid))
             }
             material.faceCulling = .none
-            material.readsDepth = false
+            material.readsDepth = true
             material.writesDepth = false
             dome.model?.materials = [material]
         }
