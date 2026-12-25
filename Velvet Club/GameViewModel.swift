@@ -64,7 +64,7 @@ private final class CharacterRig {
     /// file loaded, so the caller keeps the capsule.
     func install(_ visual: AssetLoader.CharacterVisual,
                  heightScale: Float,
-                 polish: Bool = true) -> Bool {
+                 polish: Bool = false) -> Bool {
         guard visual.hasAny else { return false }
         self.heightScale = heightScale
         for child in Array(root.children)
@@ -97,7 +97,7 @@ private final class CharacterRig {
     /// Installs the idle clip entity. Walk and other clips
     /// attach later as their own skinned holders.
     func installIdle(_ entity: Entity, heightScale: Float,
-                     polish: Bool = true,
+                     polish: Bool = false,
                      startAnimation: Bool = true) {
         installClip(.idle, entity: entity, heightScale: heightScale,
                     polish: polish, startAnimation: startAnimation)
@@ -108,7 +108,7 @@ private final class CharacterRig {
     /// idle, then walk and dance land behind gameplay.
     func installClip(_ clipState: AssetLoader.ClipState,
                      entity: Entity, heightScale: Float,
-                     polish: Bool = true,
+                     polish: Bool = false,
                      startAnimation: Bool = true) {
         self.heightScale = heightScale
         holders[clipState]?.removeFromParent()
@@ -134,7 +134,7 @@ private final class CharacterRig {
     /// Uses the height scale already stored from idle.
     func installClip(_ clipState: AssetLoader.ClipState,
                      entity: Entity,
-                     polish: Bool = true,
+                     polish: Bool = false,
                      startAnimation: Bool = true) {
         installClip(clipState, entity: entity,
                     heightScale: heightScale,
@@ -1653,23 +1653,11 @@ final class GameViewModel: NSObject, ObservableObject {
 
     func orbitCamera(deltaX: Float, deltaY: Float) {
         cameraYaw -= deltaX * 0.005
-        // Gentle pitch band: over-the-shoulder, never top-down.
-        let maxPitch = currentVenue == .street
-            ? CityCamera.maxPitch : Float(0.62)
-        cameraPitch = min(max(cameraPitch + deltaY * 0.0035,
+        // Gentle pitch band: standard third-person everywhere, never zoomed or top-down.
+        cameraPitch = min(max(cameraPitch + deltaY * 0.003,
                               CityCamera.minPitch),
-                          maxPitch)
+                          CityCamera.maxPitch)
         orbitIdleSeconds = 0
-    }
-
-    /// Default third-person: behind the player, pitch 0.20,
-    /// full venue distance. Sit and stand always return here
-    /// so the low close back-of-head shot never sticks.
-    private func restoreCleanThirdPersonCamera() {
-        let facing = isDriving ? playerCar.driverYaw : playerYaw
-        cameraYaw = facing + .pi
-        cameraPitch = CityCamera.defaultPitch
-        cameraSnapNext = true
     }
 
     func startDance() {
@@ -1705,7 +1693,6 @@ final class GameViewModel: NSObject, ObservableObject {
         playerPosition = seat.position
         playerYaw = seat.yaw
         stickVector = .zero
-        restoreCleanThirdPersonCamera()
     }
 
     /// Stand back up in front of the seat. Resolve
@@ -1745,7 +1732,6 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         playerPosition = landed
         playerYaw = seat.yaw
-        restoreCleanThirdPersonCamera()
     }
 
     /// Floor positions of everyone else in the current
@@ -2692,14 +2678,12 @@ final class GameViewModel: NSObject, ObservableObject {
                 current: cameraYaw, target: followYaw,
                 dt: dt, rate: 1.6)
         }
-        let distance = previewMode ? CityCamera.previewDistance
-            : isDriving ? CityCamera.driveDistance
+        let distance = isDriving ? CityCamera.driveDistance
             : (currentVenue == .street
                ? CityCamera.streetDistance
                : layout.cameraDistance)
-        let pitch = previewMode ? Float(0.18) : cameraPitch
-        let targetY: Float = previewMode ? 1.15
-            : isSeated ? 1.22 : 1.48
+        let pitch = CityCamera.defaultPitch
+        let targetY: Float = 1.48
         var lookAhead = SIMD3<Float>.zero
         if isDriving {
             lookAhead = playerCar.forward * 2.4

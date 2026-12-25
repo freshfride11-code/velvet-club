@@ -367,7 +367,7 @@ enum VenueLayout {
         cameraMinX: CityMap.cameraMinX, cameraMaxX: CityMap.cameraMaxX,
         cameraMinZ: CityMap.cameraMinZ, cameraMaxZ: CityMap.cameraMaxZ,
         cameraMinY: 1.05, cameraMaxY: 7.2,
-        cameraDistance: 5.2,
+        cameraDistance: 7.2,
         areas: CityMap.walkAreas,
         colliders: CityMap.worldColliders,
         groundZones: [],
