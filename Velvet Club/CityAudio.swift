@@ -2,20 +2,23 @@
 //  CityAudio.swift
 //  Velvet Club
 //
-//  Ambient city/club audio. All five WAVs in AssetsAudio are
-//  synthesised locally (no samples, no downloads), so they are
-//  licence-clean. The synchronized project folder copies them into
-//  the bundle root like Assets3D, so they load by bare name.
+//  Living outdoor city soundscape plus muffled club
+//  music. Beds, horns, pass-bys, footsteps and district
+//  layers are synthesised locally (no samples, no
+//  downloads). The synchronized project folder copies
+//  AssetsAudio into the bundle root, so files load by
+//  bare name.
 //
-//  Integration: keep one CityAudio alive, call update(...) once per
-//  frame/tick from the game loop, and fire honk/carPass when street
-//  cars do something worth hearing. Call everything from one queue
-//  (the main queue, like the rest of the game loop).
+//  Integration: keep one CityAudio alive, call update(...)
+//  once per frame from the game loop, and fire honk /
+//  carPass when street cars do something worth hearing.
+//  Call everything from the main queue.
 //
 
 import AVFoundation
 import Foundation
 import simd
+import UIKit
 
 /// All access is from the main queue, matching the game loop.
 @MainActor
@@ -23,65 +26,127 @@ final class CityAudio {
 
     // MARK: - Players
 
-    private let dayPlayer: AVAudioPlayer?
-    private let nightPlayer: AVAudioPlayer?
-    private let clubPlayer: AVAudioPlayer?
-    private var honkPool: [AVAudioPlayer] = []
-    private var passPool: [AVAudioPlayer] = []
+    private var dayPlayer: AVAudioPlayer?
+    private var nightPlayer: AVAudioPlayer?
+    private var clubPlayer: AVAudioPlayer?
+    private var murmurPlayer: AVAudioPlayer?
+    private var diningPlayer: AVAudioPlayer?
+    private var plazaPlayer: AVAudioPlayer?
+    private var stadiumPlayer: AVAudioPlayer?
+    private var boulevardPlayer: AVAudioPlayer?
+    private var honkNearPool: [AVAudioPlayer] = []
+    private var honkFarPool: [AVAudioPlayer] = []
+    private var passNearPool: [AVAudioPlayer] = []
+    private var passFarPool: [AVAudioPlayer] = []
+    private var footPool: [AVAudioPlayer] = []
+    private var cheerPool: [AVAudioPlayer] = []
 
     // Smoothed loop volumes, eased toward targets in update(...).
     private var dayVolume: Float = 0
     private var nightVolume: Float = 0
     private var clubVolume: Float = 0
+    private var murmurVolume: Float = 0
+    private var diningVolume: Float = 0
+    private var plazaVolume: Float = 0
+    private var stadiumVolume: Float = 0
+    private var boulevardVolume: Float = 0
 
     private var lastHonkAt: TimeInterval = 0
     private var lastPassAt: TimeInterval = 0
+    private var lastFootAt: TimeInterval = 0
+    private var nextAmbientHonkAt: TimeInterval = 0
+    private var nextCheerAt: TimeInterval = 0
+    private var clock: TimeInterval = 0
+    private var footToggle = false
+    private var muted = false
+    private var backgrounded = false
+    private var observers: [NSObjectProtocol] = []
 
     /// Club door position on the street, for muffled-music falloff.
     private static let clubDoor = SIMD2<Float>(0, -4)
+    private static let muteKey = "velvetcity.audioMuted"
+
+    private static let diningCentre = SIMD2<Float>(4, -118)
+    private static let plazaCentre = SIMD2<Float>(4, 58)
+    private static let stadiumCentre = SIMD2<Float>(176, -90)
+    private static let boulevardCentre = SIMD2<Float>(0, 7)
+    private static let motorCentre = SIMD2<Float>(-120, 150)
+
+    var isMuted: Bool { muted }
 
     init() {
-        // Ambient + mix: respects the silent switch and never stops
-        // the player's own music.
+        muted = UserDefaults.standard.bool(forKey: Self.muteKey)
+        configureSession()
+        loadPlayers()
+        startLoops()
+        observeSessionAndLifecycle()
+        nextAmbientHonkAt = 2.4
+        nextCheerAt = 6.0
+    }
+
+    // MARK: - Session
+
+    private func configureSession() {
+        // Ambient + mix: respects the silent switch and never
+        // stops the player's own music.
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.ambient, mode: .default,
                                  options: [.mixWithOthers])
         try? session.setActive(true)
+    }
 
-        dayPlayer = Self.loopPlayer(named: "city-day")
-        nightPlayer = Self.loopPlayer(named: "city-night")
-        clubPlayer = Self.loopPlayer(named: "club-muffled")
-        honkPool = (0..<3).compactMap { _ in Self.oneShotPlayer(named: "car-honk") }
-        passPool = (0..<2).compactMap { _ in Self.oneShotPlayer(named: "car-pass") }
-
-        // Loops run from the start at volume 0; update(...) fades
-        // them in, so venue/day changes never restart a loop.
-        dayPlayer?.play()
-        nightPlayer?.play()
-        clubPlayer?.play()
+    private func observeSessionAndLifecycle() {
+        let center = NotificationCenter.default
+        let session = AVAudioSession.sharedInstance()
 
         // `addObserver(..., queue:using:)` takes a
         // `@Sendable` closure, which Swift 6 treats as
         // nonisolated even with `queue: .main`. Hop back
         // onto the main actor before touching players.
-        NotificationCenter.default.addObserver(
+        observers.append(center.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: session, queue: .main) { [weak self] note in
-            // Notification is not Sendable. Read the
-            // interruption type before the actor hop.
             let typeValue = note.userInfo?[
                 AVAudioSessionInterruptionTypeKey] as? UInt
             Self.runOnMainActor {
                 self?.handleInterruption(typeValue: typeValue)
             }
-        }
-        NotificationCenter.default.addObserver(
+        })
+        observers.append(center.addObserver(
             forName: AVAudioSession.routeChangeNotification,
             object: session, queue: .main) { [weak self] _ in
             Self.runOnMainActor {
-                self?.resume()
+                self?.resumeIfNeeded()
             }
-        }
+        })
+        observers.append(center.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: session, queue: .main) { [weak self] _ in
+            Self.runOnMainActor {
+                self?.handleMediaReset()
+            }
+        })
+        observers.append(center.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil, queue: .main) { [weak self] _ in
+            Self.runOnMainActor {
+                self?.handleBackground()
+            }
+        })
+        observers.append(center.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil, queue: .main) { [weak self] _ in
+            Self.runOnMainActor {
+                self?.handleForeground()
+            }
+        })
+        observers.append(center.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil, queue: .main) { [weak self] _ in
+            Self.runOnMainActor {
+                self?.handleForeground()
+            }
+        })
     }
 
     /// `queue: .main` delivers on the main thread, so the
@@ -104,100 +169,296 @@ final class CityAudio {
         let type = typeValue.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
         if type == .ended {
             try? AVAudioSession.sharedInstance().setActive(true)
-            resume()
+            resumeIfNeeded()
         }
+    }
+
+    private func handleMediaReset() {
+        configureSession()
+        loadPlayers()
+        startLoops()
+        applyLoopVolumes()
+    }
+
+    private func handleBackground() {
+        backgrounded = true
+        stop()
+    }
+
+    private func handleForeground() {
+        backgrounded = false
+        try? AVAudioSession.sharedInstance().setActive(true)
+        resumeIfNeeded()
+    }
+
+    // MARK: - Mute
+
+    func setMuted(_ value: Bool) {
+        muted = value
+        UserDefaults.standard.set(value, forKey: Self.muteKey)
+        if muted {
+            silenceOneShots()
+            applyLoopVolumes()
+        } else {
+            resumeIfNeeded()
+        }
+    }
+
+    func toggleMuted() -> Bool {
+        setMuted(!muted)
+        return muted
     }
 
     // MARK: - Per-frame mix
 
-    /// Crossfade the three loops for the current state.
+    /// Crossfade loops for the current state.
     /// - venue: where the player is.
     /// - daylight: 0 = full night, 1 = full day.
-    /// - playerPosition: world position; only x/z are used, for the
-    ///   club-door falloff on the street.
-    /// - elapsed: seconds since the last update call (frame delta).
+    /// - playerPosition: world position; x/z drive club-door
+    ///   falloff and district weights.
+    /// - elapsed: seconds since the last update call.
+    /// - walkSpeed: metres per second on foot; 0 when idle,
+    ///   seated or driving.
+    /// - driving: true while the player is in their car.
     func update(venue: Venue, daylight: Float,
-                playerPosition: SIMD3<Float>, elapsed: Float) {
+                playerPosition: SIMD3<Float>, elapsed: Float,
+                walkSpeed: Float = 0, driving: Bool = false) {
+        let dt = Self.clamp(elapsed, 0, 0.1)
+        clock += TimeInterval(dt)
+
         let day = Self.clamp(daylight, 0, 1)
         // Equal-power day/night split so dawn/dusk does not dip.
         let dayMix = sqrt(day)
         let nightMix = sqrt(1 - day)
 
+        let outdoor = venue == .street || venue == .rooftop
+        let here = SIMD2<Float>(playerPosition.x, playerPosition.z)
+        let district = CityMap.district(at: playerPosition)
+
         let cityBase: Float
         let clubTarget: Float
+        var murmurTarget: Float = 0
+        var diningTarget: Float = 0
+        var plazaTarget: Float = 0
+        var stadiumTarget: Float = 0
+        var boulevardTarget: Float = 0
+
         switch venue {
         case .street:
-            cityBase = 0.55
+            cityBase = 0.50
             let dx = playerPosition.x - Self.clubDoor.x
             let dz = playerPosition.z - Self.clubDoor.y
             let distance = sqrt(dx * dx + dz * dz)
-            let reach = Self.clamp(1 - distance / 14, 0, 1)
-            clubTarget = 0.50 * reach * reach
+            let reach = Self.clamp(1 - distance / 16, 0, 1)
+            clubTarget = 0.46 * reach * reach
+
+            let diningW = Self.proximity(here, Self.diningCentre, 78)
+            let plazaW = Self.proximity(here, Self.plazaCentre, 62)
+            let stadiumW = Self.proximity(here, Self.stadiumCentre, 88)
+            let boulevardW = max(
+                Self.proximity(here, Self.boulevardCentre, 70),
+                Self.proximity(here, Self.motorCentre, 72))
+
+            murmurTarget = 0.16 + 0.10 * max(diningW, plazaW)
+            diningTarget = 0.28 * diningW
+            plazaTarget = 0.26 * plazaW
+            stadiumTarget = 0.30 * stadiumW
+            boulevardTarget = 0.24 * boulevardW
+            if district == .motorRow || district == .boulevard {
+                boulevardTarget = max(boulevardTarget, 0.18)
+            }
+            if driving {
+                boulevardTarget = min(0.34, boulevardTarget + 0.08)
+                murmurTarget *= 0.55
+            }
         case .rooftop:
-            cityBase = 0.38
+            cityBase = 0.34
             clubTarget = 0.05
+            murmurTarget = 0.06
         case .club:
-            cityBase = 0.05
+            cityBase = 0.04
             clubTarget = 0.55
         case .boutique, .apartment:
-            cityBase = 0.12
+            cityBase = 0.10
             clubTarget = 0
         case .chapel:
-            cityBase = 0.08
+            cityBase = 0.07
             clubTarget = 0
         }
 
-        // Ease toward targets; about a second to settle, so walking
-        // through a door or across the street sounds continuous.
-        let dt = Self.clamp(elapsed, 0, 0.1)
-        let blend = 1 - exp(-dt * 2.5)
+        // Ease toward targets over about 1.2 s, so walking
+        // through a door or across a district sounds continuous.
+        let blend = 1 - exp(-dt * 2.1)
         dayVolume += (cityBase * dayMix - dayVolume) * blend
         nightVolume += (cityBase * nightMix - nightVolume) * blend
         clubVolume += (clubTarget - clubVolume) * blend
+        murmurVolume += (murmurTarget - murmurVolume) * blend
+        diningVolume += (diningTarget - diningVolume) * blend
+        plazaVolume += (plazaTarget - plazaVolume) * blend
+        stadiumVolume += (stadiumTarget - stadiumVolume) * blend
+        boulevardVolume += (boulevardTarget - boulevardVolume) * blend
+        applyLoopVolumes()
 
-        dayPlayer?.volume = dayVolume
-        nightPlayer?.volume = nightVolume
-        clubPlayer?.volume = clubVolume
+        guard outdoor, !muted, !backgrounded else { return }
+        scheduleAmbientEvents(venue: venue, district: district,
+                              playerPosition: playerPosition)
+        scheduleFootsteps(venue: venue, walkSpeed: walkSpeed,
+                          driving: driving)
     }
 
     // MARK: - One-shots
 
-    /// Two-tone car horn. Throttled to one blast per 0.4 s.
-    func honk(volume: Float) {
-        let now = Date.timeIntervalSinceReferenceDate
-        guard now - lastHonkAt >= 0.4 else { return }
+    /// Two-tone car horn. Nearby traffic uses pan and
+    /// distance; the player horn stays centred and close.
+    /// Throttled so overlapping cars never spam.
+    func honk(volume: Float, pan: Float = 0, distance: Float = 4,
+              urgent: Bool = false) {
+        guard !muted, !backgrounded else { return }
+        let now = clock
+        let far = !urgent && (distance > 18 || volume < 0.28)
+        let gap: TimeInterval = urgent ? 0.28 : (far ? 1.1 : 0.55)
+        guard now - lastHonkAt >= gap else { return }
         lastHonkAt = now
-        fire(pool: honkPool, volume: volume, pan: 0)
+        let pool = far ? honkFarPool : honkNearPool
+        fire(pool: pool, volume: volume, pan: pan)
     }
 
-    /// Car whooshing past. Throttled to one per 1.2 s.
+    /// Car whooshing past. Throttled to one every 0.7 s.
+    /// Far passes use the low-passed sample so distance
+    /// reads as air, not just a quieter copy.
     /// - pan: -1 = fully left, 1 = fully right.
-    func carPass(volume: Float, pan: Float = 0) {
-        let now = Date.timeIntervalSinceReferenceDate
-        guard now - lastPassAt >= 1.2 else { return }
+    func carPass(volume: Float, pan: Float = 0, distance: Float = 4) {
+        guard !muted, !backgrounded else { return }
+        let now = clock
+        guard now - lastPassAt >= 0.7 else { return }
         lastPassAt = now
-        fire(pool: passPool, volume: volume, pan: pan)
+        let far = distance > 10
+        fire(pool: far ? passFarPool : passNearPool,
+             volume: volume, pan: pan)
     }
 
-    /// Stop every loop and one-shot (app backgrounding, mute toggle).
-    /// A later update(...) will not restart loops; make a new
-    /// CityAudio or call resume() to bring audio back.
+    /// Stop every loop and one-shot (app backgrounding).
+    /// A later resume() brings the loops back; update(...)
+    /// re-fades volumes.
     func stop() {
-        dayPlayer?.stop()
-        nightPlayer?.stop()
-        clubPlayer?.stop()
-        honkPool.forEach { $0.stop() }
-        passPool.forEach { $0.stop() }
+        loopPlayers.forEach { $0?.stop() }
+        silenceOneShots()
     }
 
     /// Restart the loops after stop(); volumes re-fade via update(...).
     func resume() {
-        dayPlayer?.play()
-        nightPlayer?.play()
-        clubPlayer?.play()
+        resumeIfNeeded()
+    }
+
+    // MARK: - Living street events
+
+    private func scheduleAmbientEvents(venue: Venue,
+                                       district: CityDistrict,
+                                       playerPosition: SIMD3<Float>) {
+        guard venue == .street else { return }
+        if clock >= nextAmbientHonkAt {
+            let boulevard = district == .boulevard
+                || district == .motorRow
+                || district == .northRing
+                || district == .southRing
+            let wait = boulevard
+                ? TimeInterval.random(in: 4.2...8.5)
+                : TimeInterval.random(in: 7.0...13.5)
+            nextAmbientHonkAt = clock + wait
+            // Distant city horns, randomly placed around the
+            // listener so the street never feels empty.
+            let pan = Float.random(in: -0.85...0.85)
+            let close = boulevard && Float.random(in: 0...1) < 0.28
+            if close {
+                honk(volume: Float.random(in: 0.22...0.38),
+                     pan: pan, distance: 14)
+            } else {
+                honk(volume: Float.random(in: 0.12...0.24),
+                     pan: pan, distance: 28)
+            }
+        }
+        if district == .stadium, clock >= nextCheerAt {
+            nextCheerAt = clock + TimeInterval.random(in: 8.0...15.0)
+            let dx = playerPosition.x - 206
+            let pan = Self.clamp(dx / 40, -0.7, 0.7)
+            fire(pool: cheerPool,
+                 volume: Float.random(in: 0.16...0.28),
+                 pan: pan)
+        } else if district != .stadium {
+            nextCheerAt = max(nextCheerAt, clock + 4)
+        }
+    }
+
+    private func scheduleFootsteps(venue: Venue, walkSpeed: Float,
+                                   driving: Bool) {
+        guard venue == .street, !driving, walkSpeed > 0.45 else { return }
+        // Cadence follows walking speed: about two steps a
+        // second at a stroll, never a machine-gun tap.
+        let interval = TimeInterval(Self.clamp(1.55 / walkSpeed, 0.34, 0.62))
+        guard clock - lastFootAt >= interval else { return }
+        lastFootAt = clock
+        footToggle.toggle()
+        let volume = Self.clamp(0.07 + walkSpeed * 0.018, 0.07, 0.14)
+        fire(pool: footPool, volume: volume,
+             pan: footToggle ? 0.08 : -0.08)
     }
 
     // MARK: - Loading
+
+    private var loopPlayers: [AVAudioPlayer?] {
+        [dayPlayer, nightPlayer, clubPlayer, murmurPlayer,
+         diningPlayer, plazaPlayer, stadiumPlayer, boulevardPlayer]
+    }
+
+    private func loadPlayers() {
+        dayPlayer = Self.loopPlayer(named: "city-day")
+        nightPlayer = Self.loopPlayer(named: "city-night")
+        clubPlayer = Self.loopPlayer(named: "club-muffled")
+        murmurPlayer = Self.loopPlayer(named: "street-murmur")
+        diningPlayer = Self.loopPlayer(named: "dining-patio")
+        plazaPlayer = Self.loopPlayer(named: "plaza-air")
+        stadiumPlayer = Self.loopPlayer(named: "stadium-crowd")
+        boulevardPlayer = Self.loopPlayer(named: "boulevard-flow")
+        honkNearPool = Self.pool(names: ["car-honk", "car-honk-b"], copies: 2)
+        honkFarPool = Self.pool(names: ["car-honk-far"], copies: 3)
+        passNearPool = Self.pool(names: ["car-pass"], copies: 2)
+        passFarPool = Self.pool(names: ["car-pass-far"], copies: 2)
+        footPool = Self.pool(names: ["footstep", "footstep-b"], copies: 2)
+        cheerPool = Self.pool(names: ["stadium-cheer"], copies: 2)
+    }
+
+    private func startLoops() {
+        loopPlayers.forEach { $0?.play() }
+    }
+
+    private func resumeIfNeeded() {
+        guard !backgrounded else { return }
+        for player in loopPlayers {
+            guard let player, !player.isPlaying else { continue }
+            player.play()
+        }
+        applyLoopVolumes()
+    }
+
+    private func applyLoopVolumes() {
+        let gain: Float = muted || backgrounded ? 0 : 1
+        dayPlayer?.volume = dayVolume * gain
+        nightPlayer?.volume = nightVolume * gain
+        clubPlayer?.volume = clubVolume * gain
+        murmurPlayer?.volume = murmurVolume * gain
+        diningPlayer?.volume = diningVolume * gain
+        plazaPlayer?.volume = plazaVolume * gain
+        stadiumPlayer?.volume = stadiumVolume * gain
+        boulevardPlayer?.volume = boulevardVolume * gain
+    }
+
+    private func silenceOneShots() {
+        let pools = [honkNearPool, honkFarPool, passNearPool,
+                     passFarPool, footPool, cheerPool]
+        for pool in pools {
+            pool.forEach { $0.stop() }
+        }
+    }
 
     private func fire(pool: [AVAudioPlayer], volume: Float, pan: Float) {
         guard let player = pool.first(where: { !$0.isPlaying }) ?? pool.first
@@ -216,6 +477,18 @@ final class CityAudio {
         return player
     }
 
+    private static func pool(names: [String], copies: Int) -> [AVAudioPlayer] {
+        var players: [AVAudioPlayer] = []
+        for _ in 0..<copies {
+            for name in names {
+                if let player = oneShotPlayer(named: name) {
+                    players.append(player)
+                }
+            }
+        }
+        return players
+    }
+
     private static func oneShotPlayer(named name: String) -> AVAudioPlayer? {
         guard let player = player(named: name) else { return nil }
         player.numberOfLoops = 0
@@ -228,6 +501,14 @@ final class CityAudio {
                                         withExtension: "wav")
         else { return nil }
         return try? AVAudioPlayer(contentsOf: url)
+    }
+
+    private static func proximity(_ here: SIMD2<Float>,
+                                  _ centre: SIMD2<Float>,
+                                  _ radius: Float) -> Float {
+        let distance = simd_distance(here, centre)
+        let t = clamp(1 - distance / radius, 0, 1)
+        return t * t * (3 - 2 * t)
     }
 
     private static func clamp(_ value: Float, _ low: Float,
