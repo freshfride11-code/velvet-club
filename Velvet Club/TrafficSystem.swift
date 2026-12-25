@@ -458,7 +458,8 @@ final class TrafficSystem {
                 playerPosition: SIMD3<Float>,
                 daylight: Float, trafficGreen: Bool,
                 audio: CityAudio?,
-                playerCarPosition: SIMD3<Float>? = nil) {
+                playerCarPosition: SIMD3<Float>? = nil,
+                cameraYaw: Float = 0) {
         root.isEnabled = venue == .street
             && (!cars.isEmpty || !crossCars.isEmpty
                 || !parkedColliders.isEmpty)
@@ -543,7 +544,14 @@ final class TrafficSystem {
                 let dist = simd_distance(
                     SIMD2<Float>(car.x, car.laneZ),
                     SIMD2<Float>(playerPosition.x, playerPosition.z))
-                audio?.honk(volume: max(0.15, min(1, 14 / max(dist, 1))))
+                audio?.honk(
+                    volume: max(0.18, min(0.92, 16 / max(dist, 1))),
+                    pan: Self.stereoPan(
+                        from: playerPosition,
+                        to: SIMD3<Float>(car.x, 0, car.laneZ),
+                        cameraYaw: cameraYaw),
+                    distance: dist,
+                    urgent: true)
                 car.honkCooldown = 2.5
             }
 
@@ -555,11 +563,17 @@ final class TrafficSystem {
             let crossed = (playerPosition.x - car.x) * car.direction
             if crossed > 0 && !car.passedPlayer && car.speed > 3 {
                 car.passedPlayer = true
-                let dist = abs(playerPosition.z - car.laneZ)
-                if dist < 9 {
+                let dist = simd_distance(
+                    SIMD2<Float>(car.x, car.laneZ),
+                    SIMD2<Float>(playerPosition.x, playerPosition.z))
+                if dist < 16 {
                     audio?.carPass(
-                        volume: max(0.1, min(0.9, 7 / max(dist, 1))),
-                        pan: car.direction > 0 ? 0.6 : -0.6)
+                        volume: max(0.12, min(0.82, 9 / max(dist, 1))),
+                        pan: Self.stereoPan(
+                            from: playerPosition,
+                            to: SIMD3<Float>(car.x, 0, car.laneZ),
+                            cameraYaw: cameraYaw),
+                        distance: dist)
                 }
             } else if crossed < -6 {
                 car.passedPlayer = false
@@ -599,7 +613,8 @@ final class TrafficSystem {
             cars[index] = car
         }
         updateCrossTraffic(dt: dt, playerPosition: playerPosition,
-                           trafficGreen: trafficGreen)
+                           trafficGreen: trafficGreen,
+                           audio: audio, cameraYaw: cameraYaw)
     }
 
     private struct CrossCar {
@@ -610,6 +625,8 @@ final class TrafficSystem {
         var speed: Float
         var cruise: Float
         var length: Float
+        var honkCooldown: Float = 0
+        var passedPlayer = false
     }
 
     /// North-south traffic on Dining Row and Stadium
@@ -634,17 +651,23 @@ final class TrafficSystem {
             crossCars.append(CrossCar(
                 entity: holder, x: spec.x, z: spec.z,
                 direction: spec.dir, speed: spec.cruise,
-                cruise: spec.cruise, length: 4.6))
+                cruise: spec.cruise, length: 4.6,
+                honkCooldown: Float(index) * 0.4,
+                passedPlayer: false))
         }
     }
 
     private func updateCrossTraffic(dt: Float,
                                     playerPosition: SIMD3<Float>,
-                                    trafficGreen: Bool) {
+                                    trafficGreen: Bool,
+                                    audio: CityAudio?,
+                                    cameraYaw: Float) {
         let nsGreen = !trafficGreen
         for index in crossCars.indices {
             var car = crossCars[index]
+            car.honkCooldown = max(0, car.honkCooldown - dt)
             var target = car.cruise
+            var brakingForPlayer = false
             if !nsGreen {
                 let boulevard = abs(car.z - 7) < 18
                 if boulevard { target = 0 }
@@ -653,14 +676,53 @@ final class TrafficSystem {
             if ahead > 0 && ahead < 10
                 && abs(playerPosition.x - car.x) < 1.8 {
                 target = 0
+                brakingForPlayer = car.speed > 2.5
             }
             car.speed += (target - car.speed) * min(1, dt * 3)
             car.z += car.direction * car.speed * dt
             if car.z > maxZ { car.z = minZ }
             if car.z < minZ { car.z = maxZ }
             car.entity.position = SIMD3<Float>(car.x, 0, car.z)
+
+            let dist = simd_distance(
+                SIMD2<Float>(car.x, car.z),
+                SIMD2<Float>(playerPosition.x, playerPosition.z))
+            let pan = Self.stereoPan(
+                from: playerPosition,
+                to: SIMD3<Float>(car.x, 0, car.z),
+                cameraYaw: cameraYaw)
+            if brakingForPlayer && car.honkCooldown <= 0 {
+                audio?.honk(
+                    volume: max(0.16, min(0.88, 15 / max(dist, 1))),
+                    pan: pan, distance: dist, urgent: true)
+                car.honkCooldown = 2.8
+            }
+            let crossed = (playerPosition.z - car.z) * car.direction
+            if crossed > 0 && !car.passedPlayer && car.speed > 3 {
+                car.passedPlayer = true
+                if dist < 16 {
+                    audio?.carPass(
+                        volume: max(0.12, min(0.80, 9 / max(dist, 1))),
+                        pan: pan, distance: dist)
+                }
+            } else if crossed < -6 {
+                car.passedPlayer = false
+            }
             crossCars[index] = car
         }
+    }
+
+    /// Stereo pan from the listener to a world point,
+    /// using camera yaw so left/right matches the view.
+    private static func stereoPan(from listener: SIMD3<Float>,
+                                  to source: SIMD3<Float>,
+                                  cameraYaw: Float) -> Float {
+        let dx = source.x - listener.x
+        let dz = source.z - listener.z
+        let rightX = cos(cameraYaw)
+        let rightZ = -sin(cameraYaw)
+        let lateral = dx * rightX + dz * rightZ
+        return min(max(lateral / 14, -1), 1)
     }
 
     /// Procedural stand-in with the same nose +x contract

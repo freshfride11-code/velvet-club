@@ -329,6 +329,7 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var drivingSpeedKmh: Int = 0
     @Published var drivingGear: String = "P"
     @Published var headlightsOn: Bool = false
+    @Published var audioMuted: Bool = false
     @Published var nearbyCarLabel: String = ""
     @Published var nearbyShowroomKind: PlayerCarKind?
     @Published var ownedCarName: String = ""
@@ -528,6 +529,7 @@ final class GameViewModel: NSObject, ObservableObject {
         super.init()
         appearance = PlayerStore.loadAppearance()
         playerGender = appearance.gender
+        audioMuted = cityAudio.isMuted
         let wallet = PlayerStore.loadWallet()
         coins = wallet.coins
         transactions = wallet.transactions
@@ -2020,11 +2022,20 @@ final class GameViewModel: NSObject, ObservableObject {
                 && !cityEnvironment.trafficYellowForEastWest,
             audio: cityAudio,
             playerCarPosition: playerCar.activeKind != nil
-                ? playerCar.position : nil)
+                ? playerCar.position : nil,
+            cameraYaw: cameraYaw)
+        let walkSpeed: Float
+        if isDriving || isSeated || !isPlayerMoving {
+            walkSpeed = 0
+        } else {
+            walkSpeed = moveSpeed * min(simd_length(stickVector), 1)
+        }
         cityAudio.update(venue: currentVenue,
                          daylight: daylight,
                          playerPosition: playerPosition,
-                         elapsed: dt)
+                         elapsed: dt,
+                         walkSpeed: walkSpeed,
+                         driving: isDriving)
         RooftopFire.update(elapsed: elapsed, venue: currentVenue)
         cityChunks.update(
             playerPosition: playerPosition,
@@ -3856,7 +3867,11 @@ extension GameViewModel {
 
     func honkCar() {
         guard isDriving else { return }
-        cityAudio.honk(volume: 1)
+        cityAudio.honk(volume: 1, urgent: true)
+    }
+
+    func toggleAudioMute() {
+        audioMuted = cityAudio.toggleMuted()
     }
 
     func toggleHeadlights() {

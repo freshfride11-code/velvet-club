@@ -223,6 +223,13 @@ struct ContentView: View {
                 topButton(title: "Bag", symbol: "backpack.fill") {
                     activeSheet = .bag
                 }
+                topButton(
+                    title: viewModel.audioMuted ? "Muted" : "Sound",
+                    symbol: viewModel.audioMuted
+                        ? "speaker.slash.fill"
+                        : "speaker.wave.2.fill") {
+                    viewModel.toggleAudioMute()
+                }
                 Menu {
                     ForEach(Venue.allCases) { venue in
                         Button {
