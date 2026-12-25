@@ -582,7 +582,7 @@ struct CitySocialDock: View {
                 VStack(spacing: 2) {
                     Image(systemName: expanded ? "xmark" : "person.2.fill")
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(expanded ? .white : HUDTheme.gold)
+                        .foregroundStyle(expanded ? Color.white : HUDTheme.gold)
                     if !expanded {
                         Text("SOCIAL")
                             .font(.system(size: 8, weight: .heavy, design: .rounded))
@@ -705,7 +705,7 @@ struct CityClockPill: View {
                     .foregroundStyle(
                         viewModel.audioMuted
                             ? Color.white.opacity(0.45)
-                            : .white)
+                            : Color.white)
                     .frame(width: 32, height: 32)
             }
             .buttonStyle(.plain)
