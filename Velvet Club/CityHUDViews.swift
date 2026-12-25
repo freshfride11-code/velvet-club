@@ -477,6 +477,16 @@ struct CityMenuPanel: View {
                                 trailingActive: viewModel.showDebugHUD)
                         }
                         .buttonStyle(.plain)
+
+                        Button {
+                            viewModel.clearDeviceCache()
+                        } label: {
+                            menuLabel(
+                                "Clear Cache",
+                                "internaldrive.fill",
+                                trailing: viewModel.cacheSummary)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(14)

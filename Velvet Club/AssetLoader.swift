@@ -90,11 +90,22 @@ enum AssetLoader {
     private static var rigPrototypes: [String: Entity] = [:]
     private static var rigidPrototypes: [String: Entity] = [:]
 
+    /// Memory-aware LRU venue cache so returning to a visited
+    /// venue clones instantly instead of reparsing USDZ from disk.
+    private static var venuePrototypes: [String: Entity] = [:]
+    private static var venueCacheOrder: [String] = []
+    private static let maxCachedVenues = 3
+
     /// Rigid car prototypes, parsed once per street visit.
     /// RealityKit can clone non-skinned meshes, so traffic,
     /// parked, showroom and owned cars share one parse per
     /// kind instead of decoding the same USDZ up to six times.
     private static var carPrototypes: [String: Entity] = [:]
+
+    static var cachedPrototypeCount: Int {
+        rigPrototypes.count + rigidPrototypes.count
+            + venuePrototypes.count + carPrototypes.count
+    }
 
     /// Loads one USDZ from the bundle root. Entity loading is
     /// asynchronous in RealityKit. Returns nil when the file is
@@ -112,6 +123,31 @@ enum AssetLoader {
         } catch {
             return nil
         }
+    }
+
+    /// Loads a venue USDZ, caching its prototype in RAM when
+    /// memory headroom allows so revisiting venues is instant.
+    static func loadVenueClone(named name: String) async -> Entity? {
+        if let cached = venuePrototypes[name] {
+            venueCacheOrder.removeAll { $0 == name }
+            venueCacheOrder.append(name)
+            return cached.clone(recursive: true)
+        }
+        guard let loaded = await load(named: name) else { return nil }
+        let available = MemoryBudget.availableMemoryMB()
+        let keepWarm = available == 0
+            || available >= Double(MemoryBudget.availableFloorMB + 140)
+        if keepWarm {
+            venuePrototypes[name] = loaded
+            venueCacheOrder.removeAll { $0 == name }
+            venueCacheOrder.append(name)
+            while venueCacheOrder.count > maxCachedVenues {
+                let oldest = venueCacheOrder.removeFirst()
+                venuePrototypes[oldest] = nil
+            }
+            return loaded.clone(recursive: true)
+        }
+        return loaded
     }
 
     /// Idle / base rig: parse once per file, clone per
@@ -151,30 +187,38 @@ enum AssetLoader {
             return prototype.clone(recursive: true)
         }
         guard let loaded = await load(named: name) else { return nil }
-        groundCar(loaded)
+        groundCar(loaded, assetName: name)
         carPrototypes[name] = loaded
         return loaded.clone(recursive: true)
     }
 
-    /// Drops a car so every tyre sits on y = 0. Some USDZ
-    /// pivots sit at the body centre, which left pickups
-    /// hovering a storey above the intersection.
-    static func groundCar(_ entity: Entity) {
+    /// Drops a car so every tyre sits on y = 0. Uses persistent
+    /// DeviceCache bounds when available to skip vertex walks.
+    static func groundCar(_ entity: Entity, assetName: String? = nil) {
+        if let assetName,
+           let url = Bundle.main.url(forResource: assetName, withExtension: "usdz"),
+           let cached = DeviceCache.shared.cachedBounds(for: assetName, bundleURL: url) {
+            entity.position.y -= cached.minY
+            return
+        }
         let bounds = entity.visualBounds(relativeTo: nil)
         guard bounds.min.y.isFinite else { return }
+        if let assetName,
+           let url = Bundle.main.url(forResource: assetName, withExtension: "usdz") {
+            DeviceCache.shared.storeBounds(
+                for: assetName, bundleURL: url,
+                min: bounds.min, extents: bounds.extents, center: bounds.center)
+        }
         entity.position.y -= bounds.min.y
     }
 
     /// Drops rigid car prototypes. Isolated to the main
     /// actor because the cache stores RealityKit entities.
-    /// Callers on `@objc` selectors or NotificationCenter
-    /// callbacks must hop first: those contexts are
-    /// `nonisolated` under Swift 6 even on the main thread.
     static func purgeCarCache() {
         carPrototypes.removeAll()
     }
 
-    /// Drops optional clip and prop prototypes after a
+    /// Drops optional clip, venue and prop prototypes after a
     /// memory warning. Live clones already in the scene
     /// keep their shared meshes; the next stream reloads
     /// from the bundle if headroom returns.
@@ -188,7 +232,18 @@ enum AssetLoader {
         for key in optionalKeys {
             rigPrototypes[key] = nil
         }
+        venuePrototypes.removeAll()
+        venueCacheOrder.removeAll()
         rigidPrototypes.removeAll()
+        carPrototypes.removeAll()
+    }
+
+    /// Clears every in-memory prototype cache (used by Clear Cache).
+    static func purgeAllCaches() {
+        rigPrototypes.removeAll()
+        rigidPrototypes.removeAll()
+        venuePrototypes.removeAll()
+        venueCacheOrder.removeAll()
         carPrototypes.removeAll()
     }
 
@@ -252,8 +307,24 @@ enum AssetLoader {
         -> (holder: Entity, boundsNote: String) {
         let holder = Entity()
         holder.name = "blenderClub"
-        let bounds = model.visualBounds(relativeTo: nil)
-        let width = bounds.extents.x
+        let extents: SIMD3<Float>
+        let center: SIMD3<Float>
+        let url = Bundle.main.url(forResource: clubName, withExtension: "usdz")
+        if let url,
+           let cached = DeviceCache.shared.cachedBounds(for: clubName, bundleURL: url) {
+            extents = SIMD3<Float>(cached.extentX, cached.extentY, cached.extentZ)
+            center = SIMD3<Float>(cached.centerX, cached.centerY, cached.centerZ)
+        } else {
+            let bounds = model.visualBounds(relativeTo: nil)
+            extents = bounds.extents
+            center = bounds.center
+            if let url {
+                DeviceCache.shared.storeBounds(
+                    for: clubName, bundleURL: url,
+                    min: bounds.min, extents: bounds.extents, center: bounds.center)
+            }
+        }
+        let width = extents.x
         // Only trust bounds that look like a room. Anything else
         // keeps scale 1 and the note says so.
         var scale: Float = 1
@@ -264,35 +335,40 @@ enum AssetLoader {
         // Centre x and z on the origin, floor on y = 0. Offsets
         // are clamped so a stray bounds value cannot throw the
         // club away from the characters again.
-        let offsetX = clampOffset(-bounds.center.x * scale, limit: 25)
+        let offsetX = clampOffset(-center.x * scale, limit: 25)
         let offsetY: Float = 0 // export floor top is y=0; bounds min included beam cones below floor and lifted the room 0.37m over everyone
-        let offsetZ = clampOffset(-bounds.center.z * scale, limit: 25)
+        let offsetZ = clampOffset(-center.z * scale, limit: 25)
         model.position = SIMD3<Float>(offsetX, offsetY, offsetZ)
         holder.addChild(model)
         let note = String(
-            format: "club %.0fx%.0fm", bounds.extents.x * scale,
-            bounds.extents.z * scale)
+            format: "club %.0fx%.0fm", extents.x * scale,
+            extents.z * scale)
         return (holder, note)
     }
 
-    /// Wraps a Phase 2 venue model. The contract is local
-    /// coordinates at real size, centre origin, floor top
-    /// y = 0, so no bounds scaling is applied: rooftop
-    /// skyline towers and street facades sit beyond the
-    /// playable rectangle and would shrink the venue if
-    /// bounds drove the scale. The bounds note goes to
-    /// the HUD so a wrong export size is visible on the
-    /// phone instead of guessed.
     static func makeVenueHolder(from model: Entity,
                                 venue: Venue)
         -> (holder: Entity, boundsNote: String) {
         let holder = Entity()
         holder.name = "venueModel_\(venue.rawValue)"
         holder.addChild(model)
-        let bounds = model.visualBounds(relativeTo: nil)
+        let extents: SIMD3<Float>
+        let url = Bundle.main.url(forResource: venue.assetName, withExtension: "usdz")
+        if let url,
+           let cached = DeviceCache.shared.cachedBounds(for: venue.assetName, bundleURL: url) {
+            extents = SIMD3<Float>(cached.extentX, cached.extentY, cached.extentZ)
+        } else {
+            let bounds = model.visualBounds(relativeTo: nil)
+            extents = bounds.extents
+            if let url {
+                DeviceCache.shared.storeBounds(
+                    for: venue.assetName, bundleURL: url,
+                    min: bounds.min, extents: bounds.extents, center: bounds.center)
+            }
+        }
         let note = String(
             format: "%@ %.0fx%.0fm", venue.assetName,
-            bounds.extents.x, bounds.extents.z)
+            extents.x, extents.z)
         return (holder, note)
     }
 
