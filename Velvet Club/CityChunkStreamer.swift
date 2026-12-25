@@ -223,7 +223,7 @@ final class CityMeshBank {
                contentsOf: url,
                withName: roughnessName,
                options: .init(semantic: .raw)) {
-            material.roughness = .init(texture: .init(roughTex))
+            material.roughness = .init(scale: 1.0, texture: .init(roughTex))
         } else {
             material.roughness = .init(floatLiteral: fallbackRoughness)
         }
