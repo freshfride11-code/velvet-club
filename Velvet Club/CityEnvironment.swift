@@ -183,7 +183,9 @@ final class CityEnvironmentController {
         if let startHour {
             clock = CityClock(hours: startHour)
         } else {
-            clock = CityClock.startingFromLocalTime()
+            // Open on golden-hour sunset so the street immediately has warm
+            // horizon glow, orange/pink clouds, and sunlit reflections.
+            clock = CityClock(hours: 18.15)
         }
         atmosphere = CityAtmosphere.sample(hours: clock.hours)
         root.name = "cityEnvironment"

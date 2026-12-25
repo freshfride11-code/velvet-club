@@ -231,14 +231,22 @@ enum VenueBuilder {
                         replacing: [])
                 }
             } else {
+                let extraBuildings = ["city-building-d", "city-building-e"].filter {
+                    Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
+                }
+                let skyscrapers = ["city-skyscraper-a", "city-skyscraper-b", "city-skyscraper-c"].filter {
+                    Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
+                }
                 let variants: [String]
                 switch lot.style {
                 case .downtown:
-                    variants = ["city-building-c", "city-building-b"]
+                    variants = skyscrapers.isEmpty
+                        ? ["city-building-c", "city-building-b"] + extraBuildings
+                        : skyscrapers
                 case .brick, .venue:
-                    variants = ["city-building-b", "city-building-a"]
+                    variants = ["city-building-b", "city-building-a"] + extraBuildings
                 default:
-                    variants = ["city-building-a", "city-building-b", "city-building-c"]
+                    variants = ["city-building-a", "city-building-b", "city-building-c"] + extraBuildings
                 }
                 let maxCount = full ? 3 : 2
                 let count = max(1, min(maxCount, Int((width / 12.0).rounded(.down))))
@@ -309,6 +317,10 @@ enum VenueBuilder {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
+        let hasHedge = Bundle.main.url(forResource: "city-hedge-wall", withExtension: "usdz") != nil
+        let hasBillboard = Bundle.main.url(forResource: "city-billboard", withExtension: "usdz") != nil
+        let hasStreetTree = Bundle.main.url(forResource: "city-tree-street", withExtension: "usdz") != nil
+
         var x = origin.x + 10
         while x < origin.x + CityMap.chunkSize {
             for zOff: Float in [1.1, 20.6, -93, 95, 147] {
@@ -322,9 +334,63 @@ enum VenueBuilder {
                 addPalm(
                     to: holder, origin: origin,
                     world: SIMD3<Float>(x, 0, 10.5), bank: bank)
+                // Frame the boulevard sidewalks with palms / street trees (keeping club forecourt clear).
+                if abs(x) > 14 {
+                    addPalm(
+                        to: holder, origin: origin,
+                        world: SIMD3<Float>(x + 5, 0, 2.8), bank: bank)
+                    if hasStreetTree && (abs(Int(x)) % 36 < 18) {
+                        let treeWorld = SIMD3<Float>(x + 5, 0, 18.6)
+                        if contains(origin: origin, x: treeWorld.x, z: treeWorld.z) {
+                            upgradeWithUSDZ(
+                                named: "city-tree-street",
+                                into: holder,
+                                at: SIMD3<Float>(treeWorld.x - origin.x, 0, treeWorld.z - origin.z),
+                                yaw: Float(abs(Int(x)) % 6),
+                                replacing: [])
+                        }
+                    } else {
+                        addPalm(
+                            to: holder, origin: origin,
+                            world: SIMD3<Float>(x + 5, 0, 18.6), bank: bank)
+                    }
+                }
             }
             x += 18
         }
+
+        if hasHedge {
+            var hx = origin.x + 4
+            while hx < origin.x + CityMap.chunkSize {
+                if abs(hx) > 18 {
+                    for (hz, yaw): (Float, Float) in [(-1.3, 0), (23.1, Float.pi)] {
+                        if contains(origin: origin, x: hx, z: hz) {
+                            upgradeWithUSDZ(
+                                named: "city-hedge-wall",
+                                into: holder,
+                                at: SIMD3<Float>(hx - origin.x, 0, hz - origin.z),
+                                yaw: yaw,
+                                replacing: [])
+                        }
+                    }
+                }
+                hx += 8
+            }
+        }
+
+        if hasBillboard {
+            let bx = origin.x + 28
+            let bz: Float = 24.5
+            if abs(bx) > 24 && contains(origin: origin, x: bx, z: bz) {
+                upgradeWithUSDZ(
+                    named: "city-billboard",
+                    into: holder,
+                    at: SIMD3<Float>(bx - origin.x, 0, bz - origin.z),
+                    yaw: Float.pi * 0.85,
+                    replacing: [])
+            }
+        }
+
         if origin.z > 20 && origin.z < 120 {
             addBench(
                 to: holder, origin: origin,
@@ -547,6 +613,17 @@ enum VenueBuilder {
     ) {
         let local = SIMD3<Float>(
             world.x - origin.x, 0, world.z - origin.z)
+        let lampAsset = Bundle.main.url(forResource: "city-lamp-banner", withExtension: "usdz") != nil
+            ? "city-lamp-banner"
+            : "city-lamp"
+        if Bundle.main.url(forResource: lampAsset, withExtension: "usdz") != nil {
+            upgradeWithUSDZ(
+                named: lampAsset,
+                into: holder,
+                at: local,
+                replacing: [])
+            return
+        }
         let pole = bank.entity(
             mesh: bank.cylinder(height: 5.2, radius: 0.08),
             material: bank.metal,
@@ -559,11 +636,6 @@ enum VenueBuilder {
             name: "StreetLampHeads")
         holder.addChild(pole)
         holder.addChild(head)
-        upgradeWithUSDZ(
-            named: "city-lamp",
-            into: holder,
-            at: local,
-            replacing: [pole, head])
     }
 
     static func addPalm(
@@ -575,6 +647,18 @@ enum VenueBuilder {
         guard contains(origin: origin, x: world.x, z: world.z) else { return }
         let localX = world.x - origin.x
         let localZ = world.z - origin.z
+        let palmAsset = Bundle.main.url(forResource: "city-palm-tall", withExtension: "usdz") != nil
+            ? "city-palm-tall"
+            : "city-palm"
+        if Bundle.main.url(forResource: palmAsset, withExtension: "usdz") != nil {
+            upgradeWithUSDZ(
+                named: palmAsset,
+                into: holder,
+                at: SIMD3<Float>(localX, 0, localZ),
+                yaw: Float(abs(Int(world.x * 7 + world.z * 3)) % 6),
+                replacing: [])
+            return
+        }
         let trunk = bank.entity(
             mesh: bank.cylinder(height: 4.4, radius: 0.16),
             material: bank.bark,
@@ -587,12 +671,6 @@ enum VenueBuilder {
             name: "palmCrown")
         holder.addChild(trunk)
         holder.addChild(crown)
-        upgradeWithUSDZ(
-            named: "city-palm",
-            into: holder,
-            at: SIMD3<Float>(localX, 0, localZ),
-            yaw: Float(abs(Int(world.x * 7 + world.z * 3)) % 6),
-            replacing: [trunk, crown])
     }
 
     private static func addBench(
