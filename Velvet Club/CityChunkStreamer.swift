@@ -766,20 +766,19 @@ final class CityChunkStreamer {
             board.orientation = simd_quatf(
                 angle: post.yaw, axis: SIMD3<Float>(0, 1, 0))
             holder.addChild(board)
-            if let textMesh = try? MeshResource.generateText(
+            let textMesh = MeshResource.generateText(
                 post.title,
                 extrusionDepth: 0.04,
                 font: .systemFont(ofSize: 0.28, weight: .bold),
-                alignment: .center) {
-                let label = ModelEntity(
-                    mesh: textMesh,
-                    materials: [bank.neonPink])
-                label.name = "districtSign"
-                label.position = SIMD3<Float>(
-                    local.x, 3.05, local.z + 0.08)
-                label.orientation = board.orientation
-                holder.addChild(label)
-            }
+                alignment: .center)
+            let label = ModelEntity(
+                mesh: textMesh,
+                materials: [bank.neonPink])
+            label.name = "districtSign"
+            label.position = SIMD3<Float>(
+                local.x, 3.05, local.z + 0.08)
+            label.orientation = board.orientation
+            holder.addChild(label)
         }
     }
 
