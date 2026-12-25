@@ -314,7 +314,22 @@ struct CityMenuPanel: View {
                         "mappin.and.ellipse")
                 }
             }
-            menuSection("Display / Debug") {
+            menuSection("Display / Audio") {
+                Button {
+                    viewModel.toggleAudioMute()
+                } label: {
+                    HStack {
+                        menuLabel(
+                            viewModel.audioMuted ? "Muted" : "Sound",
+                            viewModel.audioMuted
+                                ? "speaker.slash.fill"
+                                : "speaker.wave.2.fill")
+                        Spacer()
+                        Text(viewModel.audioMuted ? "Off" : "On")
+                            .font(.caption.weight(.bold))
+                            .opacity(0.7)
+                    }
+                }
                 Button {
                     viewModel.toggleDebugHUD()
                 } label: {
@@ -458,6 +473,80 @@ struct PlaceFadeOverlay: View {
             }
         }
         .allowsHitTesting(opacity > 0.04)
+    }
+}
+
+/// Compact Velvet City clock. Shows live accelerated
+/// time and the current phase. Tap opens a tiny blurb.
+struct CityClockPill: View {
+    @ObservedObject var viewModel: GameViewModel
+
+    var body: some View {
+        Button {
+            viewModel.toggleCityClockInfo()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: viewModel.cityClockSymbol)
+                    .font(.caption.weight(.bold))
+                Text(viewModel.cityClockTime)
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                Text(viewModel.cityClockPhase)
+                    .font(.caption2.weight(.semibold))
+                    .opacity(0.82)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.48))
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Color.white.opacity(0.28), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            "Velvet City time \(viewModel.cityClockTime), \(viewModel.cityClockPhase)")
+    }
+}
+
+struct CityClockInfoCard: View {
+    @ObservedObject var viewModel: GameViewModel
+    var onClose: () -> Void
+
+    var body: some View {
+        VStack {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: viewModel.cityClockSymbol)
+                    Text(viewModel.cityClockTime)
+                        .font(.headline.monospacedDigit())
+                    Text(viewModel.cityClockPhase)
+                        .font(.subheadline.weight(.semibold))
+                        .opacity(0.85)
+                    Spacer()
+                    Button("Close", action: onClose)
+                        .font(.caption.weight(.semibold))
+                }
+                Text(viewModel.cityClockDetail)
+                    .font(.caption)
+                    .opacity(0.9)
+                Text("Velvet City runs at 1 minute per second. A full day lasts 24 minutes.")
+                    .font(.caption2)
+                    .opacity(0.7)
+            }
+            .foregroundStyle(.white)
+            .padding(14)
+            .background(Color.black.opacity(0.72))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(Color.white.opacity(0.22), lineWidth: 1)
+            )
+            .padding(.top, 52)
+            .padding(.horizontal, 28)
+            Spacer()
+        }
     }
 }
 

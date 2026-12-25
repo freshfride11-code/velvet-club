@@ -89,7 +89,11 @@ done
 # City ambience audio, synthesised locally, licence clean.
 mkdir -p "Velvet Club/AssetsAudio"
 for name in city-day.wav city-night.wav club-muffled.wav \
-            car-honk.wav car-pass.wav; do
+            car-honk.wav car-honk-b.wav car-honk-far.wav \
+            car-pass.wav car-pass-far.wav \
+            street-murmur.wav dining-patio.wav plaza-air.wav \
+            stadium-crowd.wav stadium-cheer.wav boulevard-flow.wav \
+            footstep.wav footstep-b.wav; do
     if [ -f "$SRC/audio/$name" ]; then
         cp "$SRC/audio/$name" "Velvet Club/AssetsAudio/$name"
         echo "copied $name"

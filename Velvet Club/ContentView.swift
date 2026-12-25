@@ -48,6 +48,7 @@ struct ContentView: View {
             clubVignette
             cameraDragLayer
             hud
+            cityClockCorner
             jobBanner
             cityToastBanner
             minimapCorner
@@ -65,6 +66,11 @@ struct ContentView: View {
             if cityMapExpanded {
                 CityMapOverlay(viewModel: viewModel) {
                     cityMapExpanded = false
+                }
+            }
+            if viewModel.showCityClockInfo {
+                CityClockInfoCard(viewModel: viewModel) {
+                    viewModel.showCityClockInfo = false
                 }
             }
         }
@@ -195,6 +201,41 @@ struct ContentView: View {
         .font(.caption.monospacedDigit())
         .foregroundStyle(.white.opacity(0.8))
         .allowsHitTesting(false)
+    }
+
+    /// Live Velvet City clock, centred under the top
+    /// edge so it stays clear of the status pill and
+    /// the Menu button. A compact Sound control sits
+    /// beside it for one-tap mute.
+    private var cityClockCorner: some View {
+        VStack {
+            HStack(spacing: 8) {
+                CityClockPill(viewModel: viewModel)
+                Button {
+                    viewModel.toggleAudioMute()
+                } label: {
+                    Image(systemName: viewModel.audioMuted
+                          ? "speaker.slash.fill"
+                          : "speaker.wave.2.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(Color.black.opacity(0.48))
+                        .clipShape(Circle())
+                        .overlay(
+                            Circle()
+                                .stroke(Color.white.opacity(0.28),
+                                        lineWidth: 1)
+                        )
+                }
+                .accessibilityLabel(
+                    viewModel.audioMuted ? "Muted" : "Sound")
+            }
+            .padding(.top, 10)
+            Spacer()
+        }
+        .opacity(viewModel.isLoadingAssets ? 0 : 1)
+        .allowsHitTesting(!viewModel.isLoadingAssets)
     }
 
     private var cityMenuOverlay: some View {
