@@ -21,8 +21,10 @@ import simd
 import UIKit
 
 /// All access is from the main queue, matching the game loop.
+/// `@unchecked Sendable` lets NotificationCenter's `@Sendable`
+/// observers capture `weak self` under Swift 6 complete checking.
 @MainActor
-final class CityAudio {
+final class CityAudio: @unchecked Sendable {
 
     // MARK: - Players
 
