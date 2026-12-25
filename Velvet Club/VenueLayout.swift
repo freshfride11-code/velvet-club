@@ -606,8 +606,12 @@ enum VenueLayout {
             Door(id: "street-to-arena", position: SIMD3<Float>(176, 0, -84.5), destination: .arena, spawn: SIMD3<Float>(0, 0, 9.5), spawnYaw: Float.pi),
         ],
         npcPlacements: [
-            NPCPlacement(npc: NPCData.streetWalkerA, behaviour: .wander, waypoints: [SIMD3<Float>(-236, 0, -1.2), SIMD3<Float>(248, 0, -1.2)], scale: 1),
-            NPCPlacement(npc: NPCData.streetWalkerB, behaviour: .wander, waypoints: [SIMD3<Float>(244, 0, 0.8), SIMD3<Float>(-232, 0, 0.8)], scale: 1.03),
+            NPCPlacement(npc: NPCData.streetWalkerA, behaviour: .wander, waypoints: [SIMD3<Float>(-92, 0, -1.2), SIMD3<Float>(96, 0, -1.2)], scale: 1),
+            NPCPlacement(npc: NPCData.streetWalkerB, behaviour: .wander, waypoints: [SIMD3<Float>(88, 0, 0.8), SIMD3<Float>(-88, 0, 0.8)], scale: 1.03),
+            NPCPlacement(npc: NPCData.streetWalkerC, behaviour: .wander, waypoints: [SIMD3<Float>(18, 0, 1.4), SIMD3<Float>(108, 0, 1.4)], scale: 0.99),
+            NPCPlacement(npc: NPCData.streetWalkerD, behaviour: .wander, waypoints: [SIMD3<Float>(-108, 0, 1.2), SIMD3<Float>(-16, 0, 1.2)], scale: 1.02),
+            NPCPlacement(npc: NPCData.streetWalkerE, behaviour: .wander, waypoints: [SIMD3<Float>(72, 0, 19.6), SIMD3<Float>(-48, 0, 19.6)], scale: 0.98),
+            NPCPlacement(npc: NPCData.streetWalkerF, behaviour: .wander, waypoints: [SIMD3<Float>(-64, 0, 19.8), SIMD3<Float>(64, 0, 19.8)], scale: 1.01),
         ])
 
     // MARK: - Rooftop, 36 by 24
