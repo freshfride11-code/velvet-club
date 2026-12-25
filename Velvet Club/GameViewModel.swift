@@ -1876,18 +1876,20 @@ final class GameViewModel: NSObject, ObservableObject {
     /// so the hop stays synchronous.
     @objc private nonisolated func step(_ link: CADisplayLink) {
         // Display links added to the main run loop always
-        // fire on the main thread. assumeIsolated keeps
-        // the CADisplayLink on this actor without sending
-        // it through a Task.
+        // fire on the main thread. CADisplayLink is not
+        // Sendable, so read the timestamp (a Sendable
+        // Double) before the actor hop instead of sending
+        // the link itself into the isolated closure.
+        let timestamp = link.timestamp
         MainActor.assumeIsolated {
-            self.performStep(link)
+            self.performStep(timestamp: timestamp)
         }
     }
 
-    private func performStep(_ link: CADisplayLink) {
+    private func performStep(timestamp: CFTimeInterval) {
         if lastTimestamp == 0 {
-            lastTimestamp = link.timestamp
-            fpsWindowStart = link.timestamp
+            lastTimestamp = timestamp
+            fpsWindowStart = timestamp
             return
         }
         // No software gate. The preferred 30 Hz range
@@ -1897,8 +1899,8 @@ final class GameViewModel: NSObject, ObservableObject {
         // of callback rate.
         // dt clamp: never simulate more than 1/20 s in
         // one step, so a hitch cannot tunnel movement.
-        let rawDt = link.timestamp - lastTimestamp
-        lastTimestamp = link.timestamp
+        let rawDt = timestamp - lastTimestamp
+        lastTimestamp = timestamp
         guard rawDt.isFinite, rawDt > 0 else { return }
         // dt clamp: never simulate more than 1/20 s in
         // one step, so a hitch cannot tunnel movement.
@@ -1919,7 +1921,7 @@ final class GameViewModel: NSObject, ObservableObject {
             stickVector = .zero
             updateEffects()
             updateCamera()
-            updateFrameCounter(now: link.timestamp)
+            updateFrameCounter(now: timestamp)
             return
         }
         if previewMode {
@@ -1966,7 +1968,7 @@ final class GameViewModel: NSObject, ObservableObject {
             // club job at matching coordinates elsewhere.
             nearbyJob = nil
         }
-        updateFrameCounter(now: link.timestamp)
+        updateFrameCounter(now: timestamp)
 
         if emoteVisible && elapsed > emoteEndsAt {
             emoteVisible = false
