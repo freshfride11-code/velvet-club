@@ -181,6 +181,14 @@ final class CityChunkStreamer {
     private var railRoot: Entity?
     private var attached = false
     private var lastPlayerChunk = -1
+    private var glowWindows: [ModelEntity] = []
+    private var glowLamps: [ModelEntity] = []
+    private var glowNeon: [ModelEntity] = []
+    private var hazeBand: ModelEntity?
+    private var glowCacheDirty = true
+    private var lastGlowBucket = -1
+    private var atmosphereTimer: Float = 0
+    private var lastAtmosphere: CityAtmosphereSample?
 
     init() {
         root.name = "cityChunkStreamer"
@@ -193,6 +201,7 @@ final class CityChunkStreamer {
         }
         attached = true
         root.isEnabled = true
+        glowCacheDirty = true
         if skylineRoot == nil {
             skylineRoot = makeSkyline()
             if let skylineRoot { root.addChild(skylineRoot) }
@@ -217,6 +226,12 @@ final class CityChunkStreamer {
         hazeRoot = nil
         railRoot = nil
         lastPlayerChunk = -1
+        glowWindows.removeAll()
+        glowLamps.removeAll()
+        glowNeon.removeAll()
+        hazeBand = nil
+        glowCacheDirty = true
+        lastGlowBucket = -1
         root.isEnabled = false
         attached = false
     }
@@ -245,7 +260,42 @@ final class CityChunkStreamer {
         }
 
         streamOneChunk(footprintMB: footprintMB)
-        _ = dt
+        atmosphereTimer += dt
+        if let lastAtmosphere {
+            applyAtmosphere(lastAtmosphere, force: false)
+        }
+    }
+
+    /// Ramps chunk windows, lamps, neon and horizon
+    /// haze with the city clock. Walks cached glow
+    /// entities only; never rebuilds chunk geometry.
+    func applyAtmosphere(_ sample: CityAtmosphereSample,
+                         force: Bool) {
+        lastAtmosphere = sample
+        guard attached, root.isEnabled else { return }
+        if glowCacheDirty {
+            rebuildGlowCache()
+        }
+        let bucket = Int(sample.windowGlow * 20)
+            + Int(sample.lampGlow * 20) * 32
+            + Int(sample.neonGlow * 20) * 1024
+        guard force || bucket != lastGlowBucket
+                || atmosphereTimer >= 0.35 else { return }
+        atmosphereTimer = 0
+        lastGlowBucket = bucket
+        paintGlow(glowWindows, glow: sample.windowGlow,
+                  day: SIMD3<Float>(0.42, 0.52, 0.64),
+                  night: SIMD3<Float>(1.0, 0.78, 0.42),
+                  peak: 1.7)
+        paintGlow(glowLamps, glow: sample.lampGlow,
+                  day: SIMD3<Float>(0.46, 0.48, 0.50),
+                  night: SIMD3<Float>(1.0, 0.84, 0.52),
+                  peak: 2.4)
+        paintGlow(glowNeon, glow: sample.neonGlow,
+                  day: SIMD3<Float>(0.72, 0.38, 0.52),
+                  night: SIMD3<Float>(1.0, 0.42, 0.68),
+                  peak: 2.2)
+        paintHaze(sample)
     }
 
     // MARK: - Streaming
@@ -318,6 +368,11 @@ final class CityChunkStreamer {
             : makeShellChunk(ix: ix, iz: iz)
         root.addChild(entity)
         records[key] = Record(lod: lod, entity: entity)
+        glowCacheDirty = true
+        lastGlowBucket = -1
+        if let lastAtmosphere {
+            applyAtmosphere(lastAtmosphere, force: true)
+        }
     }
 
     // MARK: - Chunk builders
@@ -684,6 +739,7 @@ final class CityChunkStreamer {
                 let label = ModelEntity(
                     mesh: textMesh,
                     materials: [bank.neonPink])
+                label.name = "districtSign"
                 label.position = SIMD3<Float>(
                     local.x, 3.05, local.z + 0.08)
                 label.orientation = board.orientation
@@ -722,6 +778,7 @@ final class CityChunkStreamer {
             at: SIMD3<Float>(0, 10, 0),
             name: "hazeBand")
         holder.addChild(band)
+        hazeBand = band
         return holder
     }
 
@@ -801,5 +858,75 @@ final class CityChunkStreamer {
 
     private func pack(_ ix: Int, _ iz: Int) -> Int {
         ix * 1000 + iz
+    }
+
+    private func rebuildGlowCache() {
+        glowWindows.removeAll(keepingCapacity: true)
+        glowLamps.removeAll(keepingCapacity: true)
+        glowNeon.removeAll(keepingCapacity: true)
+        walkGlow(root)
+        glowCacheDirty = false
+    }
+
+    private func walkGlow(_ entity: Entity) {
+        if let model = entity as? ModelEntity {
+            let name = model.name
+            if name == "litWindow" || name.hasPrefix("venueWindow_") {
+                glowWindows.append(model)
+            } else if name == "StreetLampHeads" || name == "floodHead" {
+                glowLamps.append(model)
+            } else if name.hasPrefix("venueSign_")
+                        || name.hasPrefix("venueCounterGlow_")
+                        || name == "arenaMarquee"
+                        || name == "districtSign" {
+                glowNeon.append(model)
+            } else if name == "hazeBand" {
+                hazeBand = model
+            }
+        }
+        for child in entity.children {
+            walkGlow(child)
+        }
+    }
+
+    private func paintGlow(_ entities: [ModelEntity],
+                           glow: Float,
+                           day: SIMD3<Float>,
+                           night: SIMD3<Float>,
+                           peak: Float) {
+        let colour = day + (night - day) * glow
+        let ui = UIColor(
+            red: CGFloat(colour.x),
+            green: CGFloat(colour.y),
+            blue: CGFloat(colour.z),
+            alpha: 1)
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: ui)
+        material.roughness = .init(floatLiteral: 0.32)
+        material.metallic = .init(floatLiteral: 0)
+        if glow > 0.04 {
+            material.emissiveColor = .init(color: ui)
+            material.emissiveIntensity = 0.12 + glow * peak
+        }
+        for entity in entities {
+            entity.model?.materials = [material]
+        }
+    }
+
+    private func paintHaze(_ sample: CityAtmosphereSample) {
+        guard let hazeBand else { return }
+        var material = UnlitMaterial(
+            color: UIColor(
+                red: CGFloat(sample.hazeColor.x),
+                green: CGFloat(sample.hazeColor.y),
+                blue: CGFloat(sample.hazeColor.z),
+                alpha: 1))
+        material.blending = .transparent(
+            opacity: .init(floatLiteral: sample.hazeOpacity))
+        material.opacityThreshold = 0
+        material.faceCulling = .none
+        material.readsDepth = true
+        material.writesDepth = false
+        hazeBand.model?.materials = [material]
     }
 }
