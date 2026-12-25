@@ -942,7 +942,7 @@ final class CityChunkStreamer {
     private func makeSkyline() -> Entity {
         let holder = Entity()
         holder.name = "citySkyline"
-        let skyscrapers = ["city-skyscraper-a", "city-skyscraper-b", "city-skyscraper-c"].filter {
+        let skyscrapers: [String] = ["city-skyscraper-a", "city-skyscraper-b", "city-skyscraper-c"].filter {
             Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
         }
         // Hero downtown clusters visible right down Velvet Strip (East & West)

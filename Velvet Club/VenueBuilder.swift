@@ -215,10 +215,10 @@ enum VenueBuilder {
 
         if has3DBuildings {
             let yaw: Float = (lot.minZ + lot.maxZ) * 0.5 < 0 ? 0 : Float.pi
-            let photorealBuildings = ["city-building-d", "city-building-e"].filter {
+            let photorealBuildings: [String] = ["city-building-d", "city-building-e"].filter {
                 Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
             }
-            let skyscrapers = ["city-skyscraper-a", "city-skyscraper-b", "city-skyscraper-c"].filter {
+            let skyscrapers: [String] = ["city-skyscraper-a", "city-skyscraper-b", "city-skyscraper-c"].filter {
                 Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
             }
             if lot.style == .club {
