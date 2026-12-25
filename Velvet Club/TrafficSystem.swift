@@ -277,20 +277,20 @@ final class TrafficSystem {
         let generation = loadGeneration
         // kind, x, z, yaw, length
         let spots: [(String, Float, Float, Float, Float)] = [
-            ("luxury-suv", -76.0, 3.35, 0, 5.20),
-            ("luxury-sedan", -66.0, 3.35, 0, 5.10),
-            ("coupe", -64.25, 17.55, .pi, 4.62),
-            ("supercar", 60.0, 3.35, 0, 4.70),
-            ("suv", 86.0, 3.35, 0, 5.05),
-            ("sedan", 95.0, 3.35, 0, 4.95),
-            ("convertible", 59.75, 17.55, .pi, 4.65),
-            ("coupe", 88.0, 17.55, .pi, 4.62),
-            ("luxury-suv", -37.5, 3.35, 0, 5.20),
-            ("luxury-sedan", -33.25, 17.55, .pi, 5.10),
             ("supercar", 13.2, 3.35, 0, 4.70),
-            ("taxi", 28.75, 17.55, .pi, 4.90),
-            ("van", 48.4, 3.35, 0, 5.15),
-            ("hatchback", -17.75, 17.55, .pi, 4.25)
+            ("convertible-luxury", -17.75, 17.55, .pi, 4.75),
+            ("luxury-sedan", 28.75, 17.55, .pi, 5.10),
+            ("sedan-executive", 48.4, 3.35, 0, 5.05),
+            ("luxury-suv", -37.5, 3.35, 0, 5.20),
+            ("coupe-classic", -33.25, 17.55, .pi, 4.60),
+            ("supercar", 60.0, 3.35, 0, 4.70),
+            ("convertible", 59.75, 17.55, .pi, 4.65),
+            ("suv-electric", 86.0, 3.35, 0, 5.05),
+            ("coupe", 88.0, 17.55, .pi, 4.62),
+            ("luxury-suv", -76.0, 3.35, 0, 5.20),
+            ("sedan-sport", -66.0, 3.35, 0, 4.70),
+            ("coupe", -64.25, 17.55, .pi, 4.62),
+            ("taxi-suv", 95.0, 3.35, 0, 4.95)
         ]
         let parkedCap = min(spots.count, DeviceProfile.budget.maxParkedCars)
         while nextParkedIndex < parkedCap {

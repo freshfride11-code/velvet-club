@@ -218,14 +218,14 @@ enum VenueScene {
         root.name = "venueLights"
         let specs: [(String, UIColor, Float, Float)] = [
             ("venueLight_0",
-             UIColor(red: 1.0, green: 0.88, blue: 0.72, alpha: 1),
-             2600, 20),
+             UIColor(red: 1.0, green: 0.90, blue: 0.76, alpha: 1),
+             3800, 38),
             ("venueLight_1",
-             UIColor(red: 0.75, green: 0.85, blue: 1.0, alpha: 1),
-             1500, 18),
+             UIColor(red: 0.85, green: 0.90, blue: 1.0, alpha: 1),
+             2400, 34),
             ("venueLight_2",
-             UIColor(red: 1.0, green: 0.70, blue: 0.85, alpha: 1),
-             1200, 18)
+             UIColor(red: 1.0, green: 0.78, blue: 0.88, alpha: 1),
+             2200, 34)
         ]
         for spec in specs {
             let light = Entity()

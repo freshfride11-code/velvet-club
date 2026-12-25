@@ -140,6 +140,58 @@ enum NPCData {
             "The chapel at the end of the street is quieter than you would think."
         ])
 
+    static let streetWalkerC = NPC(
+        id: "zara", name: "Zara", role: "Shopping Velvet Mall",
+        bodyColor: UIColor(red: 0.85, green: 0.65, blue: 0.25, alpha: 1),
+        skinColor: UIColor(red: 0.56, green: 0.36, blue: 0.22, alpha: 1),
+        hairColor: UIColor(red: 0.08, green: 0.06, blue: 0.05, alpha: 1),
+        homePosition: SIMD3<Float>(36, 0, 1.4), facingYaw: -Float.pi / 2,
+        model: .f1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Velvet Mall just opened its golden-hour atrium. Worth stepping inside.",
+            "Love this sunset glow down the strip.",
+            "Grab a coffee at Sunset Cafe if you head north."
+        ])
+
+    static let streetWalkerD = NPC(
+        id: "devon", name: "Devon", role: "Strolling Royal Hotel",
+        bodyColor: UIColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1),
+        skinColor: UIColor(red: 0.44, green: 0.28, blue: 0.18, alpha: 1),
+        hairColor: UIColor(red: 0.06, green: 0.05, blue: 0.05, alpha: 1),
+        homePosition: SIMD3<Float>(-38, 0, 1.2), facingYaw: Float.pi / 2,
+        model: .m1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Royal Hotel lobby is clean. Valet out front never sleeps.",
+            "Have you driven down to Sunset Beach yet? The Ferris wheel lights up at dusk.",
+            "Auto Luxe has the best exotics on this side of town."
+        ])
+
+    static let streetWalkerE = NPC(
+        id: "chloe", name: "Chloe", role: "Walking South Sidewalk",
+        bodyColor: UIColor(red: 0.78, green: 0.28, blue: 0.52, alpha: 1),
+        skinColor: UIColor(red: 0.90, green: 0.74, blue: 0.62, alpha: 1),
+        hairColor: UIColor(red: 0.42, green: 0.24, blue: 0.12, alpha: 1),
+        homePosition: SIMD3<Float>(12, 0, 19.6), facingYaw: -Float.pi / 2,
+        model: .f2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Palms Plaza is right behind us. The fountain sounds amazing in the evening.",
+            "Catching a late movie at Velvet Cinema tonight.",
+            "Watch the supercars flying down Velvet Strip."
+        ])
+
+    static let streetWalkerF = NPC(
+        id: "andre", name: "Andre", role: "Heading to Palms Plaza",
+        bodyColor: UIColor(red: 0.22, green: 0.48, blue: 0.44, alpha: 1),
+        skinColor: UIColor(red: 0.68, green: 0.48, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.08, blue: 0.07, alpha: 1),
+        homePosition: SIMD3<Float>(-22, 0, 19.8), facingYaw: Float.pi / 2,
+        model: .m2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Best sunset in the city right here on the boulevard.",
+            "Velvet Casino across the street is packed tonight.",
+            "See you at the beach pier later."
+        ])
+
     static let rooftopLoungerA = NPC(
         id: "nova", name: "Nova", role: "Skyline Rooftop DJ",
         bodyColor: UIColor(red: 0.15, green: 0.70, blue: 0.55, alpha: 1),
@@ -246,7 +298,8 @@ enum NPCData {
 
     /// Every venue NPC, for relationship score loading.
     static let venueAll: [NPC] = [
-        streetWalkerA, streetWalkerB,
+        streetWalkerA, streetWalkerB, streetWalkerC,
+        streetWalkerD, streetWalkerE, streetWalkerF,
         rooftopLoungerA, rooftopLoungerB,
         boutiqueShopper, boutiqueStaff,
         apartmentResident,
