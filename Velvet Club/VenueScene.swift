@@ -176,32 +176,29 @@ enum VenueScene {
     static func makeDoorMarkers(layout: VenueLayout.Layout) -> Entity {
         let root = Entity()
         root.name = "doorMarkers"
-        let accent = accentColor(for: layout.venue)
+        let goldAccent = UIColor(red: 0.96, green: 0.78, blue: 0.44, alpha: 1)
+        let matColor = UIColor(red: 0.08, green: 0.07, blue: 0.11, alpha: 1)
         for door in layout.doors {
             let marker = Entity()
             marker.name = "doorMarker_\(door.id)"
             marker.position = door.position
-            // Face the room centre so the board reads from
-            // inside the venue
             let toCentre = SIMD3<Float>(-door.position.x, 0,
                                         -door.position.z)
             let yaw = atan2(toCentre.x, toCentre.z)
             marker.orientation = simd_quatf(
                 angle: yaw, axis: SIMD3<Float>(0, 1, 0))
             marker.addChild(box(
-                size: SIMD3<Float>(1.8, 0.06, 0.5),
-                at: SIMD3<Float>(0, 0.04, 0),
-                color: accent, unlit: true))
-            for side in [-1.0, 1.0] as [Float] {
-                marker.addChild(box(
-                    size: SIMD3<Float>(0.12, 2.4, 0.12),
-                    at: SIMD3<Float>(0.9 * side, 1.2, 0),
-                    color: accent, unlit: true))
-            }
+                size: SIMD3<Float>(1.85, 0.024, 0.72),
+                at: SIMD3<Float>(0, 0.025, 0),
+                color: matColor, unlit: false))
             marker.addChild(box(
-                size: SIMD3<Float>(2.0, 0.45, 0.1),
-                at: SIMD3<Float>(0, 2.65, 0),
-                color: accent, unlit: true))
+                size: SIMD3<Float>(1.65, 0.032, 0.08),
+                at: SIMD3<Float>(0, 0.032, 0.28),
+                color: goldAccent, unlit: true))
+            marker.addChild(box(
+                size: SIMD3<Float>(1.65, 0.032, 0.08),
+                at: SIMD3<Float>(0, 0.032, -0.28),
+                color: goldAccent, unlit: true))
             root.addChild(marker)
         }
         return root

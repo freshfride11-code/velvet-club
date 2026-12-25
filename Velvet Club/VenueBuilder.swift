@@ -188,10 +188,9 @@ enum VenueBuilder {
         full: Bool
     ) {
         for lot in CityMap.lots {
-            guard contains(origin: origin, x: lot.minX + 1, z: lot.minZ + 1)
-                    || contains(origin: origin,
-                                x: (lot.minX + lot.maxX) * 0.5,
-                                z: (lot.minZ + lot.maxZ) * 0.5)
+            let centerX = (lot.minX + lot.maxX) * 0.5
+            let centerZ = (lot.minZ + lot.maxZ) * 0.5
+            guard contains(origin: origin, x: centerX, z: centerZ)
             else { continue }
             addLot(lot, to: holder, origin: origin, bank: bank, full: full)
         }
@@ -208,67 +207,30 @@ enum VenueBuilder {
         let depth = lot.maxZ - lot.minZ
         let cx = (lot.minX + lot.maxX) * 0.5 - origin.x
         let cz = (lot.minZ + lot.maxZ) * 0.5 - origin.z
-        let material: PhysicallyBasedMaterial
-        switch lot.style {
-        case .deco, .club: material = bank.facadePastel
-        case .downtown: material = bank.facadeGlass
-        case .brick, .venue: material = bank.facadeWarm
-        }
-        var fallbacks: [Entity] = []
-        if lot.style == .downtown {
-            let podiumH: Float = min(6.5, lot.height * 0.28)
-            let podium = bank.entity(
-                mesh: bank.box(SIMD3<Float>(width, podiumH, depth)),
-                material: bank.facadeCool,
-                at: SIMD3<Float>(cx, podiumH * 0.5, cz),
-                name: "downtownPodium")
-            holder.addChild(podium)
-            fallbacks.append(podium)
-            let towerW = width * 0.72
-            let towerD = depth * 0.72
-            let towerH = lot.height - podiumH
-            let tower = bank.entity(
-                mesh: bank.box(SIMD3<Float>(towerW, towerH, towerD)),
-                material: material,
-                at: SIMD3<Float>(cx, podiumH + towerH * 0.5, cz),
-                name: "downtownTower")
-            holder.addChild(tower)
-            fallbacks.append(tower)
-        } else {
-            let body = bank.entity(
-                mesh: bank.box(SIMD3<Float>(width, lot.height, depth)),
-                material: material,
-                at: SIMD3<Float>(cx, lot.height * 0.5, cz),
-                name: lot.style == .club ? "velvetClubShell" : "districtShell")
-            holder.addChild(body)
-            fallbacks.append(body)
-            if lot.style == .deco || lot.style == .club {
-                let cornice = bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        width + 0.6, 0.45, depth + 0.6)),
-                    material: bank.facadeWarm,
-                    at: SIMD3<Float>(cx, lot.height + 0.1, cz),
-                    name: "decoCornice")
-                let setback = bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        width * 0.92, 3.2, 1.4)),
-                    material: bank.storefront,
-                    at: SIMD3<Float>(
-                        cx, 1.7,
-                        cz + depth * 0.5 + 0.2),
-                    name: "groundSetback")
-                holder.addChild(cornice)
-                holder.addChild(setback)
-                fallbacks.append(cornice)
-                fallbacks.append(setback)
-            }
-        }
-        if full {
-            fallbacks.append(contentsOf: addWindows(
-                to: holder, bank: bank,
-                local: SIMD3<Float>(cx, 0, cz),
-                width: width, height: lot.height, depth: depth))
-            if lot.style != .club {
+
+        let has3DBuildings =
+            Bundle.main.url(forResource: "city-building-a", withExtension: "usdz") != nil
+            && Bundle.main.url(forResource: "city-building-b", withExtension: "usdz") != nil
+            && Bundle.main.url(forResource: "city-building-c", withExtension: "usdz") != nil
+
+        if has3DBuildings {
+            let yaw: Float = (lot.minZ + lot.maxZ) * 0.5 < 0 ? 0 : Float.pi
+            if lot.style == .club {
+                // Hero Velvet Club tower dead-center behind the red carpet,
+                // flanked by matching Art Deco boutiques.
+                let picks = ["city-building-a", "city-building-c", "city-building-b"]
+                let spacing = width / Float(picks.count)
+                let startX = (lot.minX - origin.x) + spacing * 0.5
+                for (i, pick) in picks.enumerated() {
+                    let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
+                    upgradeWithUSDZ(
+                        named: pick,
+                        into: holder,
+                        at: pos,
+                        yaw: yaw,
+                        replacing: [])
+                }
+            } else {
                 let variants: [String]
                 switch lot.style {
                 case .downtown:
@@ -278,11 +240,11 @@ enum VenueBuilder {
                 default:
                     variants = ["city-building-a", "city-building-b", "city-building-c"]
                 }
-                let count = max(1, min(3, Int((width / 11.5).rounded(.down))))
+                let maxCount = full ? 3 : 2
+                let count = max(1, min(maxCount, Int((width / 12.0).rounded(.down))))
                 let spacing = width / Float(count)
                 let startX = (lot.minX - origin.x) + spacing * 0.5
                 let baseIndex = abs(Int(lot.minX) + Int(lot.minZ))
-                let yaw: Float = (lot.minZ + lot.maxZ) * 0.5 < 0 ? 0 : Float.pi
                 for i in 0..<count {
                     let pick = variants[(baseIndex + i) % variants.count]
                     let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
@@ -291,9 +253,30 @@ enum VenueBuilder {
                         into: holder,
                         at: pos,
                         yaw: yaw,
-                        replacing: i == 0 ? fallbacks : [])
+                        replacing: [])
                 }
             }
+            return
+        }
+
+        // Procedural fallback only if USDZ buildings are absent from the bundle.
+        let material: PhysicallyBasedMaterial
+        switch lot.style {
+        case .deco, .club: material = bank.facadePastel
+        case .downtown: material = bank.facadeGlass
+        case .brick, .venue: material = bank.facadeWarm
+        }
+        let body = bank.entity(
+            mesh: bank.box(SIMD3<Float>(width, lot.height, depth)),
+            material: material,
+            at: SIMD3<Float>(cx, lot.height * 0.5, cz),
+            name: lot.style == .club ? "velvetClubShell" : "districtShell")
+        holder.addChild(body)
+        if full {
+            addWindows(
+                to: holder, bank: bank,
+                local: SIMD3<Float>(cx, 0, cz),
+                width: width, height: lot.height, depth: depth)
         }
     }
 
@@ -423,15 +406,25 @@ enum VenueBuilder {
             SIMD2<Float>(18, -118), SIMD2<Float>(28, -118),
             SIMD2<Float>(4, -122)
         ]
+        let hasCafeTable =
+            Bundle.main.url(forResource: "city-cafe-table", withExtension: "usdz") != nil
         for table in tables {
             guard contains(origin: origin, x: table.x, z: table.y)
             else { continue }
-            holder.addChild(bank.entity(
-                mesh: bank.cylinder(height: 0.72, radius: 0.55),
-                material: bank.bark,
-                at: SIMD3<Float>(
-                    table.x - origin.x, 0.36, table.y - origin.z),
-                name: "patioTable"))
+            let local = SIMD3<Float>(table.x - origin.x, 0, table.y - origin.z)
+            if hasCafeTable {
+                upgradeWithUSDZ(
+                    named: "city-cafe-table",
+                    into: holder,
+                    at: local,
+                    replacing: [])
+            } else {
+                holder.addChild(bank.entity(
+                    mesh: bank.cylinder(height: 0.72, radius: 0.55),
+                    material: bank.bark,
+                    at: SIMD3<Float>(local.x, 0.36, local.z),
+                    name: "patioTable"))
+            }
         }
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(22, 0.12, 8)),
@@ -518,11 +511,6 @@ enum VenueBuilder {
             material: bank.redCarpet,
             at: SIMD3<Float>(-origin.x, 0.034, -4 - origin.z),
             name: "clubRedCarpet"))
-        holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(8.4, 0.9, 0.16)),
-            material: bank.neonPink,
-            at: SIMD3<Float>(-origin.x, 6.4, -9.85 - origin.z),
-            name: "venueSign_club"))
     }
 
     private static func addBeachfront(
@@ -547,27 +535,8 @@ enum VenueBuilder {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        for post in CityMap.signposts {
-            guard contains(origin: origin,
-                           x: post.position.x,
-                           z: post.position.z) else { continue }
-            let local = SIMD3<Float>(
-                post.position.x - origin.x, 0,
-                post.position.z - origin.z)
-            holder.addChild(bank.entity(
-                mesh: bank.cylinder(height: 3.2, radius: 0.08),
-                material: bank.metal,
-                at: SIMD3<Float>(local.x, 1.6, local.z),
-                name: "signPole"))
-            let board = bank.entity(
-                mesh: bank.box(SIMD3<Float>(3.4, 0.7, 0.1)),
-                material: bank.neonGold,
-                at: SIMD3<Float>(local.x, 3.1, local.z),
-                name: "districtSign")
-            board.orientation = simd_quatf(
-                angle: post.yaw, axis: SIMD3<Float>(0, 1, 0))
-            holder.addChild(board)
-        }
+        // District names are shown cleanly in the HUD pill; skip untextured
+        // flat gold slabs on the sidewalk.
     }
 
     static func addLamp(

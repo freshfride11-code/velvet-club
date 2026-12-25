@@ -16,15 +16,15 @@ import simd
 
 enum CityCamera {
 
-    static let streetDistance: Float = 7.2
+    static let streetDistance: Float = 7.6
     static let streetHeight: Float = 2.15
     static let driveDistance: Float = 8.4
-    static let previewDistance: Float = 7.2
+    static let previewDistance: Float = 7.6
     static let minPitch: Float = 0.14
     static let maxPitch: Float = 0.28
     static let defaultPitch: Float = 0.20
     static let clearance: Float = 0.55
-    static let minBoom: Float = 4.2
+    static let minBoom: Float = 6.2
 
     struct Pose {
         var position: SIMD3<Float>
@@ -59,8 +59,9 @@ enum CityCamera {
         return Pose(position: position, target: target)
     }
 
-    /// Pull the camera along the 3D boom toward the
-    /// shoulder until it sits outside every collider.
+    /// Gently pulls the camera along the 3D boom if a wall
+    /// is behind it, but NEVER closer than minBoom so it
+    /// cannot zoom into the player's chest or face.
     static func resolveBoom(
         target: SIMD3<Float>,
         desired: SIMD3<Float>,
@@ -73,19 +74,17 @@ enum CityCamera {
         let boom = desired - target
         let length = simd_length(boom)
         guard length > 0.001 else { return desired }
-        let steps = 18
+        let minT = min(1, minBoom / length)
+        let steps = 12
         for step in 1...steps {
-            let t = 1 - Float(step) / Float(steps)
+            let t = 1 - Float(step) / Float(steps) * (1 - minT)
             let sample = target + boom * t
             if !hits(sample, colliders: colliders, extra: extra) {
-                let pulled = max(minBoom / length, t - clearance / length)
-                var resolved = target + boom * min(t, pulled)
-                resolved.y = target.y + boom.y * min(t, pulled)
-                return resolved
+                let finalT = max(minT, t)
+                return target + boom * finalT
             }
         }
-        let fallbackT = min(1, minBoom / length)
-        return target + boom * fallbackT
+        return target + boom * minT
     }
 
     static func hits(
