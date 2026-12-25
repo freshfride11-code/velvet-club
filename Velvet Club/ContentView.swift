@@ -183,6 +183,7 @@ struct ContentView: View {
     /// Doors are the real route between venues.
     private var topButtons: some View {
         VStack {
+            ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 topButton(title: "Creator", symbol: "person.fill") {
                     activeSheet = .creator
@@ -196,6 +197,13 @@ struct ContentView: View {
                 }
                 topButton(title: "Cars", symbol: "car.fill") {
                     activeSheet = .dealership
+                }
+                topButton(
+                    title: viewModel.isFirstPerson
+                        ? "1st Person" : "3rd Person",
+                    symbol: viewModel.isFirstPerson
+                        ? "eye.fill" : "camera.fill") {
+                    viewModel.toggleCameraView()
                 }
                 Menu {
                     ForEach(Venue.allCases) { venue in
@@ -225,6 +233,8 @@ struct ContentView: View {
                                         lineWidth: 1)
                         )
                 }
+            }
+            .padding(.horizontal, 18)
             }
             .padding(.top, 78)
             Spacer()

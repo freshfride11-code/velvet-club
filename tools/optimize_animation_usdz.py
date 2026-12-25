@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Turn animation-clip USDZ files into skeleton + clip packages.
+"""DO NOT strip meshes from animation-clip USDZ files.
 
-Idle files keep the skinned mesh and textures. Walk, dance, sit
-and signwalk files currently embed a full duplicate character
-(mesh, skin weights, materials, textures) just to carry one
-SkelAnimation. RealityKit then uploads that duplicate on every
-parse. This rewrite keeps the rig, skeleton and animation,
-drops the mesh/materials/textures, and repacks uncompressed
-with 64-byte alignment.
+iOS RealityKit fails to produce a playable skeletal clip, or
+silently refuses to bind a clip extracted from another file,
+when walk/dance/sit/signwalk packages have no skinned mesh
+and SkelBindingAPI. Keep the mesh, skeleton, animation and
+small textures together. This script now refuses to strip
+geometry unless --i-know-this-breaks-ios-animation is passed.
 """
 from __future__ import annotations
 
@@ -112,6 +111,13 @@ def process_file(path: Path) -> dict:
 
 
 def main() -> None:
+    if "--i-know-this-breaks-ios-animation" not in __import__("sys").argv:
+        raise SystemExit(
+            "Refusing to strip animation meshes. iOS RealityKit "
+            "needs the skinned mesh bound to the clip. Pass "
+            "--i-know-this-breaks-ios-animation only if you are "
+            "deliberately rebuilding a non-playback package."
+        )
     reports = []
     for path in sorted(ASSETS.glob("*.usdz")):
         if not is_animation_clip(path.name):

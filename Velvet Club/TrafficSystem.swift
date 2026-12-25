@@ -69,14 +69,21 @@ final class TrafficSystem {
     // Road z 3 to 11, cross street x 34 to 42.
     static let eastboundLaneZ: Float = 8.1
     static let westboundLaneZ: Float = 5.9
-    // Cross streets centred x -58, 38 and 76. Stop lines
-    // sit just before each cross-street walk area.
-    static let eastboundStopXs: [Float] = [-65.4, 30.6, 68.6]
-    static let westboundStopXs: [Float] = [-50.6, 45.4, 83.4]
-    // Stretched street runs x -85 to 99; wrap just past
+    // Cross streets centred x -218, -138, -58, 38, 76,
+    // 118, 156, 198 and 236. Stop lines sit just before
+    // each cross-street walk area.
+    static let eastboundStopXs: [Float] = [
+        -225.4, -145.4, -65.4, 30.6, 68.6,
+        110.6, 148.6, 190.6, 228.6
+    ]
+    static let westboundStopXs: [Float] = [
+        -210.6, -130.6, -50.6, 45.4, 83.4,
+        125.4, 163.4, 205.4, 243.4
+    ]
+    // Extended street runs x -245 to 259; wrap just past
     // both ends so traffic covers the whole city.
-    private let minX: Float = -88
-    private let maxX: Float = 102
+    private let minX: Float = -248
+    private let maxX: Float = 262
 
     init() {
         root.name = "trafficSystem"
@@ -119,6 +126,10 @@ final class TrafficSystem {
     private static let movingSpecs: [MovingSpec] = [
         MovingSpec(kind: "hatchback", direction: 1, x: -82,
                    cruise: 8.0, length: 4.25, wheelRadius: 0.33),
+        MovingSpec(kind: "sedan", direction: 1, x: -168,
+                   cruise: 8.4, length: 4.95, wheelRadius: 0.355),
+        MovingSpec(kind: "suv", direction: 1, x: 148,
+                   cruise: 7.6, length: 5.05, wheelRadius: 0.42),
         MovingSpec(kind: "coupe", direction: 1, x: -58,
                    cruise: 11.2, length: 4.62, wheelRadius: 0.34),
         MovingSpec(kind: "luxury-suv", direction: 1, x: -34,
@@ -142,7 +153,11 @@ final class TrafficSystem {
         MovingSpec(kind: "coupe", direction: -1, x: -30,
                    cruise: 10.8, length: 4.62, wheelRadius: 0.34),
         MovingSpec(kind: "luxury-sedan", direction: -1, x: -62,
-                   cruise: 8.2, length: 5.10, wheelRadius: 0.355)
+                   cruise: 8.2, length: 5.10, wheelRadius: 0.355),
+        MovingSpec(kind: "taxi", direction: -1, x: 188,
+                   cruise: 8.5, length: 4.95, wheelRadius: 0.355),
+        MovingSpec(kind: "hatchback", direction: -1, x: -188,
+                   cruise: 8.0, length: 4.25, wheelRadius: 0.33)
     ]
 
     /// Loading order: nearest the club-door spawn first,
