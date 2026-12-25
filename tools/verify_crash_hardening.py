@@ -38,7 +38,7 @@ MAX_TEX = {
     "bottle-": 512,
 }
 MAX_TRIS = {
-    "venue-street.usdz": 120_000,
+    "venue-street.usdz": 240_000,
     "velvet-club-opt.usdz": 90_000,
     "traffic-": 32_000,
     "player-": 20_000,
@@ -161,9 +161,16 @@ def inspect_usdz(path: Path) -> dict:
             f"skin influences exceed 4 (max {max_inf}, verts {over4})")
     max_tris = budget_for(path.name, MAX_TRIS, 50_000)
     if is_animation_clip(path.name):
-        if meshes != 0 or tris != 0:
+        # iOS RealityKit only plays a clip reliably when the
+        # skinned mesh, skeleton and animation ship together.
+        if meshes < 1 or tris < 1:
             item["errors"].append(
-                "animation clip still embeds mesh geometry")
+                "animation clip is missing the skinned mesh RealityKit needs")
+        binds = sum(1 for prim in stage.Traverse()
+                    if prim.HasAPI(UsdSkel.BindingAPI))
+        if binds < 1:
+            item["errors"].append(
+                "animation clip has no SkelBindingAPI")
         anims = sum(1 for prim in stage.Traverse()
                     if prim.IsA(UsdSkel.Animation))
         if anims < 1:
@@ -196,9 +203,9 @@ def inspect_usdz(path: Path) -> dict:
                         f"{name} is {image.size}, cap {max_dim}")
     item["textures"] = textures
     item["gpu_tex_mb"] = round(gpu / 1e6, 2)
-    if is_animation_clip(path.name) and textures:
+    if is_animation_clip(path.name) and not textures:
         item["errors"].append(
-            "animation clip still embeds duplicate textures")
+            "animation clip is missing the textures RealityKit binds with the mesh")
     if path.name.startswith("traffic-"):
         if any(Path(t["name"]).name.lower() in {"diffuse.jpg", "normal.jpg", "orm.jpg"}
                for t in textures):
@@ -246,13 +253,13 @@ def check_swift() -> dict:
             "venueNPCLoadGeneration",
             "memoryPressureActive",
             "os_proc_available_memory",
-            "loadAnimationClip",
+            "loadClipClone",
             "loadRigClone",
         ],
         "AssetLoader.swift": [
             "loadCarInstance",
             "purgeCarCache",
-            "loadAnimationClip",
+            "loadClipClone",
             "loadRigClone",
         ],
         "MemoryBudget.swift": [

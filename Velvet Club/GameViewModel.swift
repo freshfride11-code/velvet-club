@@ -19,11 +19,10 @@
 //    16 metre room coordinates put the cast outside the club
 //    mesh that rendered, so the room looked empty and the
 //    characters stood in black void.
-//  - Each character keeps one idle rig. Walk, dance, sit
-//    and signwalk USDZ files now ship skeleton plus clip
-//    only; the loader extracts AnimationResource and drops
-//    the temporary parse tree. Idle rigs clone from one
-//    prototype per file so Maya and Lena share npc-f1.
+//  - Each character keeps one holder per clip. Walk, dance,
+//    sit and signwalk play on the skinned entity they
+//    shipped with. Prototypes clone per person so Maya and
+//    Lena share npc-f1 without reparsing the USDZ.
 //  - Camera is clamped inside the 40 by 30 shell and above
 //    the floor, so it cannot go under the club or through
 //    walls into the void.
@@ -45,41 +44,47 @@ enum PlayerGender: String, Codable, Sendable {
     case male
 }
 
-/// One character on screen: a root the game moves, one
-/// shared idle rig, and extracted AnimationResources for
-/// walk, dance, sit and signwalk. Clip USDZ trees are
-/// never kept resident.
+/// One character on screen: a root the game moves, one holder
+/// per clip state, only the active holder visible. Playing a
+/// state shows its holder and starts the animation that
+/// shipped inside that holder's own entity.
 @MainActor
 private final class CharacterRig {
     let root = Entity()
-    private var visualHolder: Entity?
-    private var visualEntity: Entity?
-    private var clips: [AssetLoader.ClipState: AnimationResource] = [:]
+    private var holders: [AssetLoader.ClipState: Entity] = [:]
+    private var clipEntities: [AssetLoader.ClipState: Entity] = [:]
     private(set) var state: AssetLoader.ClipState?
     private(set) var hasClipForState = false
     private(set) var anyClipFound = false
     private var capsule: Entity?
+    private var heightScale: Float = 1
+    private var avatarVisible = true
 
-    /// Installs a cached visual plus any clips already
-    /// extracted. Returns false when no idle rig loaded.
+    /// Installs loaded clip entities. Returns false when no
+    /// file loaded, so the caller keeps the capsule.
     func install(_ visual: AssetLoader.CharacterVisual,
                  heightScale: Float,
                  polish: Bool = true) -> Bool {
-        guard let idle = visual.idle else { return false }
-        installIdle(idle, heightScale: heightScale,
-                    polish: polish, startAnimation: false)
-        if let dance = visual.dance {
-            clips[.dance] = dance
+        guard visual.hasAny else { return false }
+        self.heightScale = heightScale
+        for child in Array(root.children)
+        where child.name != "clubSign" && child !== capsule {
+            child.removeFromParent()
         }
-        if let walk = visual.walk {
-            clips[.walk] = walk
+        capsule?.isEnabled = false
+        holders = [:]
+        clipEntities = [:]
+        let pairs: [(AssetLoader.ClipState, Entity?)] = [
+            (.idle, visual.idle), (.dance, visual.dance),
+            (.walk, visual.walk), (.sit, visual.sit),
+            (.signWalk, visual.signWalk)
+        ]
+        for (clipState, entity) in pairs {
+            guard let entity else { continue }
+            attach(clipState, entity: entity, polish: polish)
         }
-        if let sit = visual.sit {
-            clips[.sit] = sit
-        }
-        if let signWalk = visual.signWalk {
-            clips[.signWalk] = signWalk
-        }
+        state = nil
+        applyAvatarVisibility()
         return true
     }
 
@@ -89,46 +94,26 @@ private final class CharacterRig {
         root.addChild(capsule)
     }
 
-    /// Installs the shared idle rig. Walk and other clips
-    /// attach later as AnimationResources on this same mesh.
+    /// Installs the idle clip entity. Walk and other clips
+    /// attach later as their own skinned holders.
     func installIdle(_ entity: Entity, heightScale: Float,
                      polish: Bool = true,
                      startAnimation: Bool = true) {
-        visualHolder?.removeFromParent()
-        let holder = AssetLoader.makeCharacterHolder(
-            from: entity, heightScale: heightScale)
-        holder.isEnabled = true
-        if polish {
-            RenderPolish.polishLoadedAsset(holder, venue: nil)
-        }
-        root.addChild(holder)
-        visualHolder = holder
-        visualEntity = entity
-        capsule?.isEnabled = false
-        if AssetLoader.animations(in: entity) != nil {
-            anyClipFound = true
-            clips[.idle] = AssetLoader.animations(in: entity)?.clip
-        }
-        if startAnimation {
-            if let current = state {
-                state = nil
-                show(current)
-            } else {
-                show(.idle)
-            }
-        } else {
-            state = nil
-            holder.isEnabled = true
-        }
+        installClip(.idle, entity: entity, heightScale: heightScale,
+                    polish: polish, startAnimation: startAnimation)
     }
 
-    /// Stores an extracted clip. The temporary animation
-    /// USDZ entity is already gone before this is called.
-    func installAnimation(_ clipState: AssetLoader.ClipState,
-                          clip: AnimationResource,
-                          startAnimation: Bool = true) {
-        clips[clipState] = clip
-        anyClipFound = true
+    /// Installs one streamed clip without touching clips
+    /// already resident. Playable-first loading installs
+    /// idle, then walk and dance land behind gameplay.
+    func installClip(_ clipState: AssetLoader.ClipState,
+                     entity: Entity, heightScale: Float,
+                     polish: Bool = true,
+                     startAnimation: Bool = true) {
+        self.heightScale = heightScale
+        holders[clipState]?.removeFromParent()
+        attach(clipState, entity: entity, polish: polish)
+        capsule?.isEnabled = false
         if startAnimation {
             if let current = state {
                 state = nil
@@ -136,33 +121,29 @@ private final class CharacterRig {
             } else {
                 show(clipState)
             }
+        } else {
+            for (other, otherHolder) in holders {
+                otherHolder.isEnabled = avatarVisible
+                    && other == clipState
+            }
+            state = nil
         }
+        applyAvatarVisibility()
     }
 
-    /// Compatibility path used by older call sites that
-    /// still pass a parsed idle entity.
+    /// Uses the height scale already stored from idle.
     func installClip(_ clipState: AssetLoader.ClipState,
-                     entity: Entity, heightScale: Float,
+                     entity: Entity,
                      polish: Bool = true,
                      startAnimation: Bool = true) {
-        if clipState == .idle || visualEntity == nil {
-            installIdle(entity, heightScale: heightScale,
-                        polish: polish,
-                        startAnimation: startAnimation)
-            return
-        }
-        if let clip = AssetLoader.animations(in: entity)?.clip {
-            installAnimation(clipState, clip: clip,
-                             startAnimation: startAnimation)
-        }
-        for child in Array(entity.children) {
-            child.removeFromParent()
-        }
+        installClip(clipState, entity: entity,
+                    heightScale: heightScale,
+                    polish: polish,
+                    startAnimation: startAnimation)
     }
 
     func hasClip(_ clipState: AssetLoader.ClipState) -> Bool {
-        if clipState == .idle { return visualEntity != nil }
-        return clips[clipState] != nil
+        holders[clipState] != nil
     }
 
     /// Frees one on-demand clip (dance, sit) after use.
@@ -170,36 +151,44 @@ private final class CharacterRig {
     /// only the LOD and clips in use live in memory.
     func unloadClip(_ clipState: AssetLoader.ClipState) {
         guard clipState != .idle, clipState != .walk,
-              clips[clipState] != nil else { return }
+              let holder = holders[clipState] else { return }
         if state == clipState {
             state = nil
             show(.idle)
         }
-        clips[clipState] = nil
+        holder.removeFromParent()
+        holders[clipState] = nil
+        clipEntities[clipState] = nil
     }
 
     /// Frees every USDZ clip and restores the capsule.
     /// Venue cast unloads on exit and streams back on
     /// entry, so only the current venue cast is resident.
     func unloadClips() {
-        visualHolder?.removeFromParent()
-        visualHolder = nil
-        visualEntity = nil
-        clips = [:]
+        for holder in holders.values {
+            holder.removeFromParent()
+        }
+        holders = [:]
+        clipEntities = [:]
         state = nil
         anyClipFound = false
         hasClipForState = false
-        capsule?.isEnabled = true
+        capsule?.isEnabled = avatarVisible
     }
 
-    /// Shows one clip state and starts its animation on
-    /// the shared idle rig. Repeated calls with the same
-    /// state do nothing, so clips are not restarted every
-    /// frame.
+    /// First-person hides the local mesh so the camera
+    /// never sits inside the head. Third-person restores it.
+    func setAvatarVisible(_ visible: Bool) {
+        avatarVisible = visible
+        applyAvatarVisibility()
+    }
+
+    /// Shows one clip state and starts its own animation.
+    /// Repeated calls with the same state do nothing, so clips
+    /// are not restarted every frame.
     func show(_ newState: AssetLoader.ClipState) {
         guard newState != state else { return }
         state = newState
-        visualHolder?.isEnabled = visualEntity != nil
         let order: [AssetLoader.ClipState]
         switch newState {
         case .walk: order = [.walk, .idle, .dance]
@@ -208,15 +197,61 @@ private final class CharacterRig {
         case .sit: order = [.sit, .idle, .dance]
         case .signWalk: order = [.signWalk, .walk, .idle]
         }
+        var shown: AssetLoader.ClipState?
+        for candidate in order where holders[candidate] != nil {
+            shown = candidate
+            break
+        }
         hasClipForState = false
-        guard let entity = visualEntity else { return }
-        for candidate in order {
-            if candidate == .idle {
+        for (clipState, holder) in holders {
+            let active = clipState == shown
+            holder.isEnabled = avatarVisible && active
+            if active, let entity = clipEntities[clipState] {
                 hasClipForState = AssetLoader.playOwnAnimation(in: entity)
-                if hasClipForState { return }
-            } else if let clip = clips[candidate] {
-                hasClipForState = AssetLoader.playClip(clip, on: entity)
-                if hasClipForState { return }
+            }
+        }
+        if shown == nil {
+            capsule?.isEnabled = avatarVisible
+        }
+    }
+
+    private func attach(_ clipState: AssetLoader.ClipState,
+                        entity: Entity, polish: Bool) {
+        let holder = AssetLoader.makeCharacterHolder(
+            from: entity, heightScale: heightScale)
+        holder.isEnabled = false
+        if polish {
+            RenderPolish.polishLoadedAsset(holder, venue: nil)
+        }
+        root.addChild(holder)
+        holders[clipState] = holder
+        clipEntities[clipState] = entity
+        if AssetLoader.animations(in: entity) != nil {
+            anyClipFound = true
+        }
+    }
+
+    private func applyAvatarVisibility() {
+        if !avatarVisible {
+            for holder in holders.values {
+                holder.isEnabled = false
+            }
+            capsule?.isEnabled = false
+            root.findEntity(named: "clubSign")?.isEnabled = false
+            return
+        }
+        root.findEntity(named: "clubSign")?.isEnabled = true
+        if holders.isEmpty {
+            capsule?.isEnabled = true
+            return
+        }
+        capsule?.isEnabled = false
+        if let current = state {
+            state = nil
+            show(current)
+        } else {
+            for (clipState, holder) in holders {
+                holder.isEnabled = clipState == .idle
             }
         }
     }
@@ -245,6 +280,9 @@ final class GameViewModel: NSObject, ObservableObject {
     /// Empty when the previous run finished loading.
     @Published var previousCrashStage: String = ""
     @Published var isSeated: Bool = false
+    /// False is the default third-person orbit. True is
+    /// eye-level first person looking along facing.
+    @Published var isFirstPerson: Bool = false
     @Published var nearbySeatLabel: String = ""
     @Published var assetStatus: String = "Loading club assets"
     @Published var playerGender: PlayerGender = .female
@@ -709,7 +747,7 @@ final class GameViewModel: NSObject, ObservableObject {
         cameraComponent.fieldOfViewOrientation = .horizontal
         cameraComponent.fieldOfViewInDegrees = 75
         cameraComponent.near = 0.1
-        cameraComponent.far = 450
+        cameraComponent.far = 780
         cameraEntity.components.set(cameraComponent)
         root.addChild(cameraEntity)
         camera = cameraEntity
@@ -962,12 +1000,12 @@ final class GameViewModel: NSObject, ObservableObject {
                 return
             }
             if hasMemoryHeadroom(for: .secondaryAnimation),
-               let clip = await AssetLoader.loadAnimationClip(
+               let clip = await AssetLoader.loadClipClone(
                 named: "player-\(gender.rawValue)-\(stem)"),
                playerGender == gender,
                !memoryPressureActive {
-                playerRig.installAnimation(
-                    clipState, clip: clip,
+                playerRig.installClip(
+                    clipState, entity: clip,
                     startAnimation: false)
                 applyAppearanceTint()
                 if clipState == .dance, elapsed < danceEndsAt {
@@ -994,13 +1032,13 @@ final class GameViewModel: NSObject, ObservableObject {
         onDemandLoading.insert(key)
         Task { @MainActor in
             if hasMemoryHeadroom(for: .secondaryAnimation),
-               let clip = await AssetLoader.loadAnimationClip(
+               let clip = await AssetLoader.loadClipClone(
                 named: "npc-\(npc.model.rawValue)-dance"),
                currentVenue == .club,
                !clubResidencyUnloaded,
                !memoryPressureActive,
                let current = npcBrains[npc.id] {
-                current.rig.installAnimation(.dance, clip: clip)
+                current.rig.installClip(.dance, entity: clip)
                 if elapsed < danceEndsAt || npc.dancesOnFloor {
                     current.rig.show(.dance)
                 }
@@ -1019,12 +1057,12 @@ final class GameViewModel: NSObject, ObservableObject {
         onDemandLoading.insert(key)
         Task { @MainActor in
             if hasMemoryHeadroom(for: .secondaryAnimation),
-               let clip = await AssetLoader.loadAnimationClip(
+               let clip = await AssetLoader.loadClipClone(
                 named: "npc-\(npc.model.rawValue)-dance"),
                venueNPCVenue[npc.id] == currentVenue,
                !memoryPressureActive,
                let current = venueNPCBrains[npc.id] {
-                current.rig.installAnimation(.dance, clip: clip)
+                current.rig.installClip(.dance, entity: clip)
                 if elapsed < danceEndsAt {
                     current.rig.show(.dance)
                 }
@@ -1135,13 +1173,14 @@ final class GameViewModel: NSObject, ObservableObject {
                 + "player-\(launchGender.rawValue)-walk.usdz",
                 0.38)
             if hasMemoryHeadroom(for: .secondaryAnimation),
-               let clip = await AssetLoader.loadAnimationClip(
+               let clip = await AssetLoader.loadClipClone(
                 named: "player-\(launchGender.rawValue)-walk"),
                playerInstalledGender == launchGender,
                generation == launchStreamGeneration {
                 crumb("Launch: player walk install", 0.40)
-                playerRig.installAnimation(
-                    .walk, clip: clip, startAnimation: false)
+                playerRig.installClip(
+                    .walk, entity: clip, heightScale: 1.0,
+                    polish: false, startAnimation: false)
                 applyAppearanceTint()
             }
 
@@ -1200,15 +1239,16 @@ final class GameViewModel: NSObject, ObservableObject {
                 crumb("Launch: cast \(stem) parse "
                     + "npc-\(npc.model.rawValue)-\(stem).usdz",
                     0.58)
-                if let clip = await AssetLoader.loadAnimationClip(
+                if let clip = await AssetLoader.loadClipClone(
                     named: "npc-\(npc.model.rawValue)-\(stem)"),
                    stillLaunchClub(generation),
                    let brain = npcBrains[npc.id] {
                     crumb("Launch: cast \(stem) install "
                         + npc.id, 0.60)
-                    brain.rig.installAnimation(
+                    brain.rig.installClip(
                         npc.carriesSign ? .signWalk : .walk,
-                        clip: clip,
+                        entity: clip,
+                        polish: false,
                         startAnimation: false)
                 }
             }
@@ -1479,6 +1519,9 @@ final class GameViewModel: NSObject, ObservableObject {
         if let idle = visual.idle {
             swapped.idle = idle.clone(recursive: true)
         }
+        if let walk = visual.walk {
+            swapped.walk = walk.clone(recursive: true)
+        }
         if playerRig.install(swapped, heightScale: 1.0) {
             playerInstalledGender = playerGender
             // Tint originals stay cached by entity. Both
@@ -1487,6 +1530,10 @@ final class GameViewModel: NSObject, ObservableObject {
             // the originals and compound the tint.
             playerRig.show(.idle)
             applyAppearanceTint()
+            playerRig.setAvatarVisible(!isFirstPerson)
+            if !playerRig.hasClip(.walk) {
+                loadPlayerBody(playerGender)
+            }
         }
     }
 
@@ -1522,10 +1569,11 @@ final class GameViewModel: NSObject, ObservableObject {
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 guard playerGender == gender,
                       hasMemoryHeadroom(for: .secondaryAnimation),
-                      let clip = await AssetLoader.loadAnimationClip(
+                      let clip = await AssetLoader.loadClipClone(
                         named: "player-\(gender.rawValue)-\(stem)")
                 else { continue }
-                playerRig.installAnimation(clipState, clip: clip)
+                playerRig.installClip(clipState, entity: clip,
+                                      heightScale: 1.0)
                 applyAppearanceTint()
             }
             if loadingPlayerGender == gender {
@@ -1538,9 +1586,42 @@ final class GameViewModel: NSObject, ObservableObject {
 
     func orbitCamera(deltaX: Float, deltaY: Float) {
         cameraYaw -= deltaX * 0.005
+        if isFirstPerson {
+            // First person looks around from the eyes.
+            // Pitch stays near level so the shot never
+            // drops into the old low sit/stand angle.
+            cameraPitch = min(max(cameraPitch + deltaY * 0.004,
+                                  -0.55), 0.55)
+            return
+        }
         // Pitch limits keep the camera above the floor and
         // below the ceiling at every orbit angle
         cameraPitch = min(max(cameraPitch + deltaY * 0.004, 0.16), 0.92)
+    }
+
+    /// Compact HUD toggle between the clean third-person
+    /// shot and eye-level first person.
+    func toggleCameraView() {
+        isFirstPerson.toggle()
+        playerRig.setAvatarVisible(!isFirstPerson)
+        playerMarker?.isEnabled = !isFirstPerson
+        if isFirstPerson {
+            cameraYaw = isDriving ? playerCar.driverYaw : playerYaw
+            cameraPitch = 0
+        } else {
+            restoreCleanThirdPersonCamera()
+        }
+        updateCamera()
+    }
+
+    /// Default third-person: behind the player, pitch 0.42,
+    /// full venue distance. Sit and stand always return here
+    /// so the low close back-of-head shot never sticks.
+    private func restoreCleanThirdPersonCamera() {
+        guard !isFirstPerson else { return }
+        let facing = isDriving ? playerCar.driverYaw : playerYaw
+        cameraYaw = facing + .pi
+        cameraPitch = 0.42
     }
 
     func startDance() {
@@ -1575,6 +1656,7 @@ final class GameViewModel: NSObject, ObservableObject {
         playerPosition = seat.position
         playerYaw = seat.yaw
         stickVector = .zero
+        restoreCleanThirdPersonCamera()
     }
 
     /// Stand back up in front of the seat. Resolve
@@ -1614,6 +1696,7 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         playerPosition = landed
         playerYaw = seat.yaw
+        restoreCleanThirdPersonCamera()
     }
 
     /// Floor positions of everyone else in the current
@@ -2495,10 +2578,15 @@ final class GameViewModel: NSObject, ObservableObject {
 
     /// Third person camera: orbit behind the player, clamped
     /// inside the room shell and above the floor at all times.
-    /// Near a wall the clamp shortens the shot instead of
-    /// clipping through into the void.
+    /// Near a wall the clamp lifts the shot instead of
+    /// dropping into a close low angle behind the back.
+    /// First person sits at eye level and looks along facing.
     private func updateCamera() {
         guard let camera else { return }
+        if isFirstPerson && !previewMode {
+            updateFirstPersonCamera(camera)
+            return
+        }
         // Creator preview moves in close so the look fills
         // the top half of the screen above the sheet.
         let layout = currentLayout
@@ -2516,7 +2604,8 @@ final class GameViewModel: NSObject, ObservableObject {
         let distance = previewMode ? Float(3.4)
             : isDriving ? Float(11.5) : layout.cameraDistance
         let pitch = previewMode ? Float(0.22) : cameraPitch
-        let targetY: Float = previewMode ? 1.15 : 1.45
+        let targetY: Float = previewMode ? 1.15
+            : isSeated ? 1.22 : 1.45
         let lookAhead = isDriving
             ? playerCar.forward * 2.2 : SIMD3<Float>.zero
         let target = SIMD3<Float>(
@@ -2533,6 +2622,17 @@ final class GameViewModel: NSObject, ObservableObject {
                          layout.cameraMaxZ)
         position.y = min(max(position.y, layout.cameraMinY),
                          layout.cameraMaxY)
+        // Wall clamp used to pin the camera a metre behind
+        // the player after sit/stand near a sofa. Keep a
+        // readable third-person distance by lifting the shot.
+        let flat = SIMD2<Float>(position.x - target.x,
+                                position.z - target.z)
+        let flatDistance = simd_length(flat)
+        let minDistance: Float = previewMode ? 2.2 : 4.4
+        if flatDistance < minDistance {
+            position.y = min(layout.cameraMaxY,
+                             max(position.y, targetY + 2.6))
+        }
         if !position.x.isFinite || !position.y.isFinite
             || !position.z.isFinite
             || !target.x.isFinite || !target.y.isFinite
@@ -2541,6 +2641,54 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         camera.position = position
         camera.look(at: target, from: position, relativeTo: nil)
+    }
+
+    /// Eye-level camera at the head, looking along facing.
+    /// Sit, stand, drive and venue switches all share this.
+    private func updateFirstPersonCamera(_ camera: Entity) {
+        let facing = isDriving ? playerCar.driverYaw : playerYaw
+        var yawDelta = cameraYaw - facing
+        while yawDelta > .pi { yawDelta -= 2 * .pi }
+        while yawDelta < -.pi { yawDelta += 2 * .pi }
+        // Keep look close to facing so walking and driving
+        // turn the view with the player, while drag can
+        // still glance a little off-axis.
+        if abs(yawDelta) > 1.15 {
+            cameraYaw = facing
+            yawDelta = 0
+        }
+        let lookYaw = facing + yawDelta * 0.35
+        let eyeY: Float
+        if isDriving {
+            eyeY = playerCar.driverSeatPosition.y + 0.72
+        } else if isSeated, let seat = seatedSeat {
+            eyeY = seat.floorHeight
+                + max(seat.seatHeight - seat.floorHeight, 0.42)
+                + 0.62
+        } else {
+            eyeY = currentLayout.groundHeight(at: playerPosition)
+                + 1.62
+        }
+        let origin = isDriving
+            ? playerCar.driverSeatPosition : playerPosition
+        let forward = SIMD3<Float>(sin(lookYaw), 0, cos(lookYaw))
+        var position = SIMD3<Float>(
+            origin.x + forward.x * 0.14,
+            eyeY,
+            origin.z + forward.z * 0.14)
+        let pitch = cameraPitch
+        let look = position + SIMD3<Float>(
+            sin(lookYaw) * cos(pitch),
+            sin(pitch),
+            cos(lookYaw) * cos(pitch)) * 4
+        if !position.x.isFinite || !position.y.isFinite
+            || !position.z.isFinite
+            || !look.x.isFinite || !look.y.isFinite
+            || !look.z.isFinite {
+            return
+        }
+        camera.position = position
+        camera.look(at: look, from: position, relativeTo: nil)
     }
 
     private func nearestNPC() -> NPC? {
@@ -3033,13 +3181,14 @@ extension GameViewModel {
                     "Club return cast \(stem): "
                     + "npc-\(npc.model.rawValue)-\(stem).usdz")
                 if hasMemoryHeadroom(for: .secondaryAnimation),
-                   let clip = await AssetLoader.loadAnimationClip(
+                   let clip = await AssetLoader.loadClipClone(
                     named: "npc-\(npc.model.rawValue)-\(stem)"),
                    stillClub(),
                    let brain = npcBrains[npc.id] {
-                    brain.rig.installAnimation(
+                    brain.rig.installClip(
                         npc.carriesSign ? .signWalk : .walk,
-                        clip: clip,
+                        entity: clip,
+                        polish: false,
                         startAnimation: false)
                 }
                 try? await Task.sleep(
@@ -3072,7 +3221,15 @@ extension GameViewModel {
                 ? streetExtraColliders() : [])
         playerYaw = yaw
         // Camera behind the player, facing the way they face
-        cameraYaw = yaw + .pi
+        if isFirstPerson {
+            cameraYaw = yaw
+            cameraPitch = 0
+        } else {
+            cameraYaw = yaw + .pi
+            cameraPitch = 0.42
+        }
+        playerRig.setAvatarVisible(!isFirstPerson)
+        playerMarker?.isEnabled = !isFirstPerson
         stickVector = .zero
         playerRig.root.position = playerPosition
         playerRig.root.orientation = simd_quatf(
@@ -3180,11 +3337,13 @@ extension GameViewModel {
                 if !hasMemoryHeadroom(for: .secondaryAnimation) {
                     continue
                 }
-                if let clip = await AssetLoader.loadAnimationClip(
+                if let clip = await AssetLoader.loadClipClone(
                     named: "npc-\(npc.model.rawValue)-walk") {
                     guard generation == venueNPCLoadGeneration,
                           currentVenue == venue else { continue }
-                    brain.rig.installAnimation(.walk, clip: clip)
+                    brain.rig.installClip(
+                        .walk, entity: clip,
+                        heightScale: placement.scale)
                 }
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 // Dance is on demand here too, loaded by
@@ -3691,8 +3850,15 @@ extension GameViewModel {
         nearbySeatLabel = ""
         playerPosition = playerCar.position
         playerYaw = playerCar.driverYaw
-        cameraYaw = -playerCar.heading - .pi / 2
-        cameraPitch = 0.34
+        if isFirstPerson {
+            cameraYaw = playerCar.driverYaw
+            cameraPitch = 0
+        } else {
+            cameraYaw = -playerCar.heading - .pi / 2
+            cameraPitch = 0.34
+        }
+        playerRig.setAvatarVisible(!isFirstPerson)
+        playerMarker?.isEnabled = !isFirstPerson
         showJobBanner(
             "Driving \(ownedCarName). Gas, brake and "
             + "steering on screen, horn and lights too.")
@@ -3730,6 +3896,14 @@ extension GameViewModel {
             extraColliders: streetExtraColliders())
         playerYaw = playerCar.driverYaw
         playerRig.show(.idle)
+        playerRig.setAvatarVisible(!isFirstPerson)
+        playerMarker?.isEnabled = !isFirstPerson
+        if isFirstPerson {
+            cameraYaw = playerYaw
+            cameraPitch = 0
+        } else {
+            restoreCleanThirdPersonCamera()
+        }
         showJobBanner(
             "Parked. \(ownedCarName) stays here, gold ring "
             + "under it.")

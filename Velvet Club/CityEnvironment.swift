@@ -1325,18 +1325,17 @@ final class CityEnvironmentController {
         // Lamp heads over the road: poles on the south
         // sidewalk at z 2.55 reach to z 4.25, poles on
         // the far side at z 11.45 reach back to z 9.75.
-        // Both rows run x -27 to 46 every 12m, offset
-        // by 6m so the pools stagger down the road.
-        // Thirteen lights exist but the distance fade
-        // in updateLights keeps only the nearest few
-        // switched on at any moment.
+        // Both rows run the full extended boulevard every
+        // 12m, offset by 6m so the pools stagger down the
+        // road. Distance fade in updateLights keeps only
+        // the nearest few switched on at any moment.
         let lamps = Entity()
         lamps.name = "streetLampLights"
         var index = 0
-        for row in [(startX: Float(-27), headZ: Float(4.25)),
-                    (startX: Float(-21), headZ: Float(9.75))] {
+        for row in [(startX: Float(-243), headZ: Float(4.25)),
+                    (startX: Float(-237), headZ: Float(9.75))] {
             var lampX = row.startX
-            while lampX <= 46 {
+            while lampX <= 250 {
                 let position = SIMD3<Float>(
                     lampX, 5.4, row.headZ)
                 let light = Entity()
