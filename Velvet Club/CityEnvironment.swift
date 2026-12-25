@@ -135,6 +135,7 @@ final class CityEnvironmentController {
     private let sunLight = Entity()
     private let moonLight = Entity()
     private let ambientLight = Entity()
+    private let skyFillLight = Entity()
     private var lampLights: [(entity: Entity,
                                position: SIMD3<Float>)] = []
 
@@ -570,7 +571,7 @@ final class CityEnvironmentController {
             || lastSunIntensity < 0
         if rewriteLights {
             lightRefreshTimer = 0
-            let sunStrength = atmosphere.sunIntensity
+            let sunStrength = atmosphere.sunIntensity * 0.52
             sunLight.isEnabled = sunStrength > 20 && sunSin > -0.04
             if abs(sunStrength - lastSunIntensity) > 8
                 || lastSunIntensity < 0 {
@@ -580,6 +581,14 @@ final class CityEnvironmentController {
                     intensity: sunStrength,
                     isRealWorldProxy: false))
             }
+            skyFillLight.look(
+                at: Self.centre,
+                from: SIMD3<Float>(0, 80, 0),
+                relativeTo: nil)
+            skyFillLight.components.set(DirectionalLightComponent(
+                color: Self.uiColour(atmosphere.ambientColor),
+                intensity: 900 + atmosphere.daylight * 1600,
+                isRealWorldProxy: false))
 
             let moonStrength = atmosphere.moonIntensity
                 * Self.clamp(moonSin * 1.6, 0, 1)
@@ -599,8 +608,8 @@ final class CityEnvironmentController {
                 lastAmbientIntensity = atmosphere.ambientIntensity
                 ambientLight.components.set(PointLightComponent(
                     color: Self.uiColour(atmosphere.ambientColor),
-                    intensity: atmosphere.ambientIntensity,
-                    attenuationRadius: 90))
+                    intensity: atmosphere.ambientIntensity * 0.42,
+                    attenuationRadius: 220))
             }
         }
 
@@ -675,16 +684,20 @@ final class CityEnvironmentController {
         lastVisualDusk = duskFactor
         lastVisualHours = clock.hours
 
-        if let dome = skyDome,
-           let gradient = makeSkyGradientTexture() {
+        if let dome = skyDome {
             var material = UnlitMaterial(
                 applyPostProcessToneMap: false)
-            material.color = .init(
-                tint: .white,
-                texture: .init(gradient))
+            if let gradient = makeSkyGradientTexture() {
+                material.color = .init(
+                    tint: .white,
+                    texture: .init(gradient))
+            } else {
+                material.color = .init(tint: Self.uiColour(
+                    atmosphere.skyMid))
+            }
             material.faceCulling = .none
-            material.readsDepth = true
-            material.writesDepth = true
+            material.readsDepth = false
+            material.writesDepth = false
             dome.model?.materials = [material]
         }
 
@@ -860,18 +873,61 @@ final class CityEnvironmentController {
     // MARK: - Building the scene
 
     private func buildSky() {
-        // One inward dome, gradient texture generated
-        // in refreshVisuals. Face culling off so the
-        // inside renders from every street position.
+        // Inward dome with explicit UVs: v = 0 is zenith,
+        // matching the generated morning gradient. Face
+        // culling stays off and depth writes stay off so
+        // the dome cannot vanish into a black RealityView
+        // clear colour or clip nearby facades.
+        let mesh = Self.makeSkyDomeMesh(radius: Self.skyRadius)
+            ?? .generateSphere(radius: Self.skyRadius)
         let dome = ModelEntity(
-            mesh: .generateSphere(radius: Self.skyRadius),
+            mesh: mesh,
             materials: [UnlitMaterial(
-                color: UIColor(red: 0.42, green: 0.22, blue: 0.48, alpha: 1))])
+                color: UIColor(red: 0.46, green: 0.72, blue: 0.96, alpha: 1))])
         dome.name = "skyDome"
         dome.position = Self.centre
-        dome.scale = SIMD3<Float>(1, Self.skySquash, 1)
         skyDome = dome
         root.addChild(dome)
+    }
+
+    private static func makeSkyDomeMesh(radius: Float) -> MeshResource? {
+        let stacks = 18
+        let slices = 28
+        var positions: [SIMD3<Float>] = []
+        var normals: [SIMD3<Float>] = []
+        var uvs: [SIMD2<Float>] = []
+        var indices: [UInt32] = []
+        for stack in 0...stacks {
+            let v = Float(stack) / Float(stacks)
+            let phi = v * Float.pi
+            let y = cos(phi)
+            let ring = sin(phi)
+            for slice in 0...slices {
+                let u = Float(slice) / Float(slices)
+                let theta = u * Float.pi * 2
+                let x = ring * cos(theta)
+                let z = ring * sin(theta)
+                positions.append(SIMD3<Float>(x, y, z) * radius)
+                normals.append(SIMD3<Float>(-x, -y, -z))
+                uvs.append(SIMD2<Float>(u, v))
+            }
+        }
+        let stride = slices + 1
+        for stack in 0..<stacks {
+            for slice in 0..<slices {
+                let a = UInt32(stack * stride + slice)
+                let b = a + 1
+                let c = a + UInt32(stride)
+                let d = c + 1
+                indices.append(contentsOf: [a, c, b, b, c, d])
+            }
+        }
+        var descriptor = MeshDescriptor(name: "citySkyDome")
+        descriptor.positions = MeshBuffers.Positions(positions)
+        descriptor.normals = MeshBuffers.Normals(normals)
+        descriptor.textureCoordinates = MeshBuffers.TextureCoordinates(uvs)
+        descriptor.primitives = .triangles(indices)
+        return try? MeshResource.generate(from: [descriptor])
     }
 
     private func buildSunAndMoon() {
@@ -1452,6 +1508,8 @@ final class CityEnvironmentController {
         root.addChild(moonLight)
         ambientLight.name = "cityAmbientLight"
         root.addChild(ambientLight)
+        skyFillLight.name = "citySkyFillLight"
+        root.addChild(skyFillLight)
 
         // Fixed pool, not one entity per lamp. Medium
         // uses four real lights that slide to the nearest

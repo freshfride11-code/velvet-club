@@ -2,12 +2,11 @@
 //  CityMap.swift
 //  Velvet City
 //
-//  Unified ~535 x 440 m district grid. Walk and drive
-//  on overlapping road, plaza and venue rectangles.
-//  Collision footprints stay resident; chunk meshes
-//  stream separately. Outer railings sit on the true
-//  city edge so a cross-street never ends in an
-//  invisible wall.
+//  Spacious 535 x 440 m coastal district grid. Walk and
+//  drive on overlapping road, sidewalk, plaza, park and
+//  beach rectangles. Collision footprints stay resident;
+//  chunk meshes stream separately. Ocean sits on the
+//  south edge so the boulevard keeps an open horizon.
 //
 //  App coordinates: x east, z south, y up. North is -z.
 //
@@ -24,17 +23,21 @@ enum CityDistrict: String, Sendable, CaseIterable {
     case styleDistrict
     case northRing
     case southRing
+    case beachfront
+    case downtown
 
     var displayName: String {
         switch self {
-        case .boulevard: return "Velvet Street"
-        case .diningRow: return "Dining Row"
+        case .boulevard: return "Velvet Strip"
+        case .diningRow: return "Dining Plaza"
         case .stadium: return "Velvet Arena"
-        case .plaza: return "Central Plaza"
+        case .plaza: return "Palms Central Park"
         case .motorRow: return "Motor Row"
         case .styleDistrict: return "Style District"
         case .northRing: return "North Ring"
-        case .southRing: return "South Ring"
+        case .southRing: return "Ocean Drive"
+        case .beachfront: return "Beachfront"
+        case .downtown: return "Downtown"
         }
     }
 }
@@ -53,6 +56,7 @@ enum CityPinKind: String, Sendable {
     case restaurant
     case fastFood
     case plaza
+    case beach
 }
 
 struct CityVenueSpot: Sendable, Identifiable {
@@ -69,6 +73,39 @@ struct CitySignpost: Sendable {
     let position: SIMD3<Float>
     let yaw: Float
     let title: String
+}
+
+struct CityRect: Sendable {
+    let minX: Float
+    let maxX: Float
+    let minZ: Float
+    let maxZ: Float
+
+    var width: Float { maxX - minX }
+    var depth: Float { maxZ - minZ }
+    var centreX: Float { (minX + maxX) * 0.5 }
+    var centreZ: Float { (minZ + maxZ) * 0.5 }
+
+    func contains(x: Float, z: Float) -> Bool {
+        x >= minX && x <= maxX && z >= minZ && z <= maxZ
+    }
+}
+
+struct CityLot: Sendable {
+    let minX: Float
+    let maxX: Float
+    let minZ: Float
+    let maxZ: Float
+    let height: Float
+    let style: CityLotStyle
+}
+
+enum CityLotStyle: Sendable {
+    case deco
+    case downtown
+    case brick
+    case club
+    case venue
 }
 
 enum CityMap {
@@ -93,18 +130,39 @@ enum CityMap {
 
     static let railingInset: Float = 2.0
 
+    /// Velvet Strip / Ocean Drive boulevard, 4-lane.
+    static let boulevard = CityRect(
+        minX: -252, maxX: 252, minZ: 4.2, maxZ: 16.8)
+    static let boulevardNorthWalk = CityRect(
+        minX: -256, maxX: 256, minZ: -1.6, maxZ: 4.2)
+    static let boulevardSouthWalk = CityRect(
+        minX: -256, maxX: 256, minZ: 16.8, maxZ: 23.4)
+
+    static let beach = CityRect(
+        minX: -260, maxX: 260, minZ: 168, maxZ: 186)
+    static let ocean = CityRect(
+        minX: -267.5, maxX: 267.5, minZ: 186, maxZ: 220)
+    static let promenade = CityRect(
+        minX: -256, maxX: 256, minZ: 156, maxZ: 168)
+    static let park = CityRect(
+        minX: -52, maxX: 56, minZ: 36, maxZ: 112)
+    static let diningCourt = CityRect(
+        minX: -78, maxX: 82, minZ: -156, maxZ: -108)
+    static let downtownPlaza = CityRect(
+        minX: -36, maxX: 40, minZ: -78, maxZ: -36)
+
     /// Dining Row pickup used by Quick Delivery.
-    static let deliveryPickup = SIMD3<Float>(4, 0, -96)
+    static let deliveryPickup = SIMD3<Float>(4, 0, -112)
 
     static let deliveryDropoffs: [(id: String, name: String,
                                    position: SIMD3<Float>,
                                    reward: Int)] = [
-        ("club", "Velvet Club", SIMD3<Float>(0, 0, 2.2), 30),
+        ("club", "Velvet Club", SIMD3<Float>(0, 0, 1.6), 30),
         ("stadium", "Velvet Arena", SIMD3<Float>(176, 0, -82), 40),
-        ("plaza", "Central Plaza", SIMD3<Float>(4, 0, 50), 25)
+        ("plaza", "Palms Central Park", SIMD3<Float>(4, 0, 72), 25)
     ]
 
-    static let plazaDanceCentre = SIMD3<Float>(4, 0, 58)
+    static let plazaDanceCentre = SIMD3<Float>(4, 0, 74)
     static let plazaDanceRadius: Float = 16
     static let arenaCheerSpot = SIMD3<Float>(176, 0, -78)
     static let arenaCheerRadius: Float = 8
@@ -112,18 +170,18 @@ enum CityMap {
     static let venues: [CityVenueSpot] = [
         CityVenueSpot(
             id: "cafe", name: "Velvet Cafe", prompt: "Order",
-            buildingCentre: SIMD3<Float>(-48, 0, -118),
-            counter: SIMD3<Float>(-48, 0, -108.4),
+            buildingCentre: SIMD3<Float>(-52, 0, -138),
+            counter: SIMD3<Float>(-52, 0, -124.5),
             yaw: 0, district: .diningRow),
         CityVenueSpot(
             id: "bistro", name: "Velvet Bistro", prompt: "Order",
-            buildingCentre: SIMD3<Float>(8, 0, -148),
-            counter: SIMD3<Float>(8, 0, -136.6),
+            buildingCentre: SIMD3<Float>(4, 0, -146),
+            counter: SIMD3<Float>(4, 0, -132.2),
             yaw: 0, district: .diningRow),
         CityVenueSpot(
             id: "burger", name: "Velvet Burger", prompt: "Order",
-            buildingCentre: SIMD3<Float>(58, 0, -118),
-            counter: SIMD3<Float>(58, 0, -108.4),
+            buildingCentre: SIMD3<Float>(58, 0, -138),
+            counter: SIMD3<Float>(58, 0, -124.5),
             yaw: 0, district: .diningRow),
         CityVenueSpot(
             id: "arena", name: "Velvet Arena", prompt: "Buy Ticket",
@@ -134,77 +192,145 @@ enum CityMap {
 
     static let pins: [CityPin] = [
         CityPin(id: "club", name: "Velvet Club",
-                position: SIMD3<Float>(0, 0, -3), kind: .club),
+                position: SIMD3<Float>(0, 0, -8), kind: .club),
         CityPin(id: "stadium", name: "Stadium",
                 position: SIMD3<Float>(206, 0, -128), kind: .stadium),
         CityPin(id: "cafe", name: "Cafe",
-                position: SIMD3<Float>(-48, 0, -118), kind: .cafe),
+                position: SIMD3<Float>(-52, 0, -138), kind: .cafe),
         CityPin(id: "restaurant", name: "Restaurant",
-                position: SIMD3<Float>(8, 0, -148), kind: .restaurant),
+                position: SIMD3<Float>(4, 0, -146), kind: .restaurant),
         CityPin(id: "fastFood", name: "Fast Food",
-                position: SIMD3<Float>(58, 0, -118), kind: .fastFood),
-        CityPin(id: "plaza", name: "Plaza",
-                position: SIMD3<Float>(4, 0, 58), kind: .plaza)
+                position: SIMD3<Float>(58, 0, -138), kind: .fastFood),
+        CityPin(id: "plaza", name: "Park",
+                position: SIMD3<Float>(4, 0, 74), kind: .plaza),
+        CityPin(id: "beach", name: "Beach",
+                position: SIMD3<Float>(0, 0, 176), kind: .beach)
     ]
 
     static let signposts: [CitySignpost] = [
-        CitySignpost(position: SIMD3<Float>(-40, 0, -10),
-                     yaw: 0, title: "DINING ROW"),
-        CitySignpost(position: SIMD3<Float>(40, 0, -10),
+        CitySignpost(position: SIMD3<Float>(-42, 0, -8),
+                     yaw: 0, title: "DINING PLAZA"),
+        CitySignpost(position: SIMD3<Float>(42, 0, -8),
                      yaw: 0, title: "STADIUM"),
-        CitySignpost(position: SIMD3<Float>(-8, 0, 20),
-                     yaw: Float.pi, title: "CENTRAL PLAZA"),
-        CitySignpost(position: SIMD3<Float>(-120, 0, 20),
-                     yaw: Float.pi, title: "MOTOR ROW"),
-        CitySignpost(position: SIMD3<Float>(120, 0, 20),
-                     yaw: Float.pi, title: "STYLE DISTRICT"),
+        CitySignpost(position: SIMD3<Float>(-8, 0, 28),
+                     yaw: Float.pi, title: "PALMS PARK"),
+        CitySignpost(position: SIMD3<Float>(-128, 0, 28),
+                     yaw: Float.pi, title: "DOWNTOWN"),
+        CitySignpost(position: SIMD3<Float>(128, 0, 28),
+                     yaw: Float.pi, title: "STYLE ROW"),
         CitySignpost(position: SIMD3<Float>(160, 0, -90),
-                     yaw: -Float.pi / 2, title: "VELVET ARENA")
+                     yaw: -Float.pi / 2, title: "VELVET ARENA"),
+        CitySignpost(position: SIMD3<Float>(8, 0, 150),
+                     yaw: Float.pi, title: "BEACHFRONT")
     ]
 
-    /// Overlapping rectangles covering every avenue,
-    /// plaza, patio and district lot the player can
-    /// walk or drive. Original boulevard areas stay.
+    /// East-west avenues. Boulevard is the 4-lane strip.
+    static let eastWestRoads: [CityRect] = [
+        boulevard,
+        CityRect(minX: -248, maxX: 248, minZ: -172, maxZ: -156),
+        CityRect(minX: -244, maxX: 244, minZ: -100, maxZ: -86),
+        CityRect(minX: -244, maxX: 244, minZ: 88, maxZ: 102),
+        CityRect(minX: -248, maxX: 248, minZ: 140, maxZ: 154)
+    ]
+
+    /// North-south avenues, 2-lane with sidewalks.
+    static let northSouthCentres: [Float] = [
+        -220, -140, -60, 22, 102, 182, 236
+    ]
+    static let northSouthHalfWidth: Float = 7.2
+
+    static let lots: [CityLot] = [
+        // Velvet Club set back behind a red-carpet forecourt
+        CityLot(minX: -16, maxX: 16, minZ: -28, maxZ: -8.4,
+                height: 14, style: .club),
+        // Strip deco blocks, generous sidewalk setbacks
+        CityLot(minX: -118, maxX: -78, minZ: -30, maxZ: -10,
+                height: 16, style: .deco),
+        CityLot(minX: -70, maxX: -28, minZ: -30, maxZ: -10,
+                height: 13, style: .deco),
+        CityLot(minX: 28, maxX: 68, minZ: -30, maxZ: -10,
+                height: 15, style: .deco),
+        CityLot(minX: 76, maxX: 118, minZ: -30, maxZ: -10,
+                height: 12, style: .deco),
+        CityLot(minX: -118, maxX: -78, minZ: 32, maxZ: 54,
+                height: 11, style: .deco),
+        CityLot(minX: 76, maxX: 118, minZ: 32, maxZ: 54,
+                height: 12, style: .deco),
+        CityLot(minX: -200, maxX: -158, minZ: -30, maxZ: -10,
+                height: 14, style: .deco),
+        CityLot(minX: 158, maxX: 200, minZ: -30, maxZ: -10,
+                height: 13, style: .deco),
+        CityLot(minX: -200, maxX: -158, minZ: 32, maxZ: 54,
+                height: 10, style: .brick),
+        CityLot(minX: 158, maxX: 200, minZ: 32, maxZ: 54,
+                height: 11, style: .brick),
+        // Downtown towers with podium gaps
+        CityLot(minX: -118, maxX: -78, minZ: -76, maxZ: -48,
+                height: 34, style: .downtown),
+        CityLot(minX: -28, maxX: 8, minZ: -76, maxZ: -50,
+                height: 42, style: .downtown),
+        CityLot(minX: 48, maxX: 86, minZ: -76, maxZ: -48,
+                height: 30, style: .downtown),
+        CityLot(minX: -118, maxX: -78, minZ: -148, maxZ: -112,
+                height: 22, style: .downtown),
+        CityLot(minX: 92, maxX: 128, minZ: -148, maxZ: -112,
+                height: 20, style: .downtown),
+        // Dining plaza buildings sit behind the courtyard
+        CityLot(minX: -68, maxX: -36, minZ: -152, maxZ: -132,
+                height: 9, style: .venue),
+        CityLot(minX: -12, maxX: 20, minZ: -160, maxZ: -140,
+                height: 11, style: .venue),
+        CityLot(minX: 42, maxX: 74, minZ: -152, maxZ: -132,
+                height: 8.5, style: .venue),
+        // Arena bowl
+        CityLot(minX: 186, maxX: 236, minZ: -156, maxZ: -104,
+                height: 18, style: .venue),
+        // Outer neighbourhood blocks
+        CityLot(minX: -200, maxX: -158, minZ: -148, maxZ: -112,
+                height: 12, style: .brick),
+        CityLot(minX: 158, maxX: 196, minZ: 112, maxZ: 132,
+                height: 10, style: .brick),
+        CityLot(minX: -200, maxX: -158, minZ: 112, maxZ: 132,
+                height: 11, style: .brick),
+        CityLot(minX: -118, maxX: -78, minZ: 112, maxZ: 132,
+                height: 10, style: .deco),
+        CityLot(minX: 76, maxX: 118, minZ: 112, maxZ: 132,
+                height: 12, style: .deco),
+        CityLot(minX: -200, maxX: -158, minZ: -76, maxZ: -48,
+                height: 13, style: .brick),
+        CityLot(minX: 128, maxX: 164, minZ: -76, maxZ: -48,
+                height: 14, style: .downtown)
+    ]
+
+    /// Land the player can walk: roads, sidewalks, park,
+    /// dining court, beach and promenade. Ocean stays out.
     static let walkAreas: [WalkArea] = {
         var areas: [WalkArea] = [
-            WalkArea(minX: -260, maxX: 260, minZ: -8.0, maxZ: 16.0),
-            WalkArea(minX: -245.4, maxX: 259.4, minZ: -3.4, maxZ: 12.4),
-            WalkArea(minX: -236, maxX: 236, minZ: -108, maxZ: -84),
-            WalkArea(minX: -252, maxX: 252, minZ: -180, maxZ: -156),
-            WalkArea(minX: -236, maxX: 236, minZ: 80, maxZ: 104),
-            WalkArea(minX: -252, maxX: 252, minZ: 152, maxZ: 176),
-            WalkArea(minX: -36, maxX: 44, minZ: 20, maxZ: 96),
-            WalkArea(minX: -72, maxX: -24, minZ: -130, maxZ: -84),
-            WalkArea(minX: -18, maxX: 34, minZ: -160, maxZ: -108),
-            WalkArea(minX: 34, maxX: 82, minZ: -130, maxZ: -84),
+            WalkArea(minX: -258, maxX: 258, minZ: -9.7, maxZ: 24.0),
+            WalkArea(minX: -252, maxX: 252, minZ: -176, maxZ: -152),
+            WalkArea(minX: -248, maxX: 248, minZ: -104, maxZ: -82),
+            WalkArea(minX: -248, maxX: 248, minZ: 84, maxZ: 106),
+            WalkArea(minX: -252, maxX: 252, minZ: 136, maxZ: 186),
+            WalkArea(minX: park.minX, maxX: park.maxX,
+                     minZ: park.minZ, maxZ: park.maxZ),
+            WalkArea(minX: diningCourt.minX, maxX: diningCourt.maxX,
+                     minZ: diningCourt.minZ, maxZ: diningCourt.maxZ),
+            WalkArea(minX: downtownPlaza.minX, maxX: downtownPlaza.maxX,
+                     minZ: downtownPlaza.minZ, maxZ: downtownPlaza.maxZ),
             WalkArea(minX: 148, maxX: 250, minZ: -168, maxZ: -64),
-            WalkArea(minX: -210, maxX: -36, minZ: 108, maxZ: 204),
-            WalkArea(minX: 44, maxX: 210, minZ: 108, maxZ: 204)
+            WalkArea(minX: -210, maxX: -70, minZ: 108, maxZ: 136),
+            WalkArea(minX: 70, maxX: 210, minZ: 108, maxZ: 136)
         ]
-        let northSouth: [(Float, Float)] = [
-            (-224, -212), (-212, -188), (-144, -132),
-            (-132, -108), (-68, -48), (-64, -52),
-            (-48, -28), (28, 48), (32, 44), (70, 82),
-            (108, 132), (112, 124), (150, 162),
-            (188, 212), (192, 204), (230, 242)
-        ]
-        for span in northSouth {
+        for centre in northSouthCentres {
             areas.append(WalkArea(
-                minX: span.0, maxX: span.1,
-                minZ: -180, maxZ: 176))
+                minX: centre - northSouthHalfWidth - 3.4,
+                maxX: centre + northSouthHalfWidth + 3.4,
+                minZ: -176, maxZ: 168))
         }
-        areas.append(contentsOf: [
-            WalkArea(minX: -69.4, maxX: -46.6, minZ: 22.4, maxZ: 33.4),
-            WalkArea(minX: -149.4, maxX: -126.6, minZ: 22.4, maxZ: 33.4),
-            WalkArea(minX: -229.4, maxX: -206.6, minZ: 22.4, maxZ: 33.4)
-        ])
         return areas
     }()
 
-    /// Building, fountain, stadium, counter and railing
-    /// footprints for the expanded districts. Boulevard
-    /// USDZ furniture stays in VenueLayout.
-    static let expansionColliders: [Collider] = {
+    static let worldColliders: [Collider] = {
         var boxes: [Collider] = []
         func box(_ minX: Float, _ maxX: Float,
                  _ minZ: Float, _ maxZ: Float) {
@@ -215,62 +341,27 @@ enum CityMap {
             boxes.append(.circle(x: x, z: z, radius: radius))
         }
 
-        // Dining Row venues
-        box(-64, -32, -132, -112)
-        box(-50.6, -45.4, -109.2, -107.6)
-        box(-6, 22, -162, -140)
-        box(5.4, 10.6, -137.4, -135.8)
-        box(42, 74, -132, -112)
-        box(55.4, 60.6, -109.2, -107.6)
-
-        // Stadium bowl and booth
-        box(186, 236, -156, -104)
+        for lot in lots {
+            box(lot.minX, lot.maxX, lot.minZ, lot.maxZ)
+        }
+        for venue in venues where venue.id != "arena" {
+            box(venue.counter.x - 2.6, venue.counter.x + 2.6,
+                venue.counter.z - 0.7, venue.counter.z + 0.7)
+        }
         box(172.4, 179.6, -87.4, -84.6)
+        disc(plazaDanceCentre.x, plazaDanceCentre.z, 3.2)
         disc(168, -150, 1.1)
         disc(238, -150, 1.1)
         disc(168, -108, 1.1)
         disc(238, -108, 1.1)
-
-        // Central plaza fountain and trees
-        disc(4, 58, 3.1)
-        disc(-18, 40, 0.7)
-        disc(26, 40, 0.7)
-        disc(-18, 78, 0.7)
-        disc(26, 78, 0.7)
-        box(-8.2, -5.8, 46.2, 47.0)
-        box(13.8, 16.2, 46.2, 47.0)
-        box(-8.2, -5.8, 68.8, 69.6)
-        box(13.8, 16.2, 68.8, 69.6)
-
-        // Motor Row and Style District shells
-        box(-196, -156, 124, 148)
-        box(-148, -108, 124, 148)
-        box(-196, -156, 180, 200)
-        box(-100, -60, 180, 200)
-        box(64, 104, 124, 148)
-        box(116, 156, 124, 148)
-        box(64, 104, 180, 200)
-        box(164, 200, 180, 200)
-
-        // Extra dining and ring blocks so streets read solid
-        box(-196, -156, -148, -124)
-        box(-100, -72, -148, -124)
-        box(88, 128, -148, -124)
-        box(-196, -156, -204, -184)
-        box(88, 128, -204, -184)
-        box(-196, -148, 40, 68)
-        box(88, 136, 40, 68)
-
-        // Signpost poles
         for post in signposts {
             disc(post.position.x, post.position.z, 0.22)
         }
 
-        // True outer railings, inset from the map edge
         let railMinX = minX + railingInset
         let railMaxX = maxX - railingInset
         let railMinZ = minZ + railingInset
-        let railMaxZ = maxZ - railingInset
+        let railMaxZ = ocean.minZ - 0.4
         box(railMinX - 0.35, railMaxX + 0.35,
             railMinZ - 0.35, railMinZ + 0.35)
         box(railMinX - 0.35, railMaxX + 0.35,
@@ -282,42 +373,107 @@ enum CityMap {
         return boxes
     }()
 
-    /// Lamp and venue accent anchors for the relocating
-    /// light pool. Heads stay emissive; these are only
-    /// candidate world positions.
+    static let expansionColliders: [Collider] = worldColliders
+
+    /// Camera boom treats every building lot as solid so
+    /// the lens never enters a facade or alley wall.
+    static let cameraBlockers: [Collider] = {
+        lots.map {
+            .box(minX: $0.minX, maxX: $0.maxX,
+                 minZ: $0.minZ, maxZ: $0.maxZ)
+        }
+    }()
+
     static let lightAnchors: [SIMD3<Float>] = {
         var anchors: [SIMD3<Float>] = []
         var x: Float = -248
         while x <= 248 {
-            anchors.append(SIMD3<Float>(x, 5.4, 4.25))
-            anchors.append(SIMD3<Float>(x + 6, 5.4, 9.75))
-            anchors.append(SIMD3<Float>(x, 5.4, -96))
-            anchors.append(SIMD3<Float>(x, 5.4, 92))
-            anchors.append(SIMD3<Float>(x, 5.4, -168))
-            anchors.append(SIMD3<Float>(x, 5.4, 164))
-            x += 16
+            anchors.append(SIMD3<Float>(x, 5.4, 1.2))
+            anchors.append(SIMD3<Float>(x + 8, 5.4, 20.4))
+            anchors.append(SIMD3<Float>(x, 5.4, -93))
+            anchors.append(SIMD3<Float>(x, 5.4, 95))
+            anchors.append(SIMD3<Float>(x, 5.4, -164))
+            anchors.append(SIMD3<Float>(x, 5.4, 147))
+            x += 18
         }
         for venue in venues {
             anchors.append(SIMD3<Float>(
                 venue.counter.x, 3.4, venue.counter.z))
         }
-        anchors.append(SIMD3<Float>(4, 4.2, 58))
+        anchors.append(SIMD3<Float>(4, 4.2, 74))
         anchors.append(SIMD3<Float>(168, 16, -150))
         anchors.append(SIMD3<Float>(238, 16, -108))
         return anchors
     }()
 
+    static func isRoad(x: Float, z: Float) -> Bool {
+        for road in eastWestRoads where road.contains(x: x, z: z) {
+            return true
+        }
+        if z > -176 && z < 168 {
+            for centre in northSouthCentres
+            where abs(x - centre) <= northSouthHalfWidth {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func isSidewalk(x: Float, z: Float) -> Bool {
+        if isRoad(x: x, z: z) || isOcean(x: x, z: z) { return false }
+        if boulevardNorthWalk.contains(x: x, z: z)
+            || boulevardSouthWalk.contains(x: x, z: z)
+            || promenade.contains(x: x, z: z) {
+            return true
+        }
+        for road in eastWestRoads {
+            if x >= road.minX && x <= road.maxX
+                && z >= road.minZ - 3.6 && z <= road.maxZ + 3.6 {
+                return true
+            }
+        }
+        if z > -176 && z < 168 {
+            for centre in northSouthCentres
+            where abs(x - centre) <= northSouthHalfWidth + 3.4 {
+                return true
+            }
+        }
+        return park.contains(x: x, z: z)
+            || diningCourt.contains(x: x, z: z)
+            || downtownPlaza.contains(x: x, z: z)
+    }
+
+    static func isOcean(x: Float, z: Float) -> Bool {
+        ocean.contains(x: x, z: z)
+    }
+
+    static func isBeach(x: Float, z: Float) -> Bool {
+        beach.contains(x: x, z: z)
+    }
+
+    static func isPark(x: Float, z: Float) -> Bool {
+        park.contains(x: x, z: z)
+    }
+
     static func district(at position: SIMD3<Float>) -> CityDistrict {
+        if position.z >= 156 { return .beachfront }
+        if position.z > 136 { return .southRing }
         if position.z < -150 { return .northRing }
-        if position.z > 150 { return .southRing }
         if position.x > 148 && position.z < -60 { return .stadium }
-        if position.z < -70 { return .diningRow }
-        if position.z > 108 && position.x < 0 { return .motorRow }
-        if position.z > 108 { return .styleDistrict }
-        if position.z > 20 && position.z < 100
-            && position.x > -40 && position.x < 50 {
+        if diningCourt.contains(x: position.x, z: position.z)
+            || position.z < -108 {
+            return .diningRow
+        }
+        if downtownPlaza.contains(x: position.x, z: position.z)
+            || (position.z < -36 && position.z > -86
+                && abs(position.x) < 90) {
+            return .downtown
+        }
+        if park.contains(x: position.x, z: position.z) {
             return .plaza
         }
+        if position.z > 108 && position.x < 0 { return .motorRow }
+        if position.z > 108 { return .styleDistrict }
         return .boulevard
     }
 

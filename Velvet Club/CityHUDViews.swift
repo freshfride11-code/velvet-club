@@ -139,15 +139,39 @@ struct CityMinimapView: View {
     }
 
     private func drawMap(context: GraphicsContext, size: CGSize) {
-        let boulevard = CGRect(
-            x: 0, y: size.height * 0.46,
-            width: size.width, height: size.height * 0.08)
-        context.fill(Path(boulevard), with: .color(.white.opacity(0.18)))
+        context.fill(
+            Path(CGRect(origin: .zero, size: size)),
+            with: .color(Color(red: 0.18, green: 0.20, blue: 0.18)))
+        fillWorldRect(CityMap.ocean, context: context, size: size,
+                      color: Color(red: 0.12, green: 0.38, blue: 0.58))
+        fillWorldRect(CityMap.beach, context: context, size: size,
+                      color: Color(red: 0.82, green: 0.74, blue: 0.50))
+        fillWorldRect(CityMap.park, context: context, size: size,
+                      color: Color(red: 0.28, green: 0.50, blue: 0.28))
+        fillWorldRect(CityMap.diningCourt, context: context, size: size,
+                      color: Color(red: 0.42, green: 0.36, blue: 0.30))
+        for road in CityMap.eastWestRoads {
+            fillWorldRect(road, context: context, size: size,
+                          color: Color(red: 0.38, green: 0.38, blue: 0.40))
+        }
+        for centre in CityMap.northSouthCentres {
+            fillWorldRect(
+                CityRect(
+                    minX: centre - CityMap.northSouthHalfWidth,
+                    maxX: centre + CityMap.northSouthHalfWidth,
+                    minZ: -176, maxZ: 168),
+                context: context, size: size,
+                color: Color(red: 0.36, green: 0.36, blue: 0.38))
+        }
+        for lot in CityMap.lots {
+            fillWorldRect(
+                CityRect(minX: lot.minX, maxX: lot.maxX,
+                         minZ: lot.minZ, maxZ: lot.maxZ),
+                context: context, size: size,
+                color: Color(red: 0.55, green: 0.48, blue: 0.50))
+        }
         for pin in CityMap.pins {
-            let n = CityMap.normalised(pin.position)
-            let point = CGPoint(
-                x: CGFloat(n.x) * size.width,
-                y: CGFloat(n.y) * size.height)
+            let point = mapPoint(pin.position, size: size)
             let rect = CGRect(x: point.x - 3.5, y: point.y - 3.5,
                               width: 7, height: 7)
             context.fill(Path(ellipseIn: rect),
@@ -157,27 +181,64 @@ struct CityMinimapView: View {
             let target = viewModel.delivery.carrying
                 ? viewModel.delivery.dropoffPosition
                 : CityMap.deliveryPickup
-            let n = CityMap.normalised(target)
-            let point = CGPoint(
-                x: CGFloat(n.x) * size.width,
-                y: CGFloat(n.y) * size.height)
+            let point = mapPoint(target, size: size)
             let rect = CGRect(x: point.x - 4, y: point.y - 4,
                               width: 8, height: 8)
             context.stroke(Path(ellipseIn: rect),
                            with: .color(.yellow), lineWidth: 1.5)
         }
-        let player = CityMap.normalised(viewModel.playerMapPosition)
-        let px = CGFloat(player.x) * size.width
-        let py = CGFloat(player.y) * size.height
-        var heading = Path()
-        heading.move(to: CGPoint(x: px, y: py))
-        let yaw = viewModel.playerMapYaw
-        heading.addLine(to: CGPoint(
-            x: px + CGFloat(sin(yaw)) * 10,
-            y: py + CGFloat(cos(yaw)) * 10))
-        context.stroke(heading, with: .color(.white), lineWidth: 2)
-        let dot = CGRect(x: px - 3, y: py - 3, width: 6, height: 6)
-        context.fill(Path(ellipseIn: dot), with: .color(.pink))
+        let player = mapPoint(viewModel.playerMapPosition, size: size)
+        let yaw = viewModel.cameraMapYaw
+        var cone = Path()
+        cone.move(to: player)
+        cone.addLine(to: CGPoint(
+            x: player.x + CGFloat(sin(yaw - 0.45)) * 16,
+            y: player.y + CGFloat(cos(yaw - 0.45)) * 16))
+        cone.addLine(to: CGPoint(
+            x: player.x + CGFloat(sin(yaw + 0.45)) * 16,
+            y: player.y + CGFloat(cos(yaw + 0.45)) * 16))
+        cone.closeSubpath()
+        context.fill(cone, with: .color(.white.opacity(0.22)))
+        var arrow = Path()
+        let tip = CGPoint(
+            x: player.x + CGFloat(sin(viewModel.playerMapYaw)) * 8,
+            y: player.y + CGFloat(cos(viewModel.playerMapYaw)) * 8)
+        let left = CGPoint(
+            x: player.x + CGFloat(sin(viewModel.playerMapYaw + 2.5)) * 5,
+            y: player.y + CGFloat(cos(viewModel.playerMapYaw + 2.5)) * 5)
+        let right = CGPoint(
+            x: player.x + CGFloat(sin(viewModel.playerMapYaw - 2.5)) * 5,
+            y: player.y + CGFloat(cos(viewModel.playerMapYaw - 2.5)) * 5)
+        arrow.move(to: tip)
+        arrow.addLine(to: left)
+        arrow.addLine(to: right)
+        arrow.closeSubpath()
+        context.fill(arrow, with: .color(.white))
+    }
+
+    private func fillWorldRect(
+        _ rect: CityRect,
+        context: GraphicsContext,
+        size: CGSize,
+        color: Color
+    ) {
+        let a = CityMap.normalised(
+            SIMD3<Float>(rect.minX, 0, rect.minZ))
+        let b = CityMap.normalised(
+            SIMD3<Float>(rect.maxX, 0, rect.maxZ))
+        let box = CGRect(
+            x: CGFloat(min(a.x, b.x)) * size.width,
+            y: CGFloat(min(a.y, b.y)) * size.height,
+            width: CGFloat(abs(b.x - a.x)) * size.width,
+            height: CGFloat(abs(b.y - a.y)) * size.height)
+        context.fill(Path(box), with: .color(color))
+    }
+
+    private func mapPoint(_ position: SIMD3<Float>, size: CGSize) -> CGPoint {
+        let n = CityMap.normalised(position)
+        return CGPoint(
+            x: CGFloat(n.x) * size.width,
+            y: CGFloat(n.y) * size.height)
     }
 
     private func pinColor(_ kind: CityPinKind) -> Color {
@@ -188,6 +249,7 @@ struct CityMinimapView: View {
         case .restaurant: return .red
         case .fastFood: return .mint
         case .plaza: return .cyan
+        case .beach: return Color(red: 0.95, green: 0.82, blue: 0.42)
         }
     }
 }
@@ -566,7 +628,7 @@ struct CityMapOverlay: View {
                 CityMinimapView(
                     viewModel: viewModel, expanded: true,
                     onTap: onClose)
-                Text("Club, Stadium, Cafe, Restaurant, Fast Food, Plaza")
+                Text("Club, Arena, Dining Plaza, Park, Beach")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.8))
                 Button("Close", action: onClose)

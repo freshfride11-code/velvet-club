@@ -293,6 +293,7 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var delivery: DeliveryRun = DeliveryRun()
     @Published var playerMapPosition = SIMD3<Float>(0, 0, 1.5)
     @Published var playerMapYaw: Float = .pi
+    @Published var cameraMapYaw: Float = 0
     @Published var showCityMap: Bool = false
     @Published var cityClockTime: String = ""
     @Published var cityClockPhase: String = ""
@@ -505,8 +506,16 @@ final class GameViewModel: NSObject, ObservableObject {
     private var playerPosition = ClubLayout.playerSpawn
     private var playerYaw: Float = .pi
     private var cameraYaw: Float = 0
-    private var cameraPitch: Float = 0.42
-    private let moveSpeed: Float = 3.4
+    private var cameraPitch: Float = CityCamera.defaultPitch
+    private let moveSpeed: Float = 4.6
+    private var walkSpeedCurrent: Float = 0
+    private var cameraSmoothedPosition = SIMD3<Float>(0, 2.15, 6)
+    private var cameraSmoothedTarget = SIMD3<Float>(0, 1.45, 0)
+    private var cameraLiveForward = SIMD3<Float>(0, 0, -1)
+    private var cameraLiveRight = SIMD3<Float>(1, 0, 0)
+    private var lastCameraDt: Float = 1.0 / 30.0
+    private var cameraSnapNext = true
+    private var orbitIdleSeconds: Float = 10
     private var isPlayerMoving = false
     private var seatedSeat: VenueLayout.Seat?
     private var standPosition = ClubLayout.playerSpawn
@@ -705,11 +714,7 @@ final class GameViewModel: NSObject, ObservableObject {
             angle: playerYaw, axis: SIMD3<Float>(0, 1, 0))
         root.addChild(playerRig.root)
 
-        let marker = AvatarFactory.makePlayerMarker(
-            color: UIColor(red: 1.0, green: 0.80, blue: 0.25, alpha: 1))
-        marker.position = SIMD3<Float>(playerPosition.x, 0.06, playerPosition.z)
-        root.addChild(marker)
-        playerMarker = marker
+        playerMarker = nil
 
         // Saved look on the capsule right away. The USDZ
         // player gets the same tint when it swaps in.
@@ -1633,18 +1638,23 @@ final class GameViewModel: NSObject, ObservableObject {
 
     func orbitCamera(deltaX: Float, deltaY: Float) {
         cameraYaw -= deltaX * 0.005
-        // Pitch limits keep the camera above the floor and
-        // below the ceiling at every orbit angle
-        cameraPitch = min(max(cameraPitch + deltaY * 0.004, 0.16), 0.92)
+        // Gentle pitch band: over-the-shoulder, never top-down.
+        let maxPitch = currentVenue == .street
+            ? CityCamera.maxPitch : Float(0.62)
+        cameraPitch = min(max(cameraPitch + deltaY * 0.0035,
+                              CityCamera.minPitch),
+                          maxPitch)
+        orbitIdleSeconds = 0
     }
 
-    /// Default third-person: behind the player, pitch 0.42,
+    /// Default third-person: behind the player, pitch 0.20,
     /// full venue distance. Sit and stand always return here
     /// so the low close back-of-head shot never sticks.
     private func restoreCleanThirdPersonCamera() {
         let facing = isDriving ? playerCar.driverYaw : playerYaw
         cameraYaw = facing + .pi
-        cameraPitch = 0.42
+        cameraPitch = CityCamera.defaultPitch
+        cameraSnapNext = true
     }
 
     func startDance() {
@@ -2012,6 +2022,8 @@ final class GameViewModel: NSObject, ObservableObject {
         // dt clamp: never simulate more than 1/20 s in
         // one step, so a hitch cannot tunnel movement.
         let dt = Float(min(rawDt, 1.0 / 20.0))
+        lastCameraDt = dt
+        orbitIdleSeconds += dt
         elapsed += dt
         PerformanceGovernor.shared.tickNominalHold()
         applyFrameRateCap()
@@ -2073,6 +2085,7 @@ final class GameViewModel: NSObject, ObservableObject {
             cityEnvironment.atmosphere, force: false)
         playerMapPosition = playerPosition
         playerMapYaw = playerYaw
+        cameraMapYaw = cameraYaw
         updatePlayer(dt: dt)
         updateNPCs(dt: dt)
         updateEffects()
@@ -2145,8 +2158,6 @@ final class GameViewModel: NSObject, ObservableObject {
                 seat.position.x, rootY, seat.position.z)
             playerRig.root.orientation = simd_quatf(
                 angle: seat.yaw, axis: SIMD3<Float>(0, 1, 0))
-            playerMarker?.position = SIMD3<Float>(
-                seat.position.x, 0.06, seat.position.z)
             return
         }
         if previewMode {
@@ -2159,15 +2170,22 @@ final class GameViewModel: NSObject, ObservableObject {
                 playerPosition.x, 0, playerPosition.z)
             playerRig.root.orientation = simd_quatf(
                 angle: playerYaw, axis: SIMD3<Float>(0, 1, 0))
-            playerMarker?.position = SIMD3<Float>(
-                playerPosition.x, 0.06, playerPosition.z)
             return
         }
-        let forward = SIMD3<Float>(-sin(cameraYaw), 0, -cos(cameraYaw))
-        let right = SIMD3<Float>(cos(cameraYaw), 0, -sin(cameraYaw))
-        let move = right * stickVector.x + forward * (-stickVector.y)
+        let axes = CityCamera.horizontalAxes(
+            cameraPosition: cameraSmoothedPosition,
+            lookTarget: cameraSmoothedTarget,
+            fallbackYaw: cameraYaw)
+        cameraLiveForward = axes.forward
+        cameraLiveRight = axes.right
+        let move = cameraLiveRight * stickVector.x
+            + cameraLiveForward * (-stickVector.y)
         let length = simd_length(move)
         isPlayerMoving = length > 0.05
+        let wantedSpeed = isPlayerMoving
+            ? moveSpeed * min(length, 1) : 0
+        walkSpeedCurrent += (wantedSpeed - walkSpeedCurrent)
+            * (1 - exp(-9 * dt))
         if isPlayerMoving {
             let direction = move / max(length, 1)
             // Substepped capsule move: walls, tables,
@@ -2175,12 +2193,16 @@ final class GameViewModel: NSObject, ObservableObject {
             // push-out slides along them.
             playerPosition = currentLayout.move(
                 from: playerPosition,
-                delta: direction * moveSpeed * dt
-                    * min(length, 1),
+                delta: direction * walkSpeedCurrent * dt,
                 people: peoplePositions(),
                 extraColliders: currentVenue == .street
                     ? streetExtraColliders() : [])
-            playerYaw = atan2(direction.x, direction.z)
+            let targetYaw = atan2(direction.x, direction.z)
+            playerYaw = CityCamera.dampAngle(
+                current: playerYaw, target: targetYaw,
+                dt: dt, rate: 11)
+        } else {
+            walkSpeedCurrent = 0
         }
 
         // Dance clip unloads once the dance is over.
@@ -2219,9 +2241,6 @@ final class GameViewModel: NSObject, ObservableObject {
             playerPosition.z)
         playerRig.root.orientation = simd_quatf(
             angle: yaw, axis: SIMD3<Float>(0, 1, 0))
-        playerMarker?.position = SIMD3<Float>(
-            playerPosition.x, groundY + 0.06,
-            playerPosition.z)
     }
 
     /// NPC behaviour: dance floor regulars dance, everyone
@@ -2623,65 +2642,85 @@ final class GameViewModel: NSObject, ObservableObject {
         }
     }
 
-    /// Third person camera: orbit behind the player, clamped
-    /// inside the room shell and above the floor at all times.
-    /// Near a wall the clamp lifts the shot instead of
-    /// dropping into a close low angle behind the back.
+    /// Third person camera: GTA over-the-shoulder boom,
+    /// orbit behind the player, pulled in along the 3D
+    /// boom when a wall is in the way. Never lifts into
+    /// a bird's-eye shot and never clips building backs.
     private func updateCamera() {
         guard let camera else { return }
-        // Creator preview moves in close so the look fills
-        // the top half of the screen above the sheet.
         let layout = currentLayout
+        let dt = lastCameraDt
         if isDriving {
-            // Chase camera: eases in behind the car and
-            // looks ahead of the nose. Drag still orbits,
-            // then the follow pulls it back behind.
             let desiredYaw = -playerCar.heading - .pi / 2
-            var delta = desiredYaw - cameraYaw
-            while delta > .pi { delta -= 2 * .pi }
-            while delta < -.pi { delta += 2 * .pi }
-            cameraYaw += delta * 0.045
-            cameraPitch += (0.34 - cameraPitch) * 0.05
+            cameraYaw = CityCamera.dampAngle(
+                current: cameraYaw, target: desiredYaw,
+                dt: dt, rate: 3.2)
+            cameraPitch = CityCamera.dampAngle(
+                current: cameraPitch,
+                target: 0.22, dt: dt, rate: 3.0)
+        } else if currentVenue == .street, isPlayerMoving,
+                  orbitIdleSeconds > 1.1, !previewMode {
+            let followYaw = playerYaw + .pi
+            cameraYaw = CityCamera.dampAngle(
+                current: cameraYaw, target: followYaw,
+                dt: dt, rate: 1.6)
         }
-        let distance = previewMode ? Float(3.4)
-            : isDriving ? Float(11.5) : layout.cameraDistance
-        let pitch = previewMode ? Float(0.22) : cameraPitch
+        let distance = previewMode ? CityCamera.previewDistance
+            : isDriving ? CityCamera.driveDistance
+            : (currentVenue == .street
+               ? CityCamera.streetDistance
+               : layout.cameraDistance)
+        let pitch = previewMode ? Float(0.18) : cameraPitch
         let targetY: Float = previewMode ? 1.15
-            : isSeated ? 1.22 : 1.45
-        let lookAhead = isDriving
-            ? playerCar.forward * 2.2 : SIMD3<Float>.zero
-        let target = SIMD3<Float>(
-            playerPosition.x + lookAhead.x, targetY,
-            playerPosition.z + lookAhead.z)
-        let offset = SIMD3<Float>(
-            sin(cameraYaw) * cos(pitch),
-            sin(pitch),
-            cos(cameraYaw) * cos(pitch)) * distance
-        var position = target + offset
-        position.x = min(max(position.x, layout.cameraMinX),
-                         layout.cameraMaxX)
-        position.z = min(max(position.z, layout.cameraMinZ),
-                         layout.cameraMaxZ)
-        position.y = min(max(position.y, layout.cameraMinY),
-                         layout.cameraMaxY)
-        position = clearCameraBoom(target: target, desired: position)
-        position.x = min(max(position.x, layout.cameraMinX),
-                         layout.cameraMaxX)
-        position.z = min(max(position.z, layout.cameraMinZ),
-                         layout.cameraMaxZ)
-        position.y = min(max(position.y, layout.cameraMinY),
-                         layout.cameraMaxY)
-        // Wall clamp used to pin the camera a metre behind
-        // the player after sit/stand near a sofa. Keep a
-        // readable third-person distance by lifting the shot.
-        let flat = SIMD2<Float>(position.x - target.x,
-                                position.z - target.z)
-        let flatDistance = simd_length(flat)
-        let minDistance: Float = previewMode ? 2.2 : 4.4
-        if flatDistance < minDistance {
-            position.y = min(layout.cameraMaxY,
-                             max(position.y, targetY + 2.6))
+            : isSeated ? 1.22 : 1.48
+        var lookAhead = SIMD3<Float>.zero
+        if isDriving {
+            lookAhead = playerCar.forward * 2.4
+        } else if currentVenue == .street {
+            lookAhead = SIMD3<Float>(
+                -sin(cameraYaw), 0, -cos(cameraYaw)) * 1.6
         }
+        let pose = CityCamera.desiredPose(
+            player: playerPosition,
+            yaw: cameraYaw,
+            pitch: pitch,
+            distance: distance,
+            lookAhead: lookAhead,
+            targetY: targetY)
+        var position = pose.position
+        var target = pose.target
+        position.x = min(max(position.x, layout.cameraMinX),
+                         layout.cameraMaxX)
+        position.z = min(max(position.z, layout.cameraMinZ),
+                         layout.cameraMaxZ)
+        position.y = min(max(position.y, layout.cameraMinY),
+                         layout.cameraMaxY)
+        if currentVenue == .street {
+            position = CityCamera.resolveBoom(
+                target: target,
+                desired: position,
+                colliders: VenueLayout.streetCameraBlockers)
+        }
+        position.x = min(max(position.x, layout.cameraMinX),
+                         layout.cameraMaxX)
+        position.z = min(max(position.z, layout.cameraMinZ),
+                         layout.cameraMaxZ)
+        position.y = min(max(position.y, layout.cameraMinY),
+                         min(layout.cameraMaxY, targetY + 2.4))
+        if cameraSnapNext {
+            cameraSmoothedPosition = position
+            cameraSmoothedTarget = target
+            cameraSnapNext = false
+        } else {
+            cameraSmoothedPosition = CityCamera.damp(
+                current: cameraSmoothedPosition,
+                target: position, dt: dt, rate: 14)
+            cameraSmoothedTarget = CityCamera.damp(
+                current: cameraSmoothedTarget,
+                target: target, dt: dt, rate: 16)
+        }
+        position = cameraSmoothedPosition
+        target = cameraSmoothedTarget
         if !position.x.isFinite || !position.y.isFinite
             || !position.z.isFinite
             || !target.x.isFinite || !target.y.isFinite
@@ -2690,54 +2729,13 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         camera.position = position
         camera.look(at: target, from: position, relativeTo: nil)
-    }
-
-    /// Pull the third-person boom toward the player when
-    /// the desired camera sits inside a wall, facade or
-    /// furniture collider. Spawn uses the same path, so
-    /// a door exit never opens with the lens in a wall.
-    private func clearCameraBoom(target: SIMD3<Float>,
-                                 desired: SIMD3<Float>)
-        -> SIMD3<Float> {
-        if !cameraHitsGeometry(desired) { return desired }
-        for step in 1...12 {
-            let t = 1 - Float(step) / 12
-            var sample = target + (desired - target) * t
-            sample.y = desired.y
-            if !cameraHitsGeometry(sample) {
-                return sample
-            }
-        }
-        var fallback = target
-        fallback.y = min(currentLayout.cameraMaxY,
-                         max(desired.y, target.y + 2.4))
-        return fallback
-    }
-
-    private func cameraHitsGeometry(_ position: SIMD3<Float>) -> Bool {
-        let point = SIMD2<Float>(position.x, position.z)
-        if currentVenue == .street {
-            if Collision.cameraBlocked(
-                at: point,
-                colliders: VenueLayout.streetCameraBlockers) {
-                return true
-            }
-            for collider in currentLayout.colliders {
-                if case let .box(minX, maxX, minZ, maxZ) = collider {
-                    let wide = maxX - minX
-                    let deep = maxZ - minZ
-                    if wide >= 3, deep >= 3,
-                       collider.blocks(point, radius: 0.42) {
-                        return true
-                    }
-                }
-            }
-            return false
-        }
-        // Interior walls are the venue camera AABB.
-        // Furniture stays walk-blocking only, so the
-        // boom does not hitch past every stool.
-        return false
+        let axes = CityCamera.horizontalAxes(
+            cameraPosition: position,
+            lookTarget: target,
+            fallbackYaw: cameraYaw)
+        cameraLiveForward = axes.forward
+        cameraLiveRight = axes.right
+        cameraMapYaw = cameraYaw
     }
 
     private func nearestNPC() -> NPC? {
@@ -2900,7 +2898,18 @@ extension GameViewModel {
                 let layout = VenueLayout.layout(for: venue)
                 persistVenueBreadcrumb(
                     "Venue file: \(venue.assetName).usdz")
-                if let model = await AssetLoader.load(
+                if venue == .street {
+                    // Chunks own the open-world dressing.
+                    // The old street USDZ is the cramped
+                    // boulevard from the phone recording,
+                    // so it stays unloaded and hidden.
+                    let holder = Entity()
+                    holder.name = "streetChunkAnchor"
+                    holder.isEnabled = false
+                    root.addChild(holder)
+                    venueHolders[venue] = holder
+                    note = "Velvet City open world"
+                } else if let model = await AssetLoader.load(
                     named: venue.assetName) {
                     // Switch may have been superseded; the
                     // guard at the top already serialises
@@ -3287,15 +3296,13 @@ extension GameViewModel {
         playerYaw = yaw
         // Camera behind the player, facing the way they face
         cameraYaw = yaw + .pi
-        cameraPitch = 0.42
+        cameraPitch = CityCamera.defaultPitch
+        cameraSnapNext = true
         playerRig.setAvatarVisible(true)
-        playerMarker?.isEnabled = true
         stickVector = .zero
         playerRig.root.position = playerPosition
         playerRig.root.orientation = simd_quatf(
             angle: yaw, axis: SIMD3<Float>(0, 1, 0))
-        playerMarker?.position = SIMD3<Float>(
-            playerPosition.x, 0.06, playerPosition.z)
         updateCamera()
     }
 
@@ -3366,7 +3373,14 @@ extension GameViewModel {
         playerCar.root.isEnabled = currentVenue == .street
         cityChunks.root.isEnabled = currentVenue == .street
         for (venue, holder) in venueHolders {
-            holder.isEnabled = venue == currentVenue
+            // Street USDZ is the old cramped boulevard.
+            // Chunks now own the open-world dressing, so
+            // the baked street stays hidden outdoors.
+            if venue == .street {
+                holder.isEnabled = false
+            } else {
+                holder.isEnabled = venue == currentVenue
+            }
         }
         for (npcID, brain) in venueNPCBrains {
             brain.rig.root.isEnabled =
@@ -3939,9 +3953,9 @@ extension GameViewModel {
         playerPosition = playerCar.position
         playerYaw = playerCar.driverYaw
         cameraYaw = -playerCar.heading - .pi / 2
-        cameraPitch = 0.34
+        cameraPitch = 0.22
+        cameraSnapNext = true
         playerRig.setAvatarVisible(true)
-        playerMarker?.isEnabled = true
         showJobBanner(
             "Driving \(ownedCarName). Gas, brake and "
             + "steering on screen, horn and lights too.")
@@ -3980,7 +3994,7 @@ extension GameViewModel {
         playerYaw = playerCar.driverYaw
         playerRig.show(.idle)
         playerRig.setAvatarVisible(true)
-        playerMarker?.isEnabled = true
+        playerMarker?.isEnabled = false
         restoreCleanThirdPersonCamera()
         updateCamera()
         showJobBanner(
@@ -4041,8 +4055,7 @@ extension GameViewModel {
         playerRig.root.position = playerCar.driverSeatPosition
         playerRig.root.orientation = simd_quatf(
             angle: playerYaw, axis: SIMD3<Float>(0, 1, 0))
-        playerMarker?.position = SIMD3<Float>(
-            playerPosition.x, 0.06, playerPosition.z)
+        playerMarker?.isEnabled = false
         playerRig.setAvatarVisible(true)
         // Persist the parked spot as we go, cheap and
         // only while the car actually moves.
