@@ -31,7 +31,7 @@ enum CityDistrict: String, Sendable, CaseIterable {
         case .boulevard: return "Velvet Strip"
         case .diningRow: return "Dining Plaza"
         case .stadium: return "Velvet Arena"
-        case .plaza: return "Palms Central Park"
+        case .plaza: return "Palms Bayfront Plaza"
         case .motorRow: return "Motor Row"
         case .styleDistrict: return "Style District"
         case .northRing: return "North Ring"
@@ -142,10 +142,15 @@ enum CityMap {
         minX: -260, maxX: 260, minZ: 168, maxZ: 186)
     static let ocean = CityRect(
         minX: -267.5, maxX: 267.5, minZ: 186, maxZ: 220)
+    /// Biscayne turquoise yacht canal dividing Brickell Waterfront from Venetian Villa Island.
+    static let canal = CityRect(
+        minX: -256, maxX: 256, minZ: 86, maxZ: 120)
     static let promenade = CityRect(
-        minX: -256, maxX: 256, minZ: 156, maxZ: 168)
+        minX: -256, maxX: 256, minZ: 164, maxZ: 168)
+    /// Compact, lush tropical bayfront plaza nestled between x = -60 and x = 22 avenues,
+    /// opening directly onto the Biscayne Yacht Marina seawall promenade.
     static let park = CityRect(
-        minX: -52, maxX: 56, minZ: 36, maxZ: 112)
+        minX: -48, maxX: 10, minZ: 34, maxZ: 78)
     static let diningCourt = CityRect(
         minX: -78, maxX: 82, minZ: -156, maxZ: -108)
     static let downtownPlaza = CityRect(
@@ -159,11 +164,11 @@ enum CityMap {
                                    reward: Int)] = [
         ("club", "Velvet Club", SIMD3<Float>(0, 0, 1.6), 30),
         ("stadium", "Velvet Arena", SIMD3<Float>(176, 0, -82), 40),
-        ("plaza", "Palms Central Park", SIMD3<Float>(4, 0, 72), 25)
+        ("plaza", "Palms Bayfront Plaza", SIMD3<Float>(-19, 0, 56), 25)
     ]
 
-    static let plazaDanceCentre = SIMD3<Float>(4, 0, 74)
-    static let plazaDanceRadius: Float = 16
+    static let plazaDanceCentre = SIMD3<Float>(-19, 0, 56)
+    static let plazaDanceRadius: Float = 14
     static let arenaCheerSpot = SIMD3<Float>(176, 0, -78)
     static let arenaCheerRadius: Float = 8
 
@@ -201,8 +206,8 @@ enum CityMap {
                 position: SIMD3<Float>(4, 0, -146), kind: .restaurant),
         CityPin(id: "fastFood", name: "Fast Food",
                 position: SIMD3<Float>(58, 0, -138), kind: .fastFood),
-        CityPin(id: "plaza", name: "Park",
-                position: SIMD3<Float>(4, 0, 74), kind: .plaza),
+        CityPin(id: "plaza", name: "Bayfront",
+                position: SIMD3<Float>(-19, 0, 56), kind: .plaza),
         CityPin(id: "beach", name: "Beach",
                 position: SIMD3<Float>(0, 0, 176), kind: .beach)
     ]
@@ -213,27 +218,26 @@ enum CityMap {
         CitySignpost(position: SIMD3<Float>(42, 0, -8),
                      yaw: 0, title: "STADIUM"),
         CitySignpost(position: SIMD3<Float>(-8, 0, 28),
-                     yaw: Float.pi, title: "PALMS PARK"),
+                     yaw: Float.pi, title: "BISCAYNE MARINA"),
         CitySignpost(position: SIMD3<Float>(-128, 0, 28),
-                     yaw: Float.pi, title: "DOWNTOWN"),
+                     yaw: Float.pi, title: "BRICKELL BAY"),
         CitySignpost(position: SIMD3<Float>(128, 0, 28),
-                     yaw: Float.pi, title: "STYLE ROW"),
+                     yaw: Float.pi, title: "OCEAN DRIVE"),
         CitySignpost(position: SIMD3<Float>(160, 0, -90),
                      yaw: -Float.pi / 2, title: "VELVET ARENA"),
         CitySignpost(position: SIMD3<Float>(8, 0, 150),
-                     yaw: Float.pi, title: "BEACHFRONT")
+                     yaw: Float.pi, title: "SUNSET BEACH")
     ]
 
-    /// East-west avenues. Boulevard is the 4-lane strip.
+    /// East-west avenues. Boulevard is the 4-lane Ocean Drive / Brickell strip.
     static let eastWestRoads: [CityRect] = [
         boulevard,
         CityRect(minX: -248, maxX: 248, minZ: -172, maxZ: -156),
         CityRect(minX: -244, maxX: 244, minZ: -100, maxZ: -86),
-        CityRect(minX: -244, maxX: 244, minZ: 88, maxZ: 102),
-        CityRect(minX: -248, maxX: 248, minZ: 140, maxZ: 154)
+        CityRect(minX: -248, maxX: 248, minZ: 152, maxZ: 164)
     ]
 
-    /// North-south avenues, 2-lane with sidewalks.
+    /// North-south avenues, 2-lane with sidewalks and bridges spanning the Biscayne Canal.
     static let northSouthCentres: [Float] = [
         -220, -140, -60, 22, 102, 182, 236
     ]
@@ -242,89 +246,99 @@ enum CityMap {
     static let lots: [CityLot] = [
         // Velvet Club set back behind a red-carpet forecourt (clear of x = 22 road)
         CityLot(minX: -16, maxX: 10, minZ: -28, maxZ: -10,
-                height: 14, style: .club),
-        // Strip north-side blocks — 100% clear of N-S roads (-220,-140,-60,22,102,182,236 ± 11m)
+                height: 16, style: .club),
+        // Strip north-side blocks — Ocean Drive Art Deco + Brickell high-rise canyon
         CityLot(minX: -208, maxX: -152, minZ: -30, maxZ: -10,
-                height: 14, style: .deco),
-        CityLot(minX: -128, maxX: -72, minZ: -30, maxZ: -10,
-                height: 16, style: .deco),
-        CityLot(minX: -48, maxX: -20, minZ: -30, maxZ: -10,
                 height: 18, style: .deco),
+        CityLot(minX: -128, maxX: -72, minZ: -30, maxZ: -10,
+                height: 20, style: .deco),
+        CityLot(minX: -48, maxX: -20, minZ: -30, maxZ: -10,
+                height: 22, style: .deco),
         CityLot(minX: 34, maxX: 90, minZ: -30, maxZ: -10,
-                height: 16, style: .deco),
+                height: 20, style: .deco),
         CityLot(minX: 114, maxX: 170, minZ: -30, maxZ: -10,
-                height: 14, style: .deco),
+                height: 18, style: .deco),
         CityLot(minX: 194, maxX: 224, minZ: -30, maxZ: -10,
-                height: 13, style: .deco),
-        // Strip south-side blocks (set back at z >= 32, clear of Palms Park x = -52..56)
-        CityLot(minX: -208, maxX: -152, minZ: 32, maxZ: 56,
-                height: 12, style: .brick),
-        CityLot(minX: -128, maxX: -72, minZ: 32, maxZ: 56,
-                height: 14, style: .deco),
-        CityLot(minX: 60, maxX: 90, minZ: 32, maxZ: 56,
-                height: 13, style: .deco),
-        CityLot(minX: 114, maxX: 170, minZ: 32, maxZ: 56,
-                height: 15, style: .deco),
-        CityLot(minX: 194, maxX: 224, minZ: 32, maxZ: 56,
-                height: 12, style: .brick),
-        // Downtown towers (clear of N-S roads and z = -100..-86 road)
-        CityLot(minX: -208, maxX: -152, minZ: -76, maxZ: -46,
-                height: 28, style: .downtown),
-        CityLot(minX: -128, maxX: -72, minZ: -76, maxZ: -46,
-                height: 36, style: .downtown),
-        CityLot(minX: -48, maxX: 10, minZ: -76, maxZ: -48,
+                height: 18, style: .deco),
+        // Strip south-side landmarks + Brickell Waterfront high-rise row overlooking Biscayne Canal
+        CityLot(minX: -208, maxX: -152, minZ: 32, maxZ: 76,
                 height: 44, style: .downtown),
-        CityLot(minX: 34, maxX: 90, minZ: -76, maxZ: -46,
-                height: 34, style: .downtown),
-        CityLot(minX: 114, maxX: 170, minZ: -76, maxZ: -46,
-                height: 30, style: .downtown),
+        CityLot(minX: -128, maxX: -72, minZ: 32, maxZ: 54,
+                height: 16, style: .deco),
+        CityLot(minX: -128, maxX: -72, minZ: 56, maxZ: 76,
+                height: 46, style: .downtown),
+        CityLot(minX: 34, maxX: 90, minZ: 32, maxZ: 76,
+                height: 50, style: .downtown),
+        CityLot(minX: 114, maxX: 170, minZ: 32, maxZ: 54,
+                height: 18, style: .deco),
+        CityLot(minX: 114, maxX: 170, minZ: 56, maxZ: 76,
+                height: 46, style: .downtown),
+        CityLot(minX: 194, maxX: 224, minZ: 32, maxZ: 76,
+                height: 42, style: .downtown),
+        // Brickell Downtown high-rise canyon rising right behind Velvet Strip (photo-5.jpg)
+        CityLot(minX: -208, maxX: -152, minZ: -78, maxZ: -36,
+                height: 46, style: .downtown),
+        CityLot(minX: -128, maxX: -72, minZ: -78, maxZ: -36,
+                height: 54, style: .downtown),
+        CityLot(minX: -48, maxX: 10, minZ: -78, maxZ: -38,
+                height: 60, style: .downtown),
+        CityLot(minX: 34, maxX: 90, minZ: -78, maxZ: -36,
+                height: 56, style: .downtown),
+        CityLot(minX: 114, maxX: 170, minZ: -78, maxZ: -36,
+                height: 48, style: .downtown),
+        CityLot(minX: 194, maxX: 224, minZ: -78, maxZ: -36,
+                height: 44, style: .downtown),
         CityLot(minX: -128, maxX: -72, minZ: -148, maxZ: -112,
-                height: 26, style: .downtown),
+                height: 42, style: .downtown),
         CityLot(minX: 114, maxX: 168, minZ: -148, maxZ: -112,
-                height: 24, style: .downtown),
+                height: 40, style: .downtown),
         // Dining plaza buildings sit behind the courtyard
         CityLot(minX: -48, maxX: -20, minZ: -152, maxZ: -132,
-                height: 9, style: .venue),
+                height: 10, style: .venue),
         CityLot(minX: -12, maxX: 10, minZ: -152, maxZ: -134,
-                height: 11, style: .venue),
+                height: 12, style: .venue),
         CityLot(minX: 38, maxX: 84, minZ: -152, maxZ: -132,
-                height: 9, style: .venue),
+                height: 10, style: .venue),
         // Arena bowl (east of x = 182 road)
         CityLot(minX: 194, maxX: 224, minZ: -150, maxZ: -108,
-                height: 18, style: .venue),
-        // Outer neighbourhood & coastal villa blocks
+                height: 20, style: .venue),
+        // Outer northwest neighbourhood
         CityLot(minX: -208, maxX: -152, minZ: -148, maxZ: -112,
-                height: 12, style: .brick),
-        CityLot(minX: -208, maxX: -152, minZ: 112, maxZ: 132,
-                height: 11, style: .brick),
-        CityLot(minX: -128, maxX: -72, minZ: 112, maxZ: 132,
-                height: 10, style: .deco),
-        CityLot(minX: 34, maxX: 90, minZ: 112, maxZ: 132,
+                height: 28, style: .downtown),
+        // Venetian Luxury Villa Island across the Biscayne Canal bridges (z = 126..146, photo-2.jpg)
+        CityLot(minX: -208, maxX: -152, minZ: 126, maxZ: 146,
+                height: 36, style: .downtown),
+        CityLot(minX: -128, maxX: -72, minZ: 126, maxZ: 146,
                 height: 11, style: .deco),
-        CityLot(minX: 114, maxX: 170, minZ: 112, maxZ: 132,
-                height: 12, style: .deco),
-        CityLot(minX: 194, maxX: 224, minZ: 112, maxZ: 132,
-                height: 10, style: .brick)
+        CityLot(minX: -48, maxX: 10, minZ: 126, maxZ: 146,
+                height: 11, style: .deco),
+        CityLot(minX: 34, maxX: 90, minZ: 126, maxZ: 146,
+                height: 11, style: .deco),
+        CityLot(minX: 114, maxX: 170, minZ: 126, maxZ: 146,
+                height: 11, style: .deco),
+        CityLot(minX: 194, maxX: 224, minZ: 126, maxZ: 146,
+                height: 36, style: .downtown)
     ]
 
-    /// Land the player can walk: roads, sidewalks, park,
-    /// dining court, beach and promenade. Ocean stays out.
+    /// Land the player can walk and drive: roads, sidewalks, bayfront plaza,
+    /// north waterfront seawall promenade, 7 canal bridges, Venetian Island,
+    /// dining court, beach and boardwalk. Canal water & ocean stay out.
     static let walkAreas: [WalkArea] = {
         var areas: [WalkArea] = [
             WalkArea(minX: -258, maxX: 258, minZ: -9.8, maxZ: 36.2),
             WalkArea(minX: -252, maxX: 252, minZ: -176, maxZ: -152),
             WalkArea(minX: -248, maxX: 248, minZ: -104, maxZ: -82),
-            WalkArea(minX: -248, maxX: 248, minZ: 84, maxZ: 106),
-            WalkArea(minX: -252, maxX: 252, minZ: 136, maxZ: 186),
+            // North Bank Brickell Waterfront Seawall Promenade overlooking the turquoise canal
+            WalkArea(minX: -256, maxX: 256, minZ: 76.0, maxZ: 85.8),
+            // Venetian Villa Island + Ocean Drive + Beachfront
+            WalkArea(minX: -256, maxX: 256, minZ: 120.2, maxZ: 186.0),
             WalkArea(minX: park.minX, maxX: park.maxX,
-                     minZ: park.minZ, maxZ: park.maxZ),
+                     minZ: park.minZ, maxZ: 85.8),
             WalkArea(minX: diningCourt.minX, maxX: diningCourt.maxX,
                      minZ: diningCourt.minZ, maxZ: diningCourt.maxZ),
             WalkArea(minX: downtownPlaza.minX, maxX: downtownPlaza.maxX,
                      minZ: downtownPlaza.minZ, maxZ: downtownPlaza.maxZ),
-            WalkArea(minX: 148, maxX: 250, minZ: -168, maxZ: -64),
-            WalkArea(minX: -210, maxX: -70, minZ: 108, maxZ: 136),
-            WalkArea(minX: 70, maxX: 210, minZ: 108, maxZ: 136)
+            WalkArea(minX: 148, maxX: 250, minZ: -168, maxZ: -64)
         ]
         for centre in northSouthCentres {
             areas.append(WalkArea(
@@ -396,16 +410,16 @@ enum CityMap {
             anchors.append(SIMD3<Float>(x, 5.4, 1.2))
             anchors.append(SIMD3<Float>(x + 8, 5.4, 20.4))
             anchors.append(SIMD3<Float>(x, 5.4, -93))
-            anchors.append(SIMD3<Float>(x, 5.4, 95))
+            anchors.append(SIMD3<Float>(x, 5.4, 82.8))
             anchors.append(SIMD3<Float>(x, 5.4, -164))
-            anchors.append(SIMD3<Float>(x, 5.4, 147))
+            anchors.append(SIMD3<Float>(x, 5.4, 150.5))
             x += 18
         }
         for venue in venues {
             anchors.append(SIMD3<Float>(
                 venue.counter.x, 3.4, venue.counter.z))
         }
-        anchors.append(SIMD3<Float>(4, 4.2, 74))
+        anchors.append(SIMD3<Float>(-19, 4.2, 56))
         anchors.append(SIMD3<Float>(168, 16, -150))
         anchors.append(SIMD3<Float>(238, 16, -108))
         return anchors
@@ -425,7 +439,7 @@ enum CityMap {
     }
 
     static func isSidewalk(x: Float, z: Float) -> Bool {
-        if isRoad(x: x, z: z) || isOcean(x: x, z: z) { return false }
+        if isRoad(x: x, z: z) || isOcean(x: x, z: z) || isCanal(x: x, z: z) { return false }
         if boulevardNorthWalk.contains(x: x, z: z)
             || boulevardSouthWalk.contains(x: x, z: z)
             || promenade.contains(x: x, z: z) {
@@ -450,6 +464,10 @@ enum CityMap {
 
     static func isOcean(x: Float, z: Float) -> Bool {
         ocean.contains(x: x, z: z)
+    }
+
+    static func isCanal(x: Float, z: Float) -> Bool {
+        canal.contains(x: x, z: z)
     }
 
     static func isBeach(x: Float, z: Float) -> Bool {

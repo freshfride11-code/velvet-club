@@ -183,9 +183,9 @@ final class CityEnvironmentController {
         if let startHour {
             clock = CityClock(hours: startHour)
         } else {
-            // Open at 5:39 PM peak golden hour so the boulevard immediately gets
-            // crisp sunlit facades, long shadows, warm horizon sky, and glowing neon.
-            clock = CityClock(hours: 17.65)
+            // Open in vibrant sunlit 2:30 PM Miami afternoon so the blue tropical sky,
+            // fluffy white clouds, white-glass Brickell towers, and turquoise water shine immediately.
+            clock = CityClock(hours: 14.5)
         }
         atmosphere = CityAtmosphere.sample(hours: clock.hours)
         root.name = "cityEnvironment"
@@ -573,7 +573,7 @@ final class CityEnvironmentController {
             || lastSunIntensity < 0
         if rewriteLights {
             lightRefreshTimer = 0
-            let sunStrength = atmosphere.sunIntensity * 0.72
+            let sunStrength = atmosphere.sunIntensity * 0.92
             sunLight.isEnabled = sunStrength > 20 && sunSin > -0.04
             if abs(sunStrength - lastSunIntensity) > 8
                 || lastSunIntensity < 0 {
@@ -589,7 +589,7 @@ final class CityEnvironmentController {
                 relativeTo: nil)
             skyFillLight.components.set(DirectionalLightComponent(
                 color: Self.uiColour(atmosphere.ambientColor),
-                intensity: 1100 + atmosphere.daylight * 1700,
+                intensity: 1400 + atmosphere.daylight * 2200,
                 isRealWorldProxy: false))
 
             let moonStrength = atmosphere.moonIntensity
@@ -610,8 +610,8 @@ final class CityEnvironmentController {
                 lastAmbientIntensity = atmosphere.ambientIntensity
                 ambientLight.components.set(PointLightComponent(
                     color: Self.uiColour(atmosphere.ambientColor),
-                    intensity: atmosphere.ambientIntensity * 0.45,
-                    attenuationRadius: 220))
+                    intensity: atmosphere.ambientIntensity * 0.55,
+                    attenuationRadius: 240))
             }
         }
 
@@ -812,23 +812,23 @@ final class CityEnvironmentController {
         for row in 0..<height {
             let v = Float(row) / Float(height - 1)
             let colour: SIMD3<Float>
-            if v < 0.34 {
+            if v < 0.30 {
                 colour = Self.lerp(
                     levels[3], levels[2],
-                    Self.smoothstep(0, 0.34, v))
-            } else if v < 0.46 {
+                    Self.smoothstep(0, 0.30, v))
+            } else if v < 0.43 {
                 colour = Self.lerp(
                     levels[2], levels[1],
-                    Self.smoothstep(0.34, 0.46, v))
-            } else if v < 0.52 {
+                    Self.smoothstep(0.30, 0.43, v))
+            } else if v < 0.505 {
                 colour = Self.lerp(
                     levels[1], levels[0],
-                    Self.smoothstep(0.46, 0.52, v))
+                    Self.smoothstep(0.43, 0.505, v))
             } else {
                 let below = Self.lerp(
                     levels[0],
-                    SIMD3<Float>(0.03, 0.04, 0.07),
-                    Self.smoothstep(0.52, 0.72, v))
+                    SIMD3<Float>(0.08, 0.36, 0.48),
+                    Self.smoothstep(0.505, 0.72, v))
                 colour = below
             }
             for column in 0..<width {
@@ -1039,16 +1039,16 @@ final class CityEnvironmentController {
                      widthRange: ClosedRange<Float>,
                      sprites: Int, speed: Float,
                      opacity: Float)] = [
-            (.cirrus, 7,
+            (.cirrus, 8,
              ["cloud-cirrus-a", "cloud-cirrus-b"],
-             92...112, 95...155, 2, 1.6, 0.52),
-            (.cumulus, 12,
+             108...134, 110...168, 2, 1.5, 0.58),
+            (.cumulus, 18,
              ["cloud-cumulus-a", "cloud-cumulus-b",
               "cloud-cumulus-c"],
-             56...84, 48...88, 3, 3.0, 0.88),
-            (.stratus, 6,
+             78...112, 62...108, 3, 2.6, 0.94),
+            (.stratus, 8,
              ["cloud-stratus-a"],
-             38...56, 74...122, 2, 4.2, 0.62)
+             68...84, 82...132, 2, 3.6, 0.66)
         ]
 
         for spec in specs {
@@ -1059,13 +1059,12 @@ final class CityEnvironmentController {
                     + random.nextFloat()
                     * (spec.yRange.upperBound
                        - spec.yRange.lowerBound)
-                // Bias placement north, east and west,
-                // the directions the street vista looks,
-                // while keeping some overhead and south.
+                // Place evenly around the entire 360-degree horizon so every
+                // street, waterfront, and ocean view has rich Miami clouds.
                 let azimuth = Self.cloudAzimuth(
                     random: &random, index: index)
                 let horizontal = Self.maxCloudRadius(y: y)
-                    * (0.45 + random.nextFloat() * 0.5)
+                    * (0.58 + random.nextFloat() * 0.36)
                 group.position = SIMD3<Float>(
                     Self.centre.x + cos(azimuth) * horizontal,
                     y,
@@ -1075,7 +1074,7 @@ final class CityEnvironmentController {
                     * (spec.widthRange.upperBound
                        - spec.widthRange.lowerBound)
                 let aspect: Float = spec.layer == .cumulus
-                    ? 0.42 : 0.20
+                    ? 0.44 : 0.22
 
                 for spriteIndex in 0..<spec.sprites {
                     let variant = spec.variants[
@@ -1084,7 +1083,7 @@ final class CityEnvironmentController {
                     let spread = Float(spriteIndex)
                         - Float(spec.sprites - 1) / 2
                     let width = baseWidth
-                        * (0.62 + random.nextFloat() * 0.38)
+                        * (0.65 + random.nextFloat() * 0.38)
                     let sprite = makeSprite(
                         name: "\(group.name)_sprite\(spriteIndex)",
                         width: width,
@@ -1106,17 +1105,11 @@ final class CityEnvironmentController {
                         variant: variant,
                         layer: spec.layer,
                         opacity: spec.opacity
-                            * (0.72 + random.nextFloat() * 0.28)))
+                            * (0.76 + random.nextFloat() * 0.24)))
                 }
                 clouds.addChild(group)
                 cloudGroups.append(CloudGroup(
                     root: group,
-                    // Narrow spread on purpose: at plus
-                    // or minus 15 percent the slowest
-                    // stratus still outruns the fastest
-                    // cumulus, and cumulus outruns
-                    // cirrus, so layer parallax never
-                    // inverts cloud by cloud.
                     speed: spec.speed
                         * (0.85 + random.nextFloat() * 0.3),
                     wind: Self.windDirection(layer: spec.layer),
@@ -1128,18 +1121,18 @@ final class CityEnvironmentController {
         root.addChild(clouds)
     }
 
-    /// Azimuths in app coordinates, z south. North is
-    /// -pi/2, east 0, west pi, south pi/2.
+    /// Azimuths in app coordinates, z south. Covers all 8 compass sectors
+    /// evenly so north Brickell, east/west Strip, and south Biscayne Bay all have clouds.
     private static func cloudAzimuth(
         random: inout SeededRandom, index: Int
     ) -> Float {
         let centres: [Float] = [
-            -Float.pi / 2, -Float.pi / 2, 0, Float.pi,
-            -Float.pi / 4, -3 * Float.pi / 4,
-            Float.pi / 2
+            -Float.pi / 2, Float.pi / 2, 0, Float.pi,
+            -Float.pi / 4, Float.pi / 4,
+            -3 * Float.pi / 4, 3 * Float.pi / 4
         ]
         let centre = centres[index % centres.count]
-        return centre + (random.nextFloat() - 0.5) * 1.15
+        return centre + (random.nextFloat() - 0.5) * 0.85
     }
 
     /// Largest horizontal distance from centre that

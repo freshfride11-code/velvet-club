@@ -81,7 +81,8 @@ final class CityAudio: @unchecked Sendable {
     private static let muteKey = "velvetcity.audioMuted"
 
     private static let diningCentre = SIMD2<Float>(4, -118)
-    private static let plazaCentre = SIMD2<Float>(4, 74)
+    private static let plazaCentre = SIMD2<Float>(
+        CityMap.plazaDanceCentre.x, CityMap.plazaDanceCentre.z)
     private static let stadiumCentre = SIMD2<Float>(176, -90)
     private static let boulevardCentre = SIMD2<Float>(0, 7)
     private static let motorCentre = SIMD2<Float>(-120, 150)
@@ -279,7 +280,10 @@ final class CityAudio: @unchecked Sendable {
             let boulevardW = max(
                 Self.proximity(here, Self.boulevardCentre, 70),
                 Self.proximity(here, Self.motorCentre, 72))
-            let oceanW = Self.clamp((playerPosition.z - 105) / 68, 0, 1)
+            let beachW = Self.clamp((playerPosition.z - 135) / 42, 0, 1)
+            let canalDist = abs(playerPosition.z - 103)
+            let canalW = Self.clamp(1 - canalDist / 34, 0, 1) * 0.55
+            let oceanW = max(beachW, canalW)
 
             murmurTarget = 0.16 + 0.10 * max(diningW, plazaW)
             diningTarget = 0.28 * diningW

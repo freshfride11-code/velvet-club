@@ -165,11 +165,13 @@ struct CityMinimapView: View {
             Path(CGRect(origin: .zero, size: size)),
             with: .color(Color(red: 0.18, green: 0.20, blue: 0.18)))
         fillWorldRect(CityMap.ocean, context: context, size: size,
-                      color: Color(red: 0.12, green: 0.38, blue: 0.58))
+                      color: Color(red: 0.12, green: 0.48, blue: 0.64))
+        fillWorldRect(CityMap.canal, context: context, size: size,
+                      color: Color(red: 0.14, green: 0.66, blue: 0.72))
         fillWorldRect(CityMap.beach, context: context, size: size,
-                      color: Color(red: 0.82, green: 0.74, blue: 0.50))
+                      color: Color(red: 0.86, green: 0.78, blue: 0.54))
         fillWorldRect(CityMap.park, context: context, size: size,
-                      color: Color(red: 0.28, green: 0.50, blue: 0.28))
+                      color: Color(red: 0.24, green: 0.56, blue: 0.28))
         fillWorldRect(CityMap.diningCourt, context: context, size: size,
                       color: Color(red: 0.42, green: 0.36, blue: 0.30))
         for road in CityMap.eastWestRoads {

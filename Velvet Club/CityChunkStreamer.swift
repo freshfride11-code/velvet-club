@@ -45,6 +45,7 @@ final class CityMeshBank {
     let bark: PhysicallyBasedMaterial
     let metal: PhysicallyBasedMaterial
     let water: PhysicallyBasedMaterial
+    let mural: PhysicallyBasedMaterial
     let railing: PhysicallyBasedMaterial
     let plazaStone: PhysicallyBasedMaterial
     let sand: PhysicallyBasedMaterial
@@ -65,96 +66,107 @@ final class CityMeshBank {
             colorName: "tex-asphalt-color",
             roughnessName: "tex-asphalt-rough",
             normalName: "tex-asphalt-normal",
-            fallbackColor: UIColor(red: 0.13, green: 0.13, blue: 0.14, alpha: 1),
-            fallbackRoughness: 0.66,
+            fallbackColor: UIColor(red: 0.36, green: 0.37, blue: 0.39, alpha: 1),
+            fallbackRoughness: 0.72,
             metallic: 0.02)
         sidewalk = Self.texturedPBR(
             colorName: "tex-sidewalk-color",
             roughnessName: "tex-sidewalk-rough",
             normalName: "tex-sidewalk-normal",
-            fallbackColor: UIColor(red: 0.62, green: 0.58, blue: 0.54, alpha: 1),
-            fallbackRoughness: 0.64,
+            fallbackColor: UIColor(red: 0.85, green: 0.83, blue: 0.79, alpha: 1),
+            fallbackRoughness: 0.74,
             metallic: 0.0)
         facadeWarm = Self.pbr(
-            UIColor(red: 0.78, green: 0.58, blue: 0.50, alpha: 1),
-            roughness: 0.7, metallic: 0)
+            UIColor(red: 0.94, green: 0.86, blue: 0.78, alpha: 1),
+            roughness: 0.65, metallic: 0)
         facadeCool = Self.pbr(
-            UIColor(red: 0.62, green: 0.68, blue: 0.74, alpha: 1),
-            roughness: 0.66, metallic: 0.04)
+            UIColor(red: 0.90, green: 0.93, blue: 0.96, alpha: 1),
+            roughness: 0.58, metallic: 0.04)
         facadeBrick = Self.pbr(
-            UIColor(red: 0.70, green: 0.46, blue: 0.40, alpha: 1),
-            roughness: 0.74, metallic: 0)
+            UIColor(red: 0.92, green: 0.76, blue: 0.70, alpha: 1),
+            roughness: 0.68, metallic: 0)
         facadePastel = Self.pbr(
-            UIColor(red: 0.86, green: 0.72, blue: 0.74, alpha: 1),
-            roughness: 0.62, metallic: 0)
+            UIColor(red: 0.96, green: 0.86, blue: 0.88, alpha: 1),
+            roughness: 0.58, metallic: 0)
         facadeGlass = Self.pbr(
-            UIColor(red: 0.42, green: 0.58, blue: 0.70, alpha: 1),
-            roughness: 0.18, metallic: 0.22)
+            UIColor(red: 0.58, green: 0.78, blue: 0.88, alpha: 1),
+            roughness: 0.14, metallic: 0.22)
         storefront = Self.pbr(
-            UIColor(red: 0.22, green: 0.28, blue: 0.34, alpha: 1),
-            roughness: 0.24, metallic: 0.08)
+            UIColor(red: 0.24, green: 0.34, blue: 0.42, alpha: 1),
+            roughness: 0.20, metallic: 0.10)
         sand = Self.pbr(
-            UIColor(red: 0.86, green: 0.78, blue: 0.58, alpha: 1),
+            UIColor(red: 0.93, green: 0.88, blue: 0.76, alpha: 1),
             roughness: 0.92, metallic: 0)
         grass = Self.texturedPBR(
             colorName: "tex-grass-color",
             roughnessName: nil,
             normalName: nil,
-            fallbackColor: UIColor(red: 0.24, green: 0.42, blue: 0.20, alpha: 1),
-            fallbackRoughness: 0.88,
+            fallbackColor: UIColor(red: 0.24, green: 0.58, blue: 0.24, alpha: 1),
+            fallbackRoughness: 0.86,
             metallic: 0.0)
         lotPad = Self.pbr(
-            UIColor(red: 0.46, green: 0.44, blue: 0.40, alpha: 1),
-            roughness: 0.84, metallic: 0)
+            UIColor(red: 0.80, green: 0.78, blue: 0.74, alpha: 1),
+            roughness: 0.80, metallic: 0)
         curb = Self.pbr(
-            UIColor(red: 0.66, green: 0.64, blue: 0.60, alpha: 1),
-            roughness: 0.78, metallic: 0)
+            UIColor(red: 0.88, green: 0.87, blue: 0.84, alpha: 1),
+            roughness: 0.74, metallic: 0)
         lanePaint = Self.pbr(
-            UIColor(red: 0.90, green: 0.89, blue: 0.84, alpha: 1),
-            roughness: 0.58, metallic: 0)
-        yellowPaint = Self.pbr(
-            UIColor(red: 0.92, green: 0.72, blue: 0.18, alpha: 1),
+            UIColor(red: 0.96, green: 0.96, blue: 0.94, alpha: 1),
             roughness: 0.56, metallic: 0)
+        yellowPaint = Self.pbr(
+            UIColor(red: 0.95, green: 0.76, blue: 0.16, alpha: 1),
+            roughness: 0.54, metallic: 0)
         redCarpet = Self.pbr(
-            UIColor(red: 0.62, green: 0.08, blue: 0.16, alpha: 1),
+            UIColor(red: 0.68, green: 0.08, blue: 0.16, alpha: 1),
             roughness: 0.78, metallic: 0)
         pergola = Self.pbr(
-            UIColor(red: 0.55, green: 0.42, blue: 0.30, alpha: 1),
-            roughness: 0.7, metallic: 0)
+            UIColor(red: 0.92, green: 0.90, blue: 0.86, alpha: 1),
+            roughness: 0.65, metallic: 0)
         windowGlow = Self.emissive(
-            UIColor(red: 1.0, green: 0.78, blue: 0.42, alpha: 1),
-            glow: 1.6)
-        neonPink = Self.emissive(
-            UIColor(red: 1.0, green: 0.32, blue: 0.62, alpha: 1),
-            glow: 2.2)
-        neonGold = Self.emissive(
-            UIColor(red: 1.0, green: 0.82, blue: 0.28, alpha: 1),
-            glow: 2.0)
-        lampGlow = Self.emissive(
             UIColor(red: 1.0, green: 0.84, blue: 0.52, alpha: 1),
+            glow: 1.4)
+        neonPink = Self.emissive(
+            UIColor(red: 1.0, green: 0.28, blue: 0.64, alpha: 1),
             glow: 2.4)
+        neonGold = Self.emissive(
+            UIColor(red: 0.14, green: 0.92, blue: 0.88, alpha: 1),
+            glow: 2.2)
+        lampGlow = Self.emissive(
+            UIColor(red: 1.0, green: 0.88, blue: 0.62, alpha: 1),
+            glow: 2.2)
         foliage = Self.pbr(
-            UIColor(red: 0.16, green: 0.32, blue: 0.18, alpha: 1),
-            roughness: 0.86, metallic: 0)
+            UIColor(red: 0.18, green: 0.48, blue: 0.22, alpha: 1),
+            roughness: 0.82, metallic: 0)
         bark = Self.pbr(
-            UIColor(red: 0.22, green: 0.14, blue: 0.10, alpha: 1),
+            UIColor(red: 0.36, green: 0.28, blue: 0.22, alpha: 1),
             roughness: 0.9, metallic: 0)
         metal = Self.pbr(
-            UIColor(red: 0.55, green: 0.56, blue: 0.58, alpha: 1),
-            roughness: 0.38, metallic: 0.7)
-        water = Self.pbr(
-            UIColor(red: 0.12, green: 0.42, blue: 0.58, alpha: 1),
-            roughness: 0.12, metallic: 0.08)
+            UIColor(red: 0.74, green: 0.76, blue: 0.79, alpha: 1),
+            roughness: 0.30, metallic: 0.75)
+        water = Self.texturedPBR(
+            colorName: "tex-water-color",
+            roughnessName: nil,
+            normalName: "tex-water-normal",
+            fallbackColor: UIColor(red: 0.08, green: 0.64, blue: 0.69, alpha: 1),
+            fallbackRoughness: 0.12,
+            metallic: 0.16)
+        mural = Self.texturedPBR(
+            colorName: "tex-miami-mural",
+            roughnessName: nil,
+            normalName: nil,
+            fallbackColor: UIColor(red: 0.14, green: 0.72, blue: 0.92, alpha: 1),
+            fallbackRoughness: 0.62,
+            metallic: 0.0)
         railing = Self.pbr(
-            UIColor(red: 0.18, green: 0.16, blue: 0.20, alpha: 1),
-            roughness: 0.45, metallic: 0.55)
+            UIColor(red: 0.86, green: 0.87, blue: 0.89, alpha: 1),
+            roughness: 0.38, metallic: 0.45)
         plazaStone = Self.pbr(
-            UIColor(red: 0.36, green: 0.32, blue: 0.30, alpha: 1),
-            roughness: 0.7, metallic: 0)
+            UIColor(red: 0.86, green: 0.84, blue: 0.78, alpha: 1),
+            roughness: 0.68, metallic: 0)
         var hazeMaterial = UnlitMaterial(
-            color: UIColor(red: 0.42, green: 0.24, blue: 0.32, alpha: 1))
+            color: UIColor(red: 0.64, green: 0.82, blue: 0.96, alpha: 1))
         hazeMaterial.blending = .transparent(
-            opacity: .init(floatLiteral: 0.28))
+            opacity: .init(floatLiteral: 0.16))
         hazeMaterial.opacityThreshold = 0
         hazeMaterial.faceCulling = .none
         hazeMaterial.readsDepth = true
@@ -316,13 +328,23 @@ final class CityChunkStreamer {
         root.isEnabled = true
         glowCacheDirty = true
         if baseGround == nil {
+            let baseHolder = Entity()
+            baseHolder.name = "cityBaseGround"
             let ground = bank.entity(
-                mesh: bank.plane(width: 520, depth: 520),
+                mesh: bank.plane(width: 540, depth: 420),
                 material: bank.lotPad,
-                at: SIMD3<Float>(0, -0.05, 0),
-                name: "cityBaseGround")
-            root.addChild(ground)
-            baseGround = ground
+                at: SIMD3<Float>(0, -0.06, -24),
+                name: "cityLandBase")
+            baseHolder.addChild(ground)
+            // Sparkling turquoise Atlantic Ocean stretching all the way to the horizon
+            let seaHorizon = bank.entity(
+                mesh: bank.plane(width: 960, depth: 420),
+                material: bank.water,
+                at: SIMD3<Float>(0, -0.025, 396),
+                name: "atlanticHorizonWater")
+            baseHolder.addChild(seaHorizon)
+            root.addChild(baseHolder)
+            baseGround = baseHolder
         }
         if skylineRoot == nil {
             skylineRoot = makeSkyline()
@@ -973,36 +995,40 @@ final class CityChunkStreamer {
         let holder = Entity()
         holder.name = "citySkyline"
         let catalog = CityAssetCatalog.shared
-        // Cap the permanent horizon ring to 8 distinct skyscraper prototypes
-        // placed strictly OUTSIDE the playable road grid (|x| >= 274 or z <= -204)
-        // so the downtown skyline towers dramatically down Velvet Strip and
-        // NO car or pedestrian can ever collide with a skyline tower.
-        let skylinePool = Array(catalog.skyscrapers.prefix(8))
+        // Cap the permanent horizon ring to 8 bright white/aqua-glass Miami skyscraper prototypes
+        // strictly OUTSIDE the playable road grid (|x| >= 274 or z <= -206 or offshore z >= 260)
+        // so the Brickell & South Beach skyline towers gleamingly in every direction.
+        let skylinePool = Array(catalog.miamiSkyscrapers.prefix(8))
         let towers: [(x: Float, z: Float, yaw: Float, scale: Float, seed: Int, special: String?)] = [
-            // East avenue hero skyline (just past the east end of Velvet Strip)
-            (278, -28, 0, 1.35, 101, nil),
-            (286, -4, Float.pi * 0.5, 1.55, 102, "landmark-observation-tower"),
-            (296, 14, Float.pi, 1.65, 103, nil),
-            (282, 34, -Float.pi * 0.5, 1.38, 104, nil),
-            (312, -16, 0, 1.48, 105, "prop-tower-crane"),
-            (316, 22, Float.pi, 1.45, 106, nil),
-            // West avenue hero skyline (just past the west end of Velvet Strip)
-            (-278, -28, 0, 1.38, 201, nil),
-            (-288, -4, Float.pi * 0.5, 1.60, 202, nil),
-            (-298, 14, Float.pi, 1.50, 203, nil),
-            (-282, 34, -Float.pi * 0.5, 1.34, 204, nil),
-            (-314, -18, 0, 1.52, 205, nil),
-            (-316, 24, Float.pi, 1.36, 206, nil),
-            // North distant downtown skyline behind Velvet Club & Dining Row
-            (-140, -214, 0, 1.35, 301, nil),
-            (-72, -220, 0, 1.50, 302, nil),
-            (-12, -224, 0, 1.58, 303, "landmark-hollywood-sign"),
-            (46, -218, 0, 1.42, 304, nil),
-            (110, -214, 0, 1.50, 305, nil),
-            (178, -210, 0, 1.36, 306, nil),
-            // South outer flank towers (outside roads, clear of ocean view)
-            (-278, 118, Float.pi, 1.28, 401, nil),
-            (278, 118, Float.pi, 1.28, 402, nil),
+            // East Brickell & South Beach high-rise wall
+            (276, -42, 0, 1.55, 101, nil),
+            (282, -16, Float.pi * 0.5, 1.75, 102, nil),
+            (292, 12, Float.pi, 1.85, 103, nil),
+            (280, 38, -Float.pi * 0.5, 1.65, 104, nil),
+            (284, 72, 0, 1.60, 105, nil),
+            (310, -28, 0, 1.70, 106, "landmark-observation-tower"),
+            (314, 24, Float.pi, 1.65, 107, nil),
+            // West Brickell high-rise canyon wall
+            (-276, -42, 0, 1.60, 201, nil),
+            (-284, -14, Float.pi * 0.5, 1.80, 202, nil),
+            (-294, 14, Float.pi, 1.75, 203, nil),
+            (-280, 42, -Float.pi * 0.5, 1.62, 204, nil),
+            (-284, 74, 0, 1.58, 205, nil),
+            (-312, -24, 0, 1.72, 206, nil),
+            (-314, 26, Float.pi, 1.60, 207, nil),
+            // North Downtown Miami skyline behind Brickell Avenue
+            (-168, -214, 0, 1.55, 301, nil),
+            (-116, -218, 0, 1.70, 302, nil),
+            (-64, -222, 0, 1.82, 303, nil),
+            (-12, -224, 0, 1.90, 304, nil),
+            (42, -220, 0, 1.74, 305, nil),
+            (96, -216, 0, 1.80, 306, nil),
+            (152, -212, 0, 1.64, 307, nil),
+            // South outer coastal condo wings (outside roads, framing Biscayne Bay)
+            (-276, 134, Float.pi, 1.50, 401, nil),
+            (276, 134, Float.pi, 1.50, 402, nil),
+            // Cruise ship sailing far offshore on the open turquoise Atlantic Ocean
+            (-135, 295, Float.pi * 0.5, 1.0, 501, "sea-cruise-ship"),
         ]
         if !skylinePool.isEmpty {
             for t in towers {
@@ -1016,16 +1042,21 @@ final class CityChunkStreamer {
                     guard holder.parent != nil,
                           let clone = await AssetLoader.loadRigidClone(named: pick),
                           holder.parent != nil else { return }
-                    clone.position = SIMD3<Float>(t.x, 0, t.z)
+                    let bounds = clone.visualBounds(relativeTo: nil)
+                    var pos = SIMD3<Float>(t.x, 0, t.z)
+                    if bounds.min.y.isFinite && abs(bounds.min.y) > 0.02 {
+                        pos.y -= bounds.min.y * t.scale
+                    }
+                    clone.position = pos
                     clone.orientation = simd_quatf(angle: t.yaw, axis: SIMD3<Float>(0, 1, 0))
-                    clone.scale = SIMD3<Float>(repeating: t.scale)
+                    clone.scale = clone.scale * SIMD3<Float>(repeating: t.scale)
                     holder.addChild(clone)
                 }
             }
             return holder
         }
         for t in towers {
-            let h: Float = 30 * t.scale
+            let h: Float = 36 * t.scale
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(18, h, 14)),
                 material: bank.facadeCool,
@@ -1038,16 +1069,16 @@ final class CityChunkStreamer {
     private func makeHaze() -> Entity {
         let holder = Entity()
         holder.name = "duskHorizonHaze"
-        var warmHaze = UnlitMaterial(
-            color: UIColor(red: 0.96, green: 0.54, blue: 0.34, alpha: 1))
-        warmHaze.blending = .transparent(opacity: .init(floatLiteral: 0.16))
-        warmHaze.opacityThreshold = 0
-        warmHaze.faceCulling = .none
-        warmHaze.readsDepth = true
-        warmHaze.writesDepth = false
+        var skyHaze = UnlitMaterial(
+            color: UIColor(red: 0.74, green: 0.86, blue: 0.98, alpha: 1))
+        skyHaze.blending = .transparent(opacity: .init(floatLiteral: 0.10))
+        skyHaze.opacityThreshold = 0
+        skyHaze.faceCulling = .none
+        skyHaze.readsDepth = true
+        skyHaze.writesDepth = false
         let band = bank.entity(
             mesh: bank.cylinder(height: 26, radius: 248),
-            material: warmHaze,
+            material: skyHaze,
             at: SIMD3<Float>(0, 10, 0),
             name: "hazeBand")
         holder.addChild(band)
@@ -1065,7 +1096,7 @@ final class CityChunkStreamer {
         let minX = CityMap.minX + CityMap.railingInset
         let maxX = CityMap.maxX - CityMap.railingInset
         let minZ = CityMap.minZ + CityMap.railingInset
-        let maxZ = CityMap.maxZ - CityMap.railingInset
+        let maxZ = CityMap.ocean.minZ - 0.6
         let height: Float = 1.15
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(maxX - minX, height, 0.18)),
@@ -1073,19 +1104,14 @@ final class CityChunkStreamer {
             at: SIMD3<Float>(0, height * 0.5, minZ),
             name: "railNorth"))
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(maxX - minX, height, 0.18)),
-            material: bank.railing,
-            at: SIMD3<Float>(0, height * 0.5, maxZ),
-            name: "railSouth"))
-        holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(0.18, height, maxZ - minZ)),
             material: bank.railing,
-            at: SIMD3<Float>(minX, height * 0.5, 0),
+            at: SIMD3<Float>(minX, height * 0.5, (minZ + maxZ) * 0.5),
             name: "railWest"))
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(0.18, height, maxZ - minZ)),
             material: bank.railing,
-            at: SIMD3<Float>(maxX, height * 0.5, 0),
+            at: SIMD3<Float>(maxX, height * 0.5, (minZ + maxZ) * 0.5),
             name: "railEast"))
         return holder
     }
