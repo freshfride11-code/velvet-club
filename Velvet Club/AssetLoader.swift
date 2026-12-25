@@ -99,16 +99,16 @@ enum AssetLoader {
     /// LRU-bounded rigid building/prop prototypes so streaming
     /// across 700+ unique USDZ assets stays flat in RAM on iPhone.
     private static var rigidCacheOrder: [String] = []
-    private static let maxCachedRigids = 42
+    private static let maxCachedRigids = 24
     private static var inFlightRigidLoads: [String: Task<Entity?, Never>] = [:]
     private static var activeRigidParses = 0
-    private static let maxConcurrentRigidParses = 3
+    private static let maxConcurrentRigidParses = 2
     private static var rigidWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// Rigid car prototypes, parsed once per street visit, LRU-capped.
     private static var carPrototypes: [String: Entity] = [:]
     private static var carCacheOrder: [String] = []
-    private static let maxCachedCars = 18
+    private static let maxCachedCars = 12
 
     static var cachedPrototypeCount: Int {
         rigPrototypes.count + rigidPrototypes.count

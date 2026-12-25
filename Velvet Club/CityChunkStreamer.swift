@@ -949,9 +949,10 @@ final class CityChunkStreamer {
         let holder = Entity()
         holder.name = "citySkyline"
         let catalog = CityAssetCatalog.shared
-        let skyscrapers = catalog.skyscrapers
-        // Hero downtown clusters visible right down Velvet Strip (East & West)
-        // plus North/South horizon towers — every tower picks a unique skyscraper USDZ.
+        // Cap the permanent horizon ring to 8 distinct skyscraper prototypes
+        // (plus iconic landmarks) so the skyline looks richly varied without
+        // consuming the iPhone's GPU texture budget needed for nearby blocks.
+        let skylinePool = Array(catalog.skyscrapers.prefix(8))
         let towers: [(x: Float, z: Float, yaw: Float, scale: Float, seed: Int, special: String?)] = [
             // East avenue hero skyline (visible looking down Velvet Strip)
             (156, -26, 0, 1.12, 101, nil),
@@ -978,13 +979,13 @@ final class CityChunkStreamer {
             (-188, 124, Float.pi, 1.10, 401, nil),
             (188, 124, Float.pi, 1.12, 402, nil),
         ]
-        if !skyscrapers.isEmpty {
+        if !skylinePool.isEmpty {
             for t in towers {
                 let pick: String
                 if let special = t.special, catalog.exists(special) {
                     pick = special
                 } else {
-                    pick = catalog.pick(from: skyscrapers, seed: t.seed) ?? skyscrapers[0]
+                    pick = catalog.pick(from: skylinePool, seed: t.seed) ?? skylinePool[0]
                 }
                 Task { @MainActor in
                     guard holder.parent != nil,
