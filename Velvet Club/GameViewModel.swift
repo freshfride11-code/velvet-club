@@ -4066,7 +4066,9 @@ extension GameViewModel {
         playerRig.show(.idle)
         playerRig.setAvatarVisible(true)
         playerMarker?.isEnabled = false
-        restoreCleanThirdPersonCamera()
+        cameraYaw = playerYaw + .pi
+        cameraPitch = CityCamera.defaultPitch
+        cameraSnapNext = true
         updateCamera()
         showJobBanner(
             "Parked. \(ownedCarName) stays here, gold ring "
