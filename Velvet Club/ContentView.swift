@@ -20,11 +20,12 @@ struct ContentView: View {
     @State private var cityMapExpanded = false
     @State private var showCityMenu = false
     @State private var socialDockExpanded = false
+    @State private var npcQuickExpanded = false
 
-    /// One sheet slot for chat, creator, shop, wallet and
-    /// jobs, so sheets never fight over presentation.
+    /// One sheet slot for chat, creator, shop, wallet,
+    /// decor and jobs, so sheets never fight over presentation.
     enum ActiveSheet: Identifiable {
-        case chat, creator, shop, wallet, dealership, bag
+        case chat, creator, shop, wallet, dealership, bag, decor
         case job(JobKind)
         case venue(String)
 
@@ -36,6 +37,7 @@ struct ContentView: View {
             case .wallet: return "wallet"
             case .dealership: return "dealership"
             case .bag: return "bag"
+            case .decor: return "decor"
             case .job(let kind): return "job-\(kind.rawValue)"
             case .venue(let id): return "venue-\(id)"
             }
@@ -91,6 +93,8 @@ struct ContentView: View {
                 return AnyView(CarDealershipView(viewModel: viewModel))
             case .bag:
                 return AnyView(BagSheetView(viewModel: viewModel))
+            case .decor:
+                return AnyView(ApartmentDecorSheet(viewModel: viewModel))
             case .job(let kind):
                 return AnyView(JobSheetView(
                     viewModel: viewModel, kind: kind))
@@ -171,8 +175,11 @@ struct ContentView: View {
     private var hud: some View {
         VStack {
             HStack(alignment: .top) {
-                CityStatusPill(viewModel: viewModel) {
-                    activeSheet = .wallet
+                VStack(alignment: .leading, spacing: 6) {
+                    CityStatusPill(viewModel: viewModel) {
+                        activeSheet = .wallet
+                    }
+                    SimsNeedsWidget(viewModel: viewModel)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 8) {
@@ -203,35 +210,13 @@ struct ContentView: View {
         .allowsHitTesting(false)
     }
 
-    /// Live Velvet City clock, centred under the top
-    /// edge so it stays clear of the status pill and
-    /// the Menu button. A compact Sound control sits
-    /// beside it for one-tap mute.
+    /// Live Velvet City clock and mute bar, centred under
+    /// the top edge so it stays clear of the status plate
+    /// and the Menu button.
     private var cityClockCorner: some View {
         VStack {
-            HStack(spacing: 8) {
-                CityClockPill(viewModel: viewModel)
-                Button {
-                    viewModel.toggleAudioMute()
-                } label: {
-                    Image(systemName: viewModel.audioMuted
-                          ? "speaker.slash.fill"
-                          : "speaker.wave.2.fill")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
-                        .background(Color.black.opacity(0.48))
-                        .clipShape(Circle())
-                        .overlay(
-                            Circle()
-                                .stroke(Color.white.opacity(0.28),
-                                        lineWidth: 1)
-                        )
-                }
-                .accessibilityLabel(
-                    viewModel.audioMuted ? "Muted" : "Sound")
-            }
-            .padding(.top, 10)
+            CityClockPill(viewModel: viewModel)
+                .padding(.top, 10)
             Spacer()
         }
         .opacity(viewModel.isLoadingAssets ? 0 : 1)
@@ -240,7 +225,7 @@ struct ContentView: View {
 
     private var cityMenuOverlay: some View {
         ZStack(alignment: .topTrailing) {
-            Color.black.opacity(0.18)
+            Color.black.opacity(0.32)
                 .ignoresSafeArea()
                 .onTapGesture { showCityMenu = false }
             CityMenuPanel(
@@ -267,49 +252,84 @@ struct ContentView: View {
                 },
                 onClose: { showCityMenu = false }
             )
-            .padding(.top, 54)
+            .padding(.top, 52)
+            .padding(.bottom, 16)
             .padding(.trailing, 16)
         }
     }
 
-    /// Job feedback and bottle route guidance, under the
-    /// top buttons. Route line shows the next checkpoint
-    /// and distance while a route runs.
+    /// Job feedback and bottle route guidance, styled as a
+    /// compact objective tracker under the top bar.
     private var jobBanner: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             if viewModel.bottleRouteActive {
-                Text("Checkpoint \(viewModel.bottleCheckpointIndex + 1) of \(ClubLayout.bottleRoute.count): \(viewModel.bottleCheckpointLabel), \(viewModel.bottleCheckpointDistance) m")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Color.black.opacity(0.55))
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                objectivePlate(
+                    icon: "flag.fill",
+                    accent: HUDTheme.rose,
+                    text: "Checkpoint \(viewModel.bottleCheckpointIndex + 1)/\(ClubLayout.bottleRoute.count): \(viewModel.bottleCheckpointLabel)",
+                    badge: "\(viewModel.bottleCheckpointDistance) m")
             }
             if !viewModel.jobBanner.isEmpty {
-                Text(viewModel.jobBanner)
-                    .font(.subheadline)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Color.black.opacity(0.55))
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                objectivePlate(
+                    icon: "briefcase.fill",
+                    accent: HUDTheme.gold,
+                    text: viewModel.jobBanner,
+                    badge: nil)
             }
             if viewModel.delivery.active {
-                Text(deliveryBannerText)
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Color.black.opacity(0.55))
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                objectivePlate(
+                    icon: "shippingbox.fill",
+                    accent: HUDTheme.gold,
+                    text: deliveryBannerText,
+                    badge: nil)
             }
             Spacer()
         }
-        .padding(.top, 62)
+        .padding(.top, 52)
         .padding(.horizontal, 18)
         .allowsHitTesting(false)
+    }
+
+    private func objectivePlate(
+        icon: String,
+        accent: Color,
+        text: String,
+        badge: String?
+    ) -> some View {
+        HStack(spacing: 0) {
+            Rectangle()
+                .fill(accent)
+                .frame(width: 3)
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(accent)
+                Text(text)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                if let badge {
+                    Text(badge)
+                        .font(.system(size: 11, weight: .heavy, design: .rounded)
+                            .monospacedDigit())
+                        .foregroundStyle(HUDTheme.gold)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(HUDTheme.gold.opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+        }
+        .fixedSize(horizontal: true, vertical: true)
+        .background(HUDTheme.panelFill)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(HUDTheme.border, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
     }
 
     private var deliveryBannerText: String {
@@ -324,12 +344,17 @@ struct ContentView: View {
             Spacer()
             if !viewModel.cityToast.isEmpty {
                 Text(viewModel.cityToast)
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.ultraThinMaterial)
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(HUDTheme.panelFill)
                     .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(HUDTheme.borderGold, lineWidth: 1)
+                    )
+                    .shadow(color: .black.opacity(0.55), radius: 8, y: 3)
                     .padding(.bottom, 118)
             }
         }
@@ -345,7 +370,7 @@ struct ContentView: View {
                     cityMapExpanded = true
                 }
                 .padding(.trailing, 16)
-                .padding(.top, viewModel.showDebugHUD ? 118 : 56)
+                .padding(.top, viewModel.showDebugHUD ? 118 : 54)
             }
             Spacer()
         }
@@ -374,10 +399,14 @@ struct ContentView: View {
                 }
             }
             .opacity(viewModel.isSeated ? 0.35 : 1)
-            .padding(.leading, 22)
-            .padding(.bottom, 18)
+            .padding(.leading, 10)
+            .padding(.bottom, 6)
             Spacer()
             VStack(alignment: .trailing, spacing: 10) {
+                SimsNPCQuickBar(
+                    viewModel: viewModel,
+                    expanded: $npcQuickExpanded,
+                    onOpenChat: { viewModel.openChat() })
                 contextualActionButton
                 CitySocialDock(
                     expanded: $socialDockExpanded,
@@ -385,8 +414,8 @@ struct ContentView: View {
                     onEmote: { viewModel.startEmote() },
                     onChat: { viewModel.openChat() })
             }
-            .padding(.trailing, 22)
-            .padding(.bottom, 18)
+            .padding(.trailing, 20)
+            .padding(.bottom, 16)
         }
     }
 
@@ -453,6 +482,10 @@ struct ContentView: View {
             actionButton(title: "Sit", symbol: "chair.fill") {
                 viewModel.sitDown()
             }
+        } else if viewModel.currentVenue == .apartment {
+            actionButton(title: "Decorate", symbol: "sofa.fill", width: 132) {
+                activeSheet = .decor
+            }
         }
     }
 
@@ -485,18 +518,26 @@ struct ContentView: View {
             .padding(.leading, 22)
             .padding(.bottom, 18)
             Spacer()
-            VStack(spacing: 4) {
+            VStack(spacing: 2) {
                 Text("\(viewModel.drivingSpeedKmh)")
-                    .font(.system(size: 44, weight: .bold,
-                                  design: .rounded))
-                Text("km/h  \(viewModel.drivingGear)")
-                    .font(.headline)
+                    .font(.system(size: 40, weight: .heavy,
+                                  design: .rounded)
+                        .monospacedDigit())
+                    .foregroundStyle(.white)
+                Text("KM/H  \(viewModel.drivingGear)")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(1)
+                    .foregroundStyle(HUDTheme.gold)
             }
-            .foregroundStyle(.white)
             .padding(.horizontal, 18)
-            .padding(.vertical, 10)
-            .background(Color.black.opacity(0.45))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .padding(.vertical, 8)
+            .background(HUDTheme.panelFill)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(HUDTheme.borderGold, lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.55), radius: 8, y: 3)
             .padding(.bottom, 18)
             Spacer()
             VStack(spacing: 10) {
@@ -557,30 +598,36 @@ struct ContentView: View {
     }
 
     private func actionButton(title: String, symbol: String,
-                              width: CGFloat = 104,
+                              width: CGFloat = 108,
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .frame(width: width, height: 42)
-                .background(Color.white.opacity(0.16))
-                .foregroundStyle(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.white.opacity(0.35), lineWidth: 1)
-                )
+            HStack(spacing: 7) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(HUDTheme.gold)
+                Text(title)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 12)
+            .frame(minWidth: width, height: 42)
+            .background(HUDTheme.panelFill)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(HUDTheme.borderGold, lineWidth: 1.25)
+            )
+            .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
         }
+        .buttonStyle(.plain)
     }
 
     /// Velvet City loading screen. Covers the scene
     /// from the first frame and blocks all input until
-    /// the core world is resident: club, player, cast
-    /// and the first crowd tier, checked against the
-    /// memory watermark. Progress is real milestones
-    /// from the loader, never a fake timer. Venue
-    /// switches after launch keep the small banner.
+    /// the club, player and club cast rigs are resident,
+    /// checked against the memory watermark. Progress is
+    /// real milestones from the loader, never a fake timer.
     private var loadingOverlay: some View {
         Group {
             if viewModel.isLoadingAssets {
@@ -600,18 +647,15 @@ struct ContentView: View {
                                           design: .rounded))
                             .foregroundStyle(.white)
                             .tracking(6)
-                        Text("The club is getting ready")
+                        Text("Preparing the club and cast")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(
-                                Color(red: 1.0, green: 0.45,
-                                      blue: 0.75))
+                            .foregroundStyle(HUDTheme.gold)
                         Spacer()
                         VStack(spacing: 10) {
                             ProgressView(
                                 value: viewModel.loadingProgress)
                                 .progressViewStyle(.linear)
-                                .tint(Color(red: 1.0, green: 0.30,
-                                            blue: 0.65))
+                                .tint(HUDTheme.rose)
                                 .scaleEffect(x: 1, y: 2.2,
                                              anchor: .center)
                             HStack {
@@ -622,7 +666,7 @@ struct ContentView: View {
                                 Text("\(Int(viewModel.loadingProgress * 100))%")
                                     .font(.subheadline.monospacedDigit()
                                         .weight(.bold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(HUDTheme.gold)
                             }
                             if !viewModel.previousCrashStage.isEmpty {
                                 Text(viewModel.previousCrashStage)
@@ -632,7 +676,7 @@ struct ContentView: View {
                                         blue: 0.35))
                                     .multilineTextAlignment(.center)
                             }
-                            Text("Only what you need loads first. The rest streams in while you play.")
+                            Text("Loading characters before the doors open so everyone is ready on arrival.")
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.65))
                                 .multilineTextAlignment(.center)
@@ -682,19 +726,22 @@ private struct HoldButton: View {
         VStack(spacing: 4) {
             Image(systemName: symbol)
                 .font(.title3.weight(.bold))
-            Text(title)
-                .font(.subheadline.weight(.bold))
+                .foregroundStyle(held ? .black : HUDTheme.gold)
+            Text(title.uppercased())
+                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                .tracking(0.6)
+                .foregroundStyle(held ? .black : .white)
         }
         .frame(width: width, height: height)
-        .background(Color.white.opacity(held ? 0.42 : 0.16))
-        .foregroundStyle(.white)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .background(held ? HUDTheme.gold : HUDTheme.panelFill)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.white.opacity(0.4), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(held ? HUDTheme.gold : HUDTheme.borderGold, lineWidth: 1.25)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 14))
-        .gesture(
+        .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .highPriorityGesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { _ in
                     if !held {

@@ -32,6 +32,21 @@ enum AssetLoader {
     /// Which clip a character shows right now.
     enum ClipState: Sendable {
         case idle, dance, walk, sit, signWalk
+        case talk, flirt, laugh, wave
+
+        var fileStem: String {
+            switch self {
+            case .idle: return "idle"
+            case .dance: return "dance"
+            case .walk: return "walk"
+            case .sit: return "sit"
+            case .signWalk: return "signwalk"
+            case .talk: return "talk"
+            case .flirt: return "flirt"
+            case .laugh: return "laugh"
+            case .wave: return "wave"
+            }
+        }
     }
 
     /// One character with a separate skinned entity per
@@ -43,6 +58,10 @@ enum AssetLoader {
         var walk: Entity?
         var sit: Entity?
         var signWalk: Entity?
+        var talk: Entity?
+        var flirt: Entity?
+        var laugh: Entity?
+        var wave: Entity?
 
         func entity(for state: ClipState) -> Entity? {
             switch state {
@@ -51,12 +70,18 @@ enum AssetLoader {
             case .walk: return walk ?? idle ?? dance
             case .sit: return sit ?? idle ?? dance
             case .signWalk: return signWalk ?? walk ?? idle
+            case .talk: return talk ?? idle
+            case .flirt: return flirt ?? idle
+            case .laugh: return laugh ?? idle
+            case .wave: return wave ?? idle
             }
         }
 
         var hasAny: Bool {
             idle != nil || dance != nil || walk != nil
                 || sit != nil || signWalk != nil
+                || talk != nil || flirt != nil
+                || laugh != nil || wave != nil
         }
     }
 
@@ -156,7 +181,9 @@ enum AssetLoader {
     static func purgeOptionalCaches() {
         let optionalKeys = rigPrototypes.keys.filter { name in
             name.contains("-dance") || name.contains("-sit")
-                || name.contains("-signwalk")
+                || name.contains("-signwalk") || name.contains("-talk")
+                || name.contains("-flirt") || name.contains("-laugh")
+                || name.contains("-wave")
         }
         for key in optionalKeys {
             rigPrototypes[key] = nil

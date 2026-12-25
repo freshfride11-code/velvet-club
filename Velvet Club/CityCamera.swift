@@ -147,7 +147,7 @@ enum CityCamera {
         } else {
             forward /= length
         }
-        let right = SIMD3<Float>(forward.z, 0, -forward.x)
+        let right = SIMD3<Float>(-forward.z, 0, forward.x)
         return (forward, right)
     }
 }

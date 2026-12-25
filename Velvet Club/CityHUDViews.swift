@@ -115,6 +115,18 @@ struct BagSheetView: View {
     }
 }
 
+/// Shared visual language for the Velvet City mobile HUD:
+/// deep obsidian plates, champagne-gold and velvet-rose
+/// accents, crisp borders and shadows. No foggy glass pills.
+enum HUDTheme {
+    static let panelFill = Color(red: 0.06, green: 0.05, blue: 0.10).opacity(0.88)
+    static let surfaceFill = Color(red: 0.12, green: 0.10, blue: 0.18).opacity(0.95)
+    static let gold = Color(red: 0.96, green: 0.78, blue: 0.36)
+    static let rose = Color(red: 0.92, green: 0.24, blue: 0.56)
+    static let border = Color.white.opacity(0.15)
+    static let borderGold = Color(red: 0.96, green: 0.78, blue: 0.36).opacity(0.42)
+}
+
 struct CityMinimapView: View {
     @ObservedObject var viewModel: GameViewModel
     var expanded: Bool
@@ -122,17 +134,27 @@ struct CityMinimapView: View {
 
     var body: some View {
         let side: CGFloat = expanded ? 280 : 108
-        ZStack {
-            RoundedRectangle(cornerRadius: expanded ? 18 : 14)
-                .fill(Color.black.opacity(0.55))
-            RoundedRectangle(cornerRadius: expanded ? 18 : 14)
-                .stroke(Color.white.opacity(0.28), lineWidth: 1)
+        ZStack(alignment: .top) {
+            RoundedRectangle(cornerRadius: expanded ? 14 : 10)
+                .fill(HUDTheme.panelFill)
             Canvas { context, size in
                 drawMap(context: context, size: size)
             }
-            .padding(8)
+            .clipShape(RoundedRectangle(cornerRadius: expanded ? 10 : 6))
+            .padding(6)
+            RoundedRectangle(cornerRadius: expanded ? 14 : 10)
+                .stroke(HUDTheme.borderGold, lineWidth: 1.25)
+            Text("N")
+                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                .foregroundStyle(HUDTheme.gold)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1)
+                .background(HUDTheme.panelFill)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .offset(y: -5)
         }
         .frame(width: side, height: side)
+        .shadow(color: .black.opacity(0.55), radius: 8, y: 3)
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
         .accessibilityLabel(expanded ? "City map" : "Minimap")
@@ -254,80 +276,116 @@ struct CityMinimapView: View {
     }
 }
 
-/// Compact top-left glass pill: place name plus coins.
-/// Tapping the coin badge opens Wallet. Nearest NPC
-/// stays a quiet caption only while someone is in range.
+/// Top-left game status bar: venue plate with gold accent
+/// bar and crisp coin counter. Nearest NPC sits quietly
+/// underneath only while someone is in range.
 struct CityStatusPill: View {
     @ObservedObject var viewModel: GameViewModel
     var onWallet: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                Text(viewModel.hudLocationName)
-                    .font(.subheadline.weight(.bold))
-                    .lineLimit(1)
-                Button(action: onWallet) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "circle.fill")
-                            .font(.system(size: 7))
-                            .foregroundStyle(
-                                Color(red: 1.0, green: 0.82,
-                                      blue: 0.28))
-                        Text("\(viewModel.coins)")
-                            .font(.subheadline.weight(.semibold)
-                                .monospacedDigit())
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 0) {
+                Rectangle()
+                    .fill(HUDTheme.gold)
+                    .frame(width: 3)
+
+                HStack(spacing: 10) {
+                    Text(viewModel.hudLocationName.uppercased())
+                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                        .tracking(0.8)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+
+                    Rectangle()
+                        .fill(Color.white.opacity(0.18))
+                        .frame(width: 1, height: 16)
+
+                    Button(action: onWallet) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "dollarsign.circle.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(HUDTheme.gold)
+                            Text("\(viewModel.coins)")
+                                .font(.system(size: 13, weight: .bold, design: .rounded)
+                                    .monospacedDigit())
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(HUDTheme.gold.opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.white.opacity(0.12))
-                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Wallet \(viewModel.coins) coins")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Wallet \(viewModel.coins) coins")
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.ultraThinMaterial)
-            .foregroundStyle(.white)
-            .clipShape(Capsule())
+            .fixedSize(horizontal: true, vertical: true)
+            .background(HUDTheme.panelFill)
+            .clipShape(RoundedRectangle(cornerRadius: 9))
             .overlay(
-                Capsule()
-                    .stroke(Color.white.opacity(0.28), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 9)
+                    .stroke(HUDTheme.border, lineWidth: 1)
             )
+            .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
+
             if !viewModel.nearestNPCName.isEmpty {
-                Text("\(viewModel.nearestNPCName), \(viewModel.nearestStage)")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.72))
-                    .padding(.leading, 8)
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(HUDTheme.rose)
+                        .frame(width: 6, height: 6)
+                    Text(viewModel.nearestNPCName)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text(viewModel.nearestStage)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.75))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.black.opacity(0.62))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
             }
         }
     }
 }
 
-/// Top-right Menu pill and the categorised glass panel.
+/// Top-right Menu button matching the obsidian game HUD.
 struct CityMenuButton: View {
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Label("Menu", systemImage: "line.3.horizontal")
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                .background(.ultraThinMaterial)
-                .foregroundStyle(.white)
-                .clipShape(Capsule())
-                .overlay(
-                    Capsule()
-                        .stroke(Color.white.opacity(0.28),
-                                lineWidth: 1)
-                )
+            HStack(spacing: 6) {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(HUDTheme.gold)
+                Text("MENU")
+                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .tracking(0.8)
+                    .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+            .background(HUDTheme.panelFill)
+            .clipShape(RoundedRectangle(cornerRadius: 9))
+            .overlay(
+                RoundedRectangle(cornerRadius: 9)
+                    .stroke(HUDTheme.border, lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Menu")
     }
 }
 
+/// Scrollable game menu drawer. Header stays pinned at the
+/// top while all sections scroll smoothly inside landscape
+/// phone heights.
 struct CityMenuPanel: View {
     @ObservedObject var viewModel: GameViewModel
     var onCreator: () -> Void
@@ -338,86 +396,101 @@ struct CityMenuPanel: View {
     var onClose: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Menu")
-                    .font(.headline)
+                Text("MENU")
+                    .font(.system(size: 14, weight: .heavy, design: .rounded))
+                    .tracking(1.2)
+                    .foregroundStyle(HUDTheme.gold)
                 Spacer()
-                Button("Close", action: onClose)
-                    .font(.subheadline.weight(.semibold))
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width: 28, height: 28)
+                        .background(HUDTheme.surfaceFill)
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close menu")
             }
-            menuSection("Player & Style") {
-                menuRow("Creator", "person.fill", onCreator)
-                menuRow("Shop", "bag.fill", onShop)
-                menuRow("Bag", "backpack.fill", onBag)
-                menuRow("Wallet", "creditcard.fill", onWallet)
-            }
-            menuSection("City & Travel") {
-                menuRow("Cars", "car.fill", onCars)
-                Menu {
-                    ForEach(Venue.allCases) { venue in
-                        Button {
-                            viewModel.switchVenueFromMenu(venue)
-                            onClose()
-                        } label: {
-                            if venue == viewModel.currentVenue {
-                                Label(venue.displayName,
-                                      systemImage: "checkmark")
-                            } else {
-                                Text(venue.displayName)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+
+            Divider()
+                .background(Color.white.opacity(0.12))
+
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 14) {
+                    menuSection("PLAYER & STYLE") {
+                        menuRow("Creator", "person.fill", onCreator)
+                        menuRow("Shop", "bag.fill", onShop)
+                        menuRow("Bag", "backpack.fill", onBag)
+                        menuRow("Wallet", "creditcard.fill", onWallet)
+                    }
+                    menuSection("CITY & TRAVEL") {
+                        menuRow("Cars", "car.fill", onCars)
+                        Menu {
+                            ForEach(Venue.allCases) { venue in
+                                Button {
+                                    viewModel.switchVenueFromMenu(venue)
+                                    onClose()
+                                } label: {
+                                    if venue == viewModel.currentVenue {
+                                        Label(venue.displayName,
+                                              systemImage: "checkmark")
+                                    } else {
+                                        Text(venue.displayName)
+                                    }
+                                }
                             }
+                        } label: {
+                            menuLabel(
+                                viewModel.currentVenue == .club
+                                    ? "Switch to Street"
+                                    : "Switch Venue",
+                                "mappin.and.ellipse",
+                                trailing: viewModel.currentVenue.displayName)
                         }
                     }
-                } label: {
-                    menuLabel(
-                        viewModel.currentVenue == .club
-                            ? "Switch to Street"
-                            : "Switch Club / Street",
-                        "mappin.and.ellipse")
-                }
-            }
-            menuSection("Display / Audio") {
-                Button {
-                    viewModel.toggleAudioMute()
-                } label: {
-                    HStack {
-                        menuLabel(
-                            viewModel.audioMuted ? "Muted" : "Sound",
-                            viewModel.audioMuted
-                                ? "speaker.slash.fill"
-                                : "speaker.wave.2.fill")
-                        Spacer()
-                        Text(viewModel.audioMuted ? "Off" : "On")
-                            .font(.caption.weight(.bold))
-                            .opacity(0.7)
+                    menuSection("DISPLAY & AUDIO") {
+                        Button {
+                            viewModel.toggleAudioMute()
+                        } label: {
+                            menuLabel(
+                                viewModel.audioMuted ? "Muted" : "Sound",
+                                viewModel.audioMuted
+                                    ? "speaker.slash.fill"
+                                    : "speaker.wave.2.fill",
+                                trailing: viewModel.audioMuted ? "OFF" : "ON",
+                                trailingActive: !viewModel.audioMuted)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            viewModel.toggleDebugHUD()
+                        } label: {
+                            menuLabel(
+                                "FPS Readout",
+                                "speedometer",
+                                trailing: viewModel.showDebugHUD ? "ON" : "OFF",
+                                trailingActive: viewModel.showDebugHUD)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
-                Button {
-                    viewModel.toggleDebugHUD()
-                } label: {
-                    HStack {
-                        menuLabel(
-                            viewModel.showDebugHUD
-                                ? "Hide FPS readout"
-                                : "Show FPS readout",
-                            "speedometer")
-                        Spacer()
-                        Text(viewModel.showDebugHUD ? "On" : "Off")
-                            .font(.caption.weight(.bold))
-                            .opacity(0.7)
-                    }
-                }
+                .padding(14)
             }
         }
-        .padding(16)
         .frame(width: 268)
-        .background(.ultraThinMaterial)
+        .background(HUDTheme.panelFill)
         .foregroundStyle(.white)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(Color.white.opacity(0.28), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(HUDTheme.borderGold, lineWidth: 1)
         )
+        .shadow(color: .black.opacity(0.65), radius: 14, y: 6)
     }
 
     private func menuSection<Content: View>(
@@ -426,8 +499,9 @@ struct CityMenuPanel: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.caption.weight(.bold))
-                .opacity(0.65)
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .tracking(1.0)
+                .foregroundStyle(HUDTheme.gold.opacity(0.85))
             content()
         }
     }
@@ -438,26 +512,55 @@ struct CityMenuPanel: View {
         Button(action: action) {
             menuLabel(title, symbol)
         }
+        .buttonStyle(.plain)
     }
 
-    private func menuLabel(_ title: String, _ symbol: String)
-        -> some View {
+    private func menuLabel(
+        _ title: String,
+        _ symbol: String,
+        trailing: String? = nil,
+        trailingActive: Bool = false
+    ) -> some View {
         HStack(spacing: 10) {
             Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(HUDTheme.gold)
                 .frame(width: 18)
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
             Spacer()
+            if let trailing {
+                Text(trailing)
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .foregroundStyle(
+                        trailingActive ? Color.black : Color.white.opacity(0.75))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        trailingActive
+                            ? HUDTheme.gold
+                            : Color.white.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+            } else {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.35))
+            }
         }
         .padding(.horizontal, 10)
-        .frame(height: 36)
-        .background(Color.white.opacity(0.10))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .frame(height: 38)
+        .background(HUDTheme.surfaceFill)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+        )
     }
 }
 
-/// Compact Dance / Emote / Chat dock. Collapsed to one
-/// Social pill; expands into three icon buttons.
+/// Compact Dance / Emote / Chat dock styled as crisp
+/// mobile game action tiles rather than pale circles.
 struct CitySocialDock: View {
     @Binding var expanded: Bool
     var onDance: () -> Void
@@ -467,46 +570,65 @@ struct CitySocialDock: View {
     var body: some View {
         HStack(spacing: 8) {
             if expanded {
-                socialIcon("Dance", "music.note", onDance)
-                socialIcon("Emote", "heart.fill", onEmote)
-                socialIcon("Chat", "bubble.left.fill", onChat)
+                socialTile("Dance", "music.note", onDance)
+                socialTile("Emote", "heart.fill", onEmote)
+                socialTile("Chat", "bubble.left.fill", onChat)
             }
             Button {
-                expanded.toggle()
+                withAnimation(.easeOut(duration: 0.16)) {
+                    expanded.toggle()
+                }
             } label: {
-                Image(systemName: expanded
-                      ? "xmark" : "person.2.fill")
-                    .font(.subheadline.weight(.bold))
-                    .frame(width: 42, height: 42)
-                    .background(.ultraThinMaterial)
-                    .foregroundStyle(.white)
-                    .clipShape(Circle())
-                    .overlay(
-                        Circle()
-                            .stroke(Color.white.opacity(0.28),
-                                    lineWidth: 1)
-                    )
+                VStack(spacing: 2) {
+                    Image(systemName: expanded ? "xmark" : "person.2.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(expanded ? .white : HUDTheme.gold)
+                    if !expanded {
+                        Text("SOCIAL")
+                            .font(.system(size: 8, weight: .heavy, design: .rounded))
+                            .tracking(0.4)
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                }
+                .frame(width: 48, height: 48)
+                .background(HUDTheme.panelFill)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(
+                            expanded ? HUDTheme.rose : HUDTheme.borderGold,
+                            lineWidth: 1.25)
+                )
+                .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
             }
+            .buttonStyle(.plain)
             .accessibilityLabel(expanded ? "Close social" : "Social")
         }
     }
 
-    private func socialIcon(_ title: String, _ symbol: String,
+    private func socialTile(_ title: String, _ symbol: String,
                             _ action: @escaping () -> Void)
         -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.bold))
-                .frame(width: 42, height: 42)
-                .background(Color.white.opacity(0.16))
-                .foregroundStyle(.white)
-                .clipShape(Circle())
-                .overlay(
-                    Circle()
-                        .stroke(Color.white.opacity(0.28),
-                                lineWidth: 1)
-                )
+            VStack(spacing: 2) {
+                Image(systemName: symbol)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                Text(title.uppercased())
+                    .font(.system(size: 8, weight: .heavy, design: .rounded))
+                    .tracking(0.3)
+                    .foregroundStyle(Color.white.opacity(0.82))
+            }
+            .frame(width: 48, height: 48)
+            .background(HUDTheme.surfaceFill)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(HUDTheme.border, lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(title)
     }
 }
@@ -524,8 +646,10 @@ struct PlaceFadeOverlay: View {
                 .ignoresSafeArea()
             if opacity > 0.82, !label.isEmpty {
                 VStack(spacing: 10) {
-                    Text("Velvet City")
-                        .font(.title3.weight(.bold))
+                    Text("VELVET CITY")
+                        .font(.system(size: 18, weight: .heavy, design: .rounded))
+                        .tracking(3)
+                        .foregroundStyle(HUDTheme.gold)
                     ProgressView()
                         .tint(.white)
                     Text(label)
@@ -538,37 +662,62 @@ struct PlaceFadeOverlay: View {
     }
 }
 
-/// Compact Velvet City clock. Shows live accelerated
-/// time and the current phase. Tap opens a tiny blurb.
+/// Top-center Velvet City clock and mute bar.
 struct CityClockPill: View {
     @ObservedObject var viewModel: GameViewModel
 
     var body: some View {
-        Button {
-            viewModel.toggleCityClockInfo()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: viewModel.cityClockSymbol)
-                    .font(.caption.weight(.bold))
-                Text(viewModel.cityClockTime)
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                Text(viewModel.cityClockPhase)
-                    .font(.caption2.weight(.semibold))
-                    .opacity(0.82)
+        HStack(spacing: 0) {
+            Button {
+                viewModel.toggleCityClockInfo()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: viewModel.cityClockSymbol)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(HUDTheme.gold)
+                    Text(viewModel.cityClockTime)
+                        .font(.system(size: 12, weight: .bold, design: .rounded)
+                            .monospacedDigit())
+                        .foregroundStyle(.white)
+                    Text(viewModel.cityClockPhase.uppercased())
+                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .tracking(0.5)
+                        .foregroundStyle(Color.white.opacity(0.68))
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 32)
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.black.opacity(0.48))
-            .clipShape(Capsule())
-            .overlay(
-                Capsule()
-                    .stroke(Color.white.opacity(0.28), lineWidth: 1)
-            )
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                "Velvet City time \(viewModel.cityClockTime), \(viewModel.cityClockPhase)")
+
+            Rectangle()
+                .fill(Color.white.opacity(0.16))
+                .frame(width: 1, height: 16)
+
+            Button {
+                viewModel.toggleAudioMute()
+            } label: {
+                Image(systemName: viewModel.audioMuted
+                      ? "speaker.slash.fill"
+                      : "speaker.wave.2.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(
+                        viewModel.audioMuted
+                            ? Color.white.opacity(0.45)
+                            : .white)
+                    .frame(width: 32, height: 32)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(viewModel.audioMuted ? "Muted" : "Sound")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(
-            "Velvet City time \(viewModel.cityClockTime), \(viewModel.cityClockPhase)")
+        .background(HUDTheme.panelFill)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9)
+                .stroke(HUDTheme.border, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
     }
 }
 
@@ -581,6 +730,7 @@ struct CityClockInfoCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Image(systemName: viewModel.cityClockSymbol)
+                        .foregroundStyle(HUDTheme.gold)
                     Text(viewModel.cityClockTime)
                         .font(.headline.monospacedDigit())
                     Text(viewModel.cityClockPhase)
@@ -588,7 +738,8 @@ struct CityClockInfoCard: View {
                         .opacity(0.85)
                     Spacer()
                     Button("Close", action: onClose)
-                        .font(.caption.weight(.semibold))
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(HUDTheme.gold)
                 }
                 Text(viewModel.cityClockDetail)
                     .font(.caption)
@@ -599,12 +750,13 @@ struct CityClockInfoCard: View {
             }
             .foregroundStyle(.white)
             .padding(14)
-            .background(Color.black.opacity(0.72))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .background(HUDTheme.panelFill)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .stroke(Color.white.opacity(0.22), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(HUDTheme.borderGold, lineWidth: 1)
             )
+            .shadow(color: .black.opacity(0.6), radius: 10, y: 4)
             .padding(.top, 52)
             .padding(.horizontal, 28)
             Spacer()
