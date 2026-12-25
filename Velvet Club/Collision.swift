@@ -160,6 +160,17 @@ enum Collision {
     /// wider so the player cannot squeeze through them.
     static let crowdRadius: Float = 0.38
 
+    /// True when a camera sample sits inside any obstacle.
+    static func cameraBlocked(at point: SIMD2<Float>,
+                              colliders: [Collider],
+                              radius: Float = 0.42) -> Bool {
+        for collider in colliders where collider.blocks(
+            point, radius: radius) {
+            return true
+        }
+        return false
+    }
+
     /// Resolves a floor position against walk areas,
     /// static colliders and other people. Iterates so
     /// corners between two obstacles settle instead of

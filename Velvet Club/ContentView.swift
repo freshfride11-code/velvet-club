@@ -18,6 +18,8 @@ struct ContentView: View {
     @State private var lastDragLocation: CGPoint?
     @State private var activeSheet: ActiveSheet?
     @State private var cityMapExpanded = false
+    @State private var showCityMenu = false
+    @State private var socialDockExpanded = false
 
     /// One sheet slot for chat, creator, shop, wallet and
     /// jobs, so sheets never fight over presentation.
@@ -46,13 +48,20 @@ struct ContentView: View {
             clubVignette
             cameraDragLayer
             hud
-            topButtons
             jobBanner
             cityToastBanner
             minimapCorner
             controls
             emoteOverlay
+            if showCityMenu {
+                cityMenuOverlay
+            }
             loadingOverlay
+            PlaceFadeOverlay(
+                opacity: viewModel.placeFadeOpacity,
+                label: viewModel.placeFadeLabel)
+                .animation(.easeInOut(duration: viewModel.placeFadeDuration),
+                           value: viewModel.placeFadeOpacity)
             if cityMapExpanded {
                 CityMapOverlay(viewModel: viewModel) {
                     cityMapExpanded = false
@@ -156,123 +165,69 @@ struct ContentView: View {
     private var hud: some View {
         VStack {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Velvet City")
-                        .font(.caption.weight(.bold))
-                        .opacity(0.75)
-                    Text(viewModel.venueDisplayName)
-                        .font(.title3.weight(.bold))
-                    Text(nearestText)
-                        .font(.subheadline)
-                        .opacity(0.85)
-                    Text("Wallet: \(viewModel.coins) coins")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Energy \(viewModel.energy)  Mood \(viewModel.mood)")
-                        .font(.caption.weight(.semibold))
-                        .opacity(0.85)
-                    if !viewModel.ownedCarName.isEmpty {
-                        Text(viewModel.isDriving
-                             ? "Driving \(viewModel.ownedCarName)"
-                             : "Your car: \(viewModel.ownedCarName)")
-                            .font(.subheadline)
-                            .opacity(0.85)
-                    }
+                CityStatusPill(viewModel: viewModel) {
+                    activeSheet = .wallet
                 }
                 Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(viewModel.framesPerSecond)/\(viewModel.frameRateCap) fps cap")
-                    Text(viewModel.deviceTierLabel)
-                    Text(viewModel.assetStatus)
-                        .font(.caption2)
-                        .opacity(0.7)
+                VStack(alignment: .trailing, spacing: 8) {
+                    CityMenuButton {
+                        showCityMenu.toggle()
+                    }
+                    if viewModel.showDebugHUD {
+                        debugReadout
+                    }
                 }
-                    .font(.caption.monospacedDigit())
-                    .opacity(0.8)
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 16)
             .padding(.top, 10)
             Spacer()
         }
+    }
+
+    private var debugReadout: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text("\(viewModel.framesPerSecond)/\(viewModel.frameRateCap) fps cap")
+            Text(viewModel.deviceTierLabel)
+            Text(viewModel.assetStatus)
+                .font(.caption2)
+                .opacity(0.7)
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.white.opacity(0.8))
         .allowsHitTesting(false)
     }
 
-    /// Creator, Shop, Wallet and venue menu below the HUD
-    /// row. The old Female/Male toggle now lives in the
-    /// Creator sheet with the rest of the look. Wallet
-    /// shows the live coin balance. The venue menu is for
-    /// testing Phase 2 venues without walking the street.
-    /// Doors are the real route between venues.
-    private var topButtons: some View {
-        VStack {
-            ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                topButton(title: "Creator", symbol: "person.fill") {
+    private var cityMenuOverlay: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.opacity(0.18)
+                .ignoresSafeArea()
+                .onTapGesture { showCityMenu = false }
+            CityMenuPanel(
+                viewModel: viewModel,
+                onCreator: {
+                    showCityMenu = false
                     activeSheet = .creator
-                }
-                topButton(title: "Shop", symbol: "bag.fill") {
+                },
+                onShop: {
+                    showCityMenu = false
                     activeSheet = .shop
-                }
-                topButton(title: "Wallet \(viewModel.coins)",
-                          symbol: "creditcard.fill") {
-                    activeSheet = .wallet
-                }
-                topButton(title: "Cars", symbol: "car.fill") {
-                    activeSheet = .dealership
-                }
-                topButton(title: "Bag", symbol: "backpack.fill") {
+                },
+                onBag: {
+                    showCityMenu = false
                     activeSheet = .bag
-                }
-                Menu {
-                    ForEach(Venue.allCases) { venue in
-                        Button {
-                            viewModel.switchVenueFromMenu(venue)
-                        } label: {
-                            if venue == viewModel.currentVenue {
-                                Label(venue.displayName,
-                                      systemImage: "checkmark")
-                            } else {
-                                Text(venue.displayName)
-                            }
-                        }
-                    }
-                } label: {
-                    Label(viewModel.currentVenue.shortName,
-                          systemImage: "mappin.and.ellipse")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .frame(height: 38)
-                        .background(Color.white.opacity(0.16))
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Color.white.opacity(0.35),
-                                        lineWidth: 1)
-                        )
-                }
-            }
-            .padding(.horizontal, 18)
-            }
-            .padding(.top, 78)
-            Spacer()
-        }
-    }
-
-    private func topButton(title: String, symbol: String,
-                           action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 14)
-                .frame(height: 38)
-                .background(Color.white.opacity(0.16))
-                .foregroundStyle(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.white.opacity(0.35), lineWidth: 1)
-                )
+                },
+                onWallet: {
+                    showCityMenu = false
+                    activeSheet = .wallet
+                },
+                onCars: {
+                    showCityMenu = false
+                    activeSheet = .dealership
+                },
+                onClose: { showCityMenu = false }
+            )
+            .padding(.top, 54)
+            .padding(.trailing, 16)
         }
     }
 
@@ -311,7 +266,7 @@ struct ContentView: View {
             }
             Spacer()
         }
-        .padding(.top, 126)
+        .padding(.top, 62)
         .padding(.horizontal, 18)
         .allowsHitTesting(false)
     }
@@ -348,20 +303,13 @@ struct ContentView: View {
                     viewModel: viewModel, expanded: false) {
                     cityMapExpanded = true
                 }
-                .padding(.trailing, 18)
-                .padding(.top, 118)
+                .padding(.trailing, 16)
+                .padding(.top, viewModel.showDebugHUD ? 118 : 56)
             }
             Spacer()
         }
         .opacity(viewModel.currentVenue == .street ? 1 : 0)
         .allowsHitTesting(viewModel.currentVenue == .street)
-    }
-
-    private var nearestText: String {
-        if viewModel.nearestNPCName.isEmpty {
-            return "Walk up to someone and say hello"
-        }
-        return "Nearest: \(viewModel.nearestNPCName), \(viewModel.nearestStage)"
     }
 
     // MARK: - Controls
@@ -388,84 +336,82 @@ struct ContentView: View {
             .padding(.leading, 22)
             .padding(.bottom, 18)
             Spacer()
-            VStack(spacing: 10) {
-                if !viewModel.nearbyCarLabel.isEmpty {
-                    actionButton(title: viewModel.nearbyCarLabel,
-                                 symbol: "car.fill",
-                                 width: 170) {
-                        viewModel.enterCar()
-                    }
-                } else if let kind = viewModel.nearbyShowroomKind {
-                    actionButton(
-                        title: "View \(kind.title) \(kind.price)",
-                        symbol: "car.side.fill",
-                        width: 210) {
-                        activeSheet = .dealership
-                    }
-                }
-                if !viewModel.nearbyDoorLabel.isEmpty {
-                    actionButton(title: viewModel.nearbyDoorLabel,
-                                 symbol: "arrow.right.circle.fill",
-                                 width: 170) {
-                        viewModel.enterNearbyDoor()
-                    }
-                }
-                if !viewModel.nearbyVenuePrompt.isEmpty,
-                   let venue = viewModel.activeVenueSpot {
-                    actionButton(title: viewModel.nearbyVenuePrompt,
-                                 symbol: "fork.knife",
-                                 width: 170) {
-                        activeSheet = .venue(venue.id)
-                    }
-                }
-                if !viewModel.nearbyDeliveryLabel.isEmpty {
-                    actionButton(title: viewModel.nearbyDeliveryLabel,
-                                 symbol: "shippingbox.fill",
-                                 width: 180) {
-                        viewModel.handleDeliveryAction()
-                    }
-                }
-                if !viewModel.nearbyCheerLabel.isEmpty {
-                    actionButton(title: viewModel.nearbyCheerLabel,
-                                 symbol: "megaphone.fill",
-                                 width: 140) {
-                        viewModel.cheerAtArena()
-                    }
-                }
-                if viewModel.bottleRouteActive {
-                    actionButton(title: "Cancel route",
-                                 symbol: "xmark.circle.fill",
-                                 width: 150) {
-                        viewModel.cancelBottleRoute()
-                    }
-                } else if let job = viewModel.nearbyJob {
-                    actionButton(title: jobButtonTitle(job),
-                                 symbol: "briefcase.fill",
-                                 width: 150) {
-                        activeSheet = .job(job)
-                    }
-                }
-                if viewModel.isSeated {
-                    actionButton(title: "Stand", symbol: "figure.stand") {
-                        viewModel.standUp()
-                    }
-                } else if !viewModel.nearbySeatLabel.isEmpty {
-                    actionButton(title: "Sit", symbol: "chair.fill") {
-                        viewModel.sitDown()
-                    }
-                }
-                actionButton(title: "Dance", symbol: "music.note") {
-                    viewModel.startDance()
-                }
-                actionButton(title: "Emote", symbol: "heart.fill") {
-                    viewModel.startEmote()
-                }
-                actionButton(title: "Chat", symbol: "bubble.left.fill") {
-                    viewModel.openChat()
-                }
+            VStack(alignment: .trailing, spacing: 10) {
+                contextualActionButton
+                CitySocialDock(
+                    expanded: $socialDockExpanded,
+                    onDance: { viewModel.startDance() },
+                    onEmote: { viewModel.startEmote() },
+                    onChat: { viewModel.openChat() })
             }
             .padding(.trailing, 22)
             .padding(.bottom, 18)
+        }
+    }
+
+    /// One prominent nearby action. Door, delivery and
+    /// venue prompts win over sit and jobs so the right
+    /// edge never stacks a column of buttons.
+    @ViewBuilder
+    private var contextualActionButton: some View {
+        if !viewModel.nearbyDoorLabel.isEmpty {
+            actionButton(title: viewModel.nearbyDoorLabel,
+                         symbol: "arrow.right.circle.fill",
+                         width: 170) {
+                viewModel.enterNearbyDoor()
+            }
+        } else if !viewModel.nearbyDeliveryLabel.isEmpty {
+            actionButton(title: viewModel.nearbyDeliveryLabel,
+                         symbol: "shippingbox.fill",
+                         width: 180) {
+                viewModel.handleDeliveryAction()
+            }
+        } else if !viewModel.nearbyVenuePrompt.isEmpty,
+                  let venue = viewModel.activeVenueSpot {
+            actionButton(title: viewModel.nearbyVenuePrompt,
+                         symbol: "fork.knife",
+                         width: 170) {
+                activeSheet = .venue(venue.id)
+            }
+        } else if !viewModel.nearbyCarLabel.isEmpty {
+            actionButton(title: viewModel.nearbyCarLabel,
+                         symbol: "car.fill",
+                         width: 170) {
+                viewModel.enterCar()
+            }
+        } else if let kind = viewModel.nearbyShowroomKind {
+            actionButton(
+                title: "View \(kind.title) \(kind.price)",
+                symbol: "car.side.fill",
+                width: 210) {
+                activeSheet = .dealership
+            }
+        } else if !viewModel.nearbyCheerLabel.isEmpty {
+            actionButton(title: viewModel.nearbyCheerLabel,
+                         symbol: "megaphone.fill",
+                         width: 140) {
+                viewModel.cheerAtArena()
+            }
+        } else if viewModel.bottleRouteActive {
+            actionButton(title: "Cancel route",
+                         symbol: "xmark.circle.fill",
+                         width: 150) {
+                viewModel.cancelBottleRoute()
+            }
+        } else if let job = viewModel.nearbyJob {
+            actionButton(title: jobButtonTitle(job),
+                         symbol: "briefcase.fill",
+                         width: 150) {
+                activeSheet = .job(job)
+            }
+        } else if viewModel.isSeated {
+            actionButton(title: "Stand", symbol: "figure.stand") {
+                viewModel.standUp()
+            }
+        } else if !viewModel.nearbySeatLabel.isEmpty {
+            actionButton(title: "Sit", symbol: "chair.fill") {
+                viewModel.sitDown()
+            }
         }
     }
 
@@ -658,21 +604,6 @@ struct ContentView: View {
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { _ in })
-            } else if !viewModel.venueLoadingText.isEmpty {
-                VStack(spacing: 10) {
-                    Text("Velvet City")
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(.white)
-                    ProgressView()
-                        .tint(.white)
-                    Text(viewModel.venueLoadingText)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                }
-                .padding(20)
-                .background(Color.black.opacity(0.55))
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .allowsHitTesting(false)
             }
         }
     }
