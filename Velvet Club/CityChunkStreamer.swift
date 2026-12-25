@@ -214,8 +214,9 @@ final class CityChunkStreamer {
     }
 
     private var records: [Int: Record] = [:]
-    private var pending: [(key: Int, lod: CityChunkLOD)] = []
+    private var pending: [(key: Int, lod: CityChunkLOD, dist: Float)] = []
     private let bank = CityMeshBank()
+    private var baseGround: Entity?
     private var skylineRoot: Entity?
     private var hazeRoot: Entity?
     private var railRoot: Entity?
@@ -242,6 +243,15 @@ final class CityChunkStreamer {
         attached = true
         root.isEnabled = true
         glowCacheDirty = true
+        if baseGround == nil {
+            let ground = bank.entity(
+                mesh: bank.plane(width: 520, depth: 520),
+                material: bank.lotPad,
+                at: SIMD3<Float>(0, -0.05, 0),
+                name: "cityBaseGround")
+            root.addChild(ground)
+            baseGround = ground
+        }
         if skylineRoot == nil {
             skylineRoot = makeSkyline()
             if let skylineRoot { root.addChild(skylineRoot) }
@@ -262,6 +272,7 @@ final class CityChunkStreamer {
             child.removeFromParent()
         }
         records.removeAll()
+        baseGround = nil
         skylineRoot = nil
         hazeRoot = nil
         railRoot = nil
@@ -292,6 +303,11 @@ final class CityChunkStreamer {
 
         let coord = CityMap.chunkCoord(for: playerPosition)
         let playerKey = pack(coord.ix, coord.iz)
+        if records[playerKey]?.entity == nil {
+            // Always build the player's own chunk immediately
+            // so the street never opens into an empty sky void.
+            apply(key: playerKey, lod: .full)
+        }
         if playerKey != lastPlayerChunk {
             lastPlayerChunk = playerKey
             rebuildPending(around: coord)
@@ -369,27 +385,33 @@ final class CityChunkStreamer {
                 let key = pack(ix, iz)
                 let current = records[key]?.lod ?? .unloaded
                 if current != wanted {
-                    pending.append((key, wanted))
+                    pending.append((key, wanted, distance))
                 }
             }
         }
         pending.sort { lhs, rhs in
-            lhs.lod.rawValue > rhs.lod.rawValue
+            if abs(lhs.dist - rhs.dist) > 1 {
+                return lhs.dist < rhs.dist
+            }
+            return lhs.lod.rawValue > rhs.lod.rawValue
         }
     }
 
     private func streamOneChunk(footprintMB: Double) {
         guard !pending.isEmpty else { return }
-        if PerformanceGovernor.shared.pauseBackgroundStreaming {
-            return
-        }
         let next = pending.removeFirst()
-        if next.lod == .full || next.lod == .shell {
-            if !MemoryBudget.allows(.cityChunks, footprintMB: footprintMB) {
-                if next.lod == .full {
-                    pending.insert((next.key, .shell), at: 0)
-                }
+        let immediateNeighbor = next.dist <= CityMap.chunkSize * 1.5
+        if !immediateNeighbor {
+            if PerformanceGovernor.shared.pauseBackgroundStreaming {
                 return
+            }
+            if next.lod == .full || next.lod == .shell {
+                if !MemoryBudget.allows(.cityChunks, footprintMB: footprintMB) {
+                    if next.lod == .full {
+                        pending.insert((next.key, .shell, next.dist), at: 0)
+                    }
+                    return
+                }
             }
         }
         apply(key: next.key, lod: next.lod)
