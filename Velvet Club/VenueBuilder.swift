@@ -215,65 +215,111 @@ enum VenueBuilder {
 
         if has3DBuildings {
             let yaw: Float = (lot.minZ + lot.maxZ) * 0.5 < 0 ? 0 : Float.pi
-            let photorealBuildings: [String] = ["city-building-d", "city-building-e"].filter {
+            let photorealBuildings: [String] = [
+                "city-building-d", "city-building-e",
+                "city-building-f", "city-building-g", "city-building-h",
+                "city-building-i", "city-building-j", "city-building-k",
+                "city-building-l", "city-building-m", "city-building-n", "city-building-o",
+                "shop-boutique", "shop-jewelry", "shop-lounge", "shop-bakery",
+                "shop-gym", "shop-music", "shop-mart", "shop-salon", "shop-bank"
+            ].filter {
                 Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
             }
-            let skyscrapers: [String] = ["city-skyscraper-a", "city-skyscraper-b", "city-skyscraper-c"].filter {
+            let skyscrapers: [String] = [
+                "city-skyscraper-a", "city-skyscraper-b", "city-skyscraper-c",
+                "city-skyscraper-d", "city-skyscraper-e", "city-skyscraper-f",
+                "city-skyscraper-g", "city-skyscraper-h", "city-skyscraper-i"
+            ].filter {
                 Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
             }
             if lot.style == .club {
-                // Hero Velvet Club marquee dead-center behind the red carpet,
-                // flanked by photoreal modern concrete/glass blocks.
-                let leftPick = photorealBuildings.first ?? "city-building-a"
-                let rightPick = photorealBuildings.last ?? "city-building-b"
-                let picks = [leftPick, "city-building-c", rightPick]
-                let spacing = width / Float(picks.count)
-                let startX = (lot.minX - origin.x) + spacing * 0.5
-                for (i, pick) in picks.enumerated() {
-                    let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
+                if Bundle.main.url(forResource: "landmark-velvet-club", withExtension: "usdz") != nil {
                     upgradeWithUSDZ(
-                        named: pick,
+                        named: "landmark-velvet-club",
                         into: holder,
-                        at: pos,
+                        at: SIMD3<Float>(cx, 0, cz),
                         yaw: yaw,
                         replacing: [])
-                }
-            } else {
-                let variants: [String]
-                switch lot.style {
-                case .downtown:
-                    variants = skyscrapers.isEmpty
-                        ? ["city-building-c", "city-building-b"]
-                        : skyscrapers
-                case .brick, .venue:
-                    variants = photorealBuildings.isEmpty
-                        ? ["city-building-b", "city-building-a"]
-                        : photorealBuildings
-                default:
-                    if !photorealBuildings.isEmpty {
-                        // Photoreal mid-rises + occasional condo tower along Velvet Strip.
-                        let condo = Bundle.main.url(forResource: "city-skyscraper-c", withExtension: "usdz") != nil
-                            ? ["city-skyscraper-c"] : []
-                        variants = photorealBuildings + condo
-                    } else {
-                        variants = ["city-building-a", "city-building-b", "city-building-c"]
+                } else {
+                    let leftPick = photorealBuildings.first ?? "city-building-a"
+                    let rightPick = photorealBuildings.last ?? "city-building-b"
+                    let picks = [leftPick, "city-building-c", rightPick]
+                    let spacing = width / Float(picks.count)
+                    let startX = (lot.minX - origin.x) + spacing * 0.5
+                    for (i, pick) in picks.enumerated() {
+                        let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
+                        upgradeWithUSDZ(
+                            named: pick,
+                            into: holder,
+                            at: pos,
+                            yaw: yaw,
+                            replacing: [])
                     }
                 }
-                let maxCount = full ? 3 : 2
-                let count = max(1, min(maxCount, Int((width / 13.0).rounded(.down))))
-                let spacing = width / Float(count)
-                let startX = (lot.minX - origin.x) + spacing * 0.5
-                let baseIndex = abs(Int(lot.minX) + Int(lot.minZ))
-                for i in 0..<count {
-                    let pick = variants[(baseIndex + i) % variants.count]
-                    let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
-                    upgradeWithUSDZ(
-                        named: pick,
-                        into: holder,
-                        at: pos,
-                        yaw: yaw,
-                        replacing: [])
+                return
+            }
+
+            // Hero landmark overrides by district lot position (auto-activate when pushed).
+            let worldCX = (lot.minX + lot.maxX) * 0.5
+            let worldCZ = (lot.minZ + lot.maxZ) * 0.5
+            let heroLandmark: String?
+            if abs(worldCX - 48) < 12 && abs(worldCZ + 20) < 12 {
+                heroLandmark = "landmark-mall"
+            } else if abs(worldCX + 49) < 12 && abs(worldCZ + 20) < 12 {
+                heroLandmark = "landmark-hotel"
+            } else if abs(worldCX - 97) < 12 && abs(worldCZ + 20) < 12 {
+                heroLandmark = "landmark-cinema"
+            } else if abs(worldCX + 98) < 12 && abs(worldCZ + 20) < 12 {
+                heroLandmark = "landmark-dealership"
+            } else if abs(worldCX - 97) < 12 && abs(worldCZ - 43) < 12 {
+                heroLandmark = "landmark-gas-station"
+            } else {
+                heroLandmark = nil
+            }
+            if let heroLandmark,
+               Bundle.main.url(forResource: heroLandmark, withExtension: "usdz") != nil {
+                upgradeWithUSDZ(
+                    named: heroLandmark,
+                    into: holder,
+                    at: SIMD3<Float>(cx, 0, cz),
+                    yaw: yaw,
+                    replacing: [])
+                return
+            }
+
+            let variants: [String]
+            switch lot.style {
+            case .downtown:
+                variants = skyscrapers.isEmpty
+                    ? ["city-building-c", "city-building-b"]
+                    : skyscrapers
+            case .brick, .venue:
+                variants = photorealBuildings.isEmpty
+                    ? ["city-building-b", "city-building-a"]
+                    : photorealBuildings
+            default:
+                if !photorealBuildings.isEmpty {
+                    let condo: [String] = Bundle.main.url(forResource: "city-skyscraper-c", withExtension: "usdz") != nil
+                        ? ["city-skyscraper-c"] : []
+                    variants = photorealBuildings + condo
+                } else {
+                    variants = ["city-building-a", "city-building-b", "city-building-c"]
                 }
+            }
+            let maxCount = full ? 3 : 2
+            let count = max(1, min(maxCount, Int((width / 13.0).rounded(.down))))
+            let spacing = width / Float(count)
+            let startX = (lot.minX - origin.x) + spacing * 0.5
+            let baseIndex = abs(Int(lot.minX) + Int(lot.minZ))
+            for i in 0..<count {
+                let pick = variants[(baseIndex + i) % variants.count]
+                let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
+                upgradeWithUSDZ(
+                    named: pick,
+                    into: holder,
+                    at: pos,
+                    yaw: yaw,
+                    replacing: [])
             }
             return
         }
@@ -338,6 +384,9 @@ enum VenueBuilder {
         let hasHedge = Bundle.main.url(forResource: "city-hedge-wall", withExtension: "usdz") != nil
         let hasBillboard = Bundle.main.url(forResource: "city-billboard", withExtension: "usdz") != nil
         let hasStreetTree = Bundle.main.url(forResource: "city-tree-street", withExtension: "usdz") != nil
+        let hasTrafficLight = Bundle.main.url(forResource: "prop-traffic-light", withExtension: "usdz") != nil
+        let hasBusStop = Bundle.main.url(forResource: "prop-bus-stop", withExtension: "usdz") != nil
+        let hasHydrant = Bundle.main.url(forResource: "prop-hydrant", withExtension: "usdz") != nil
 
         var x = origin.x + 10
         while x < origin.x + CityMap.chunkSize {
@@ -371,16 +420,27 @@ enum VenueBuilder {
                             to: holder, origin: origin,
                             world: SIMD3<Float>(x + 5, 0, 18.8), bank: bank)
                     }
+                    if hasHydrant && abs(Int(x)) % 36 == 10 {
+                        let hw = SIMD3<Float>(x + 2, 0, 3.6)
+                        if contains(origin: origin, x: hw.x, z: hw.z) {
+                            upgradeWithUSDZ(
+                                named: "prop-hydrant",
+                                into: holder,
+                                at: SIMD3<Float>(hw.x - origin.x, 0, hw.z - origin.z),
+                                replacing: [])
+                        }
+                    }
                 }
             }
             x += 18
         }
 
+        // Place hedge planter walls flush against building frontage (never floating in sidewalk).
         if hasHedge {
             var hx = origin.x + 4
             while hx < origin.x + CityMap.chunkSize {
                 if abs(hx) > 18 && !isNearCrossStreet(hx, margin: 12.0) {
-                    for (hz, yaw): (Float, Float) in [(-1.3, 0), (23.1, Float.pi)] {
+                    for (hz, yaw): (Float, Float) in [(-9.1, 0), (24.4, Float.pi)] {
                         if contains(origin: origin, x: hx, z: hz) {
                             upgradeWithUSDZ(
                                 named: "city-hedge-wall",
@@ -392,6 +452,42 @@ enum VenueBuilder {
                     }
                 }
                 hx += 8
+            }
+        }
+
+        // Traffic light gantries at major boulevard intersections (when bundled).
+        if hasTrafficLight {
+            for roadX in CityMap.northSouthCentres {
+                for (tx, tz, yaw): (Float, Float, Float) in [
+                    (roadX - 8.2, 3.6, 0),
+                    (roadX + 8.2, 17.4, Float.pi),
+                ] {
+                    if contains(origin: origin, x: tx, z: tz) {
+                        upgradeWithUSDZ(
+                            named: "prop-traffic-light",
+                            into: holder,
+                            at: SIMD3<Float>(tx - origin.x, 0, tz - origin.z),
+                            yaw: yaw,
+                            replacing: [])
+                    }
+                }
+            }
+        }
+
+        // Bus shelters along Velvet Strip (when bundled).
+        if hasBusStop {
+            for (bsx, bsz, yaw): (Float, Float, Float) in [
+                (38, 19.2, Float.pi), (-38, 19.2, Float.pi),
+                (86, 2.2, 0), (-86, 2.2, 0),
+            ] {
+                if contains(origin: origin, x: bsx, z: bsz) {
+                    upgradeWithUSDZ(
+                        named: "prop-bus-stop",
+                        into: holder,
+                        at: SIMD3<Float>(bsx - origin.x, 0, bsz - origin.z),
+                        yaw: yaw,
+                        replacing: [])
+                }
             }
         }
 
@@ -623,8 +719,56 @@ enum VenueBuilder {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        // District names are shown cleanly in the HUD pill; skip untextured
-        // flat gold slabs on the sidewalk.
+        let signs: [(title: String, pos: SIMD3<Float>, yaw: Float, pink: Bool)] = [
+            ("VELVET CLUB", SIMD3<Float>(0, 4.9, -8.2), 0, true),
+            ("VELVET MALL", SIMD3<Float>(48, 5.2, -9.6), 0, false),
+            ("ROYAL HOTEL", SIMD3<Float>(-49, 5.2, -9.6), 0, false),
+            ("VELVET CINEMA", SIMD3<Float>(97, 5.2, -9.6), 0, true),
+            ("AUTO LUXE", SIMD3<Float>(-98, 5.2, -9.6), 0, false),
+            ("PALMS PLAZA", SIMD3<Float>(4, 4.4, 36.2), Float.pi, false),
+            ("SUNSET CAFE", SIMD3<Float>(-52, 4.4, -124.0), 0, false),
+            ("VELVET BISTRO", SIMD3<Float>(4, 4.4, -131.5), 0, true),
+            ("VELVET BURGER", SIMD3<Float>(58, 4.4, -124.0), 0, false),
+            ("VELVET ARENA", SIMD3<Float>(176, 6.2, -88.0), Float.pi, true),
+        ]
+        for sign in signs {
+            guard contains(origin: origin, x: sign.pos.x, z: sign.pos.z) else { continue }
+            let signRoot = Entity()
+            signRoot.name = "landmarkSign_\(sign.title)"
+            signRoot.position = SIMD3<Float>(
+                sign.pos.x - origin.x,
+                sign.pos.y,
+                sign.pos.z - origin.z)
+            signRoot.orientation = simd_quatf(angle: sign.yaw, axis: SIMD3<Float>(0, 1, 0))
+
+            let textMesh = MeshResource.generateText(
+                sign.title,
+                extrusionDepth: 0.08,
+                font: .systemFont(ofSize: 0.62, weight: .heavy),
+                containerFrame: .zero,
+                alignment: .center,
+                lineBreakMode: .byClipping)
+            let bounds = textMesh.bounds
+            let width = max(4.2, bounds.extents.x + 1.4)
+
+            // Sleek dark obsidian backing board with gold/pink glowing 3D text
+            let board = bank.entity(
+                mesh: bank.box(SIMD3<Float>(width, 1.18, 0.16)),
+                material: bank.railing,
+                at: SIMD3<Float>(0, 0, -0.06),
+                name: "signBacking")
+            signRoot.addChild(board)
+
+            let textEntity = ModelEntity(
+                mesh: textMesh,
+                materials: [sign.pink ? bank.neonPink : bank.neonGold])
+            textEntity.position = SIMD3<Float>(
+                -bounds.center.x,
+                -bounds.center.y,
+                0.04)
+            signRoot.addChild(textEntity)
+            holder.addChild(signRoot)
+        }
     }
 
     static func addLamp(
