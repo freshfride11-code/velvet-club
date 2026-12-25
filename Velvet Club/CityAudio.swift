@@ -36,12 +36,18 @@ final class CityAudio: @unchecked Sendable {
     private var plazaPlayer: AVAudioPlayer?
     private var stadiumPlayer: AVAudioPlayer?
     private var boulevardPlayer: AVAudioPlayer?
+    private var oceanPlayer: AVAudioPlayer?
+    private var heliPlayer: AVAudioPlayer?
+    private var birdsPlayer: AVAudioPlayer?
+    private var fountainPlayer: AVAudioPlayer?
+    private var enginePlayer: AVAudioPlayer?
     private var honkNearPool: [AVAudioPlayer] = []
     private var honkFarPool: [AVAudioPlayer] = []
     private var passNearPool: [AVAudioPlayer] = []
     private var passFarPool: [AVAudioPlayer] = []
     private var footPool: [AVAudioPlayer] = []
     private var cheerPool: [AVAudioPlayer] = []
+    private var jetPool: [AVAudioPlayer] = []
 
     // Smoothed loop volumes, eased toward targets in update(...).
     private var dayVolume: Float = 0
@@ -52,12 +58,18 @@ final class CityAudio: @unchecked Sendable {
     private var plazaVolume: Float = 0
     private var stadiumVolume: Float = 0
     private var boulevardVolume: Float = 0
+    private var oceanVolume: Float = 0
+    private var heliVolume: Float = 0
+    private var birdsVolume: Float = 0
+    private var fountainVolume: Float = 0
+    private var engineVolume: Float = 0
 
     private var lastHonkAt: TimeInterval = 0
     private var lastPassAt: TimeInterval = 0
     private var lastFootAt: TimeInterval = 0
     private var nextAmbientHonkAt: TimeInterval = 0
     private var nextCheerAt: TimeInterval = 0
+    private var nextJetAt: TimeInterval = 0
     private var clock: TimeInterval = 0
     private var footToggle = false
     private var muted = false
@@ -69,7 +81,7 @@ final class CityAudio: @unchecked Sendable {
     private static let muteKey = "velvetcity.audioMuted"
 
     private static let diningCentre = SIMD2<Float>(4, -118)
-    private static let plazaCentre = SIMD2<Float>(4, 58)
+    private static let plazaCentre = SIMD2<Float>(4, 74)
     private static let stadiumCentre = SIMD2<Float>(176, -90)
     private static let boulevardCentre = SIMD2<Float>(0, 7)
     private static let motorCentre = SIMD2<Float>(-120, 150)
@@ -84,6 +96,7 @@ final class CityAudio: @unchecked Sendable {
         observeSessionAndLifecycle()
         nextAmbientHonkAt = 2.4
         nextCheerAt = 6.0
+        nextJetAt = 12.0
     }
 
     // MARK: - Session
@@ -244,6 +257,11 @@ final class CityAudio: @unchecked Sendable {
         var plazaTarget: Float = 0
         var stadiumTarget: Float = 0
         var boulevardTarget: Float = 0
+        var oceanTarget: Float = 0
+        var heliTarget: Float = 0
+        var birdsTarget: Float = 0
+        var fountainTarget: Float = 0
+        var engineTarget: Float = 0
 
         switch venue {
         case .street:
@@ -256,27 +274,39 @@ final class CityAudio: @unchecked Sendable {
 
             let diningW = Self.proximity(here, Self.diningCentre, 78)
             let plazaW = Self.proximity(here, Self.plazaCentre, 62)
+            let fountainW = Self.proximity(here, Self.plazaCentre, 24)
             let stadiumW = Self.proximity(here, Self.stadiumCentre, 88)
             let boulevardW = max(
                 Self.proximity(here, Self.boulevardCentre, 70),
                 Self.proximity(here, Self.motorCentre, 72))
+            let oceanW = Self.clamp((playerPosition.z - 105) / 68, 0, 1)
 
             murmurTarget = 0.16 + 0.10 * max(diningW, plazaW)
             diningTarget = 0.28 * diningW
             plazaTarget = 0.26 * plazaW
             stadiumTarget = 0.30 * stadiumW
             boulevardTarget = 0.24 * boulevardW
+            oceanTarget = 0.46 * oceanW
+            fountainTarget = 0.36 * fountainW
+            birdsTarget = (0.14 + 0.20 * max(plazaW, oceanW)) * (0.35 + 0.65 * dayMix)
+            // Overhead helicopter rotor swell synced with patrol loop (~26s period)
+            let heliWave = Float(0.5 + 0.5 * sin(clock * 0.24))
+            heliTarget = 0.14 * heliWave * heliWave
+
             if district == .motorRow || district == .boulevard {
                 boulevardTarget = max(boulevardTarget, 0.18)
             }
             if driving {
                 boulevardTarget = min(0.34, boulevardTarget + 0.08)
                 murmurTarget *= 0.55
+                engineTarget = 0.28
             }
         case .rooftop:
             cityBase = 0.34
             clubTarget = 0.05
             murmurTarget = 0.06
+            birdsTarget = 0.12 * (0.4 + 0.6 * dayMix)
+            heliTarget = 0.12 * Float(0.5 + 0.5 * sin(clock * 0.24))
         case .club:
             cityBase = 0.04
             clubTarget = 0.55
@@ -314,6 +344,14 @@ final class CityAudio: @unchecked Sendable {
         plazaVolume += (plazaTarget - plazaVolume) * blend
         stadiumVolume += (stadiumTarget - stadiumVolume) * blend
         boulevardVolume += (boulevardTarget - boulevardVolume) * blend
+        oceanVolume += (oceanTarget - oceanVolume) * blend
+        heliVolume += (heliTarget - heliVolume) * blend
+        birdsVolume += (birdsTarget - birdsVolume) * blend
+        fountainVolume += (fountainTarget - fountainVolume) * blend
+        engineVolume += (engineTarget - engineVolume) * blend
+        if let engine = enginePlayer {
+            engine.rate = driving ? Self.clamp(0.95 + walkSpeed * 0.03, 0.95, 1.38) : 0.95
+        }
         applyLoopVolumes()
 
         guard outdoor, !muted, !backgrounded else { return }
@@ -372,6 +410,12 @@ final class CityAudio: @unchecked Sendable {
     private func scheduleAmbientEvents(venue: Venue,
                                        district: CityDistrict,
                                        playerPosition: SIMD3<Float>) {
+        guard venue == .street || venue == .rooftop else { return }
+        if clock >= nextJetAt {
+            nextJetAt = clock + TimeInterval.random(in: 22.0...34.0)
+            let pan = Float.random(in: -0.45...0.45)
+            fire(pool: jetPool, volume: 0.22, pan: pan)
+        }
         guard venue == .street else { return }
         if clock >= nextAmbientHonkAt {
             let boulevard = district == .boulevard
@@ -382,8 +426,6 @@ final class CityAudio: @unchecked Sendable {
                 ? TimeInterval.random(in: 4.2...8.5)
                 : TimeInterval.random(in: 7.0...13.5)
             nextAmbientHonkAt = clock + wait
-            // Distant city horns, randomly placed around the
-            // listener so the street never feels empty.
             let pan = Float.random(in: -0.85...0.85)
             let close = boulevard && Float.random(in: 0...1) < 0.28
             if close {
@@ -409,8 +451,6 @@ final class CityAudio: @unchecked Sendable {
     private func scheduleFootsteps(venue: Venue, walkSpeed: Float,
                                    driving: Bool) {
         guard venue == .street, !driving, walkSpeed > 0.45 else { return }
-        // Cadence follows walking speed: about two steps a
-        // second at a stroll, never a machine-gun tap.
         let interval = TimeInterval(Self.clamp(1.55 / walkSpeed, 0.34, 0.62))
         guard clock - lastFootAt >= interval else { return }
         lastFootAt = clock
@@ -424,7 +464,8 @@ final class CityAudio: @unchecked Sendable {
 
     private var loopPlayers: [AVAudioPlayer?] {
         [dayPlayer, nightPlayer, clubPlayer, murmurPlayer,
-         diningPlayer, plazaPlayer, stadiumPlayer, boulevardPlayer]
+         diningPlayer, plazaPlayer, stadiumPlayer, boulevardPlayer,
+         oceanPlayer, heliPlayer, birdsPlayer, fountainPlayer, enginePlayer]
     }
 
     private func loadPlayers() {
@@ -436,12 +477,19 @@ final class CityAudio: @unchecked Sendable {
         plazaPlayer = Self.loopPlayer(named: "plaza-air")
         stadiumPlayer = Self.loopPlayer(named: "stadium-crowd")
         boulevardPlayer = Self.loopPlayer(named: "boulevard-flow")
+        oceanPlayer = Self.loopPlayer(named: "ocean-waves")
+        heliPlayer = Self.loopPlayer(named: "heli-rotor")
+        birdsPlayer = Self.loopPlayer(named: "birds-ambient")
+        fountainPlayer = Self.loopPlayer(named: "fountain-water")
+        enginePlayer = Self.loopPlayer(named: "car-engine-loop")
+        enginePlayer?.enableRate = true
         honkNearPool = Self.pool(names: ["car-honk", "car-honk-b"], copies: 2)
         honkFarPool = Self.pool(names: ["car-honk-far"], copies: 3)
         passNearPool = Self.pool(names: ["car-pass"], copies: 2)
         passFarPool = Self.pool(names: ["car-pass-far"], copies: 2)
         footPool = Self.pool(names: ["footstep", "footstep-b"], copies: 2)
         cheerPool = Self.pool(names: ["stadium-cheer"], copies: 2)
+        jetPool = Self.pool(names: ["jet-flyover"], copies: 2)
     }
 
     private func startLoops() {
@@ -467,6 +515,11 @@ final class CityAudio: @unchecked Sendable {
         plazaPlayer?.volume = plazaVolume * gain
         stadiumPlayer?.volume = stadiumVolume * gain
         boulevardPlayer?.volume = boulevardVolume * gain
+        oceanPlayer?.volume = oceanVolume * gain
+        heliPlayer?.volume = heliVolume * gain
+        birdsPlayer?.volume = birdsVolume * gain
+        fountainPlayer?.volume = fountainVolume * gain
+        enginePlayer?.volume = engineVolume * gain
     }
 
     enum GameSFX: String, CaseIterable, Sendable {
@@ -501,7 +554,7 @@ final class CityAudio: @unchecked Sendable {
 
     private func silenceOneShots() {
         let pools = [honkNearPool, honkFarPool, passNearPool,
-                     passFarPool, footPool, cheerPool]
+                     passFarPool, footPool, cheerPool, jetPool]
         for pool in pools {
             pool.forEach { $0.stop() }
         }
