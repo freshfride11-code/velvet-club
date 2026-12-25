@@ -1849,23 +1849,23 @@ final class GameViewModel: NSObject, ObservableObject {
         refreshChatHeader()
 
         let replyText = outcome.reply
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-            [weak self] in
+        // Capture only Sendable values. `NPC` holds UIColor
+        // and cannot cross a Swift 6 DispatchQueue `@Sendable`
+        // closure. Stay on the main actor with Task.sleep.
+        let npcID = npc.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
             guard let self else { return }
-            // Dispatch closures are nonisolated under
-            // Swift 6 even on the main queue.
-            self.runOnMainActor {
-                var updated = self.npcMemory(for: npc.id)
-                updated.appendChat(fromPlayer: false, text: replyText)
-                self.npcMemories[npc.id] = updated
-                NPCMemoryStore.saveAll(self.npcMemories)
-                if self.chatNPC.id == npc.id {
-                    self.chatMessages.append(
-                        ChatMessage(fromPlayer: false, text: replyText))
-                    self.chatMemoryHint = updated.memoryHint
-                }
-                self.isTyping = false
+            var updated = self.npcMemory(for: npcID)
+            updated.appendChat(fromPlayer: false, text: replyText)
+            self.npcMemories[npcID] = updated
+            NPCMemoryStore.saveAll(self.npcMemories)
+            if self.chatNPC.id == npcID {
+                self.chatMessages.append(
+                    ChatMessage(fromPlayer: false, text: replyText))
+                self.chatMemoryHint = updated.memoryHint
             }
+            self.isTyping = false
         }
         updateNearestNPC()
     }

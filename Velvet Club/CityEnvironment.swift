@@ -128,6 +128,7 @@ final class CityEnvironmentController {
     private var cloudGroups: [CloudGroup] = []
     private var cloudSprites: [CloudSprite] = []
     private var textureCache: [String: TextureResource] = [:]
+    private var skyTexture: TextureResource?
     private var fallbackCloudTextures:
         (colour: TextureResource, opacity: TextureResource)?
 
@@ -829,9 +830,19 @@ final class CityEnvironmentController {
         guard let image = Self.makeCGImage(
             pixels: skyPixels, width: width, height: height)
         else { return nil }
-        return try? TextureResource(
-            image: image,
-            options: .init(semantic: .color))
+        // iOS 18+ made TextureResource(image:options:) async
+        // and renamed it. Keep the sky path synchronous with
+        // replace(withImage:) after the first compile-safe load.
+        if let skyTexture {
+            try? skyTexture.replace(
+                withImage: image,
+                options: .init(semantic: .color))
+            return skyTexture
+        }
+        let created = Self.makeTexture(
+            from: image, semantic: .color, name: "city-sky-gradient")
+        skyTexture = created
+        return created
     }
 
     /// Horizon, mid, zenith and ceiling colours from
@@ -1242,15 +1253,12 @@ final class CityEnvironmentController {
         if let cached = textureCache[key] {
             return cached
         }
-        guard let url = Bundle.main.url(
-                forResource: name, withExtension: "png"),
-              let source = CGImageSourceCreateWithURL(
-                url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(
-                source, 0, nil)
+        guard let url = Self.bundleURL(
+                forResource: name, withExtension: "png")
         else { return nil }
-        let loaded = try? TextureResource(
-            image: image,
+        let loaded = try? TextureResource.load(
+            contentsOf: url,
+            withName: name,
             options: .init(semantic: raw ? .raw : .color))
         if let loaded {
             textureCache[key] = loaded
@@ -1317,12 +1325,12 @@ final class CityEnvironmentController {
         let opacityImage = Self.makeCGImage(
             pixels: opacityPixels, width: width, height: height)
         let colour = colourImage.flatMap {
-            try? TextureResource(
-                image: $0, options: .init(semantic: .color))
+            Self.makeTexture(
+                from: $0, semantic: .color, name: "city-cloud-fallback")
         }
         let opacity = opacityImage.flatMap {
-            try? TextureResource(
-                image: $0, options: .init(semantic: .raw))
+            Self.makeTexture(
+                from: $0, semantic: .raw, name: "city-cloud-fallback-opacity")
         }
         // Texture creation from a valid CGImage is the
         // documented route. The white 1x1 last resort
@@ -1356,14 +1364,59 @@ final class CityEnvironmentController {
         if let cached = cachedWhiteTexture { return cached }
         guard let image = makeCGImage(
             pixels: [255, 255, 255, 255], width: 1, height: 1),
-              let texture = try? TextureResource(
-                image: image, options: .init(semantic: .color))
+              let texture = makeTexture(
+                from: image, semantic: .color, name: "city-white")
         else { return nil }
         cachedWhiteTexture = texture
         return texture
     }
 
     private static var cachedWhiteTexture: TextureResource?
+
+    /// Bundle lookup that still finds files when the
+    /// synchronized Xcode group copies AssetsSky into a
+    /// subdirectory instead of flattening to the root.
+    private static func bundleURL(
+        forResource name: String, withExtension ext: String
+    ) -> URL? {
+        if let url = Bundle.main.url(
+            forResource: name, withExtension: ext) {
+            return url
+        }
+        let subdirs = ["AssetsSky", "AssetsLook", "AssetsAudio", "Assets3D"]
+        for folder in subdirs {
+            if let url = Bundle.main.url(
+                forResource: name, withExtension: ext,
+                subdirectory: folder) {
+                return url
+            }
+        }
+        return nil
+    }
+
+    /// iOS 26 RealityKit only offers an async
+    /// `TextureResource(image:withName:options:)`. Write a
+    /// temporary PNG and use the synchronous loader so sky
+    /// and fallback sprites can still build on the main actor.
+    private static func makeTexture(
+        from image: CGImage,
+        semantic: TextureResource.Semantic,
+        name: String
+    ) -> TextureResource? {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("velvet-\(name)-\(UUID().uuidString)")
+            .appendingPathExtension("png")
+        guard let destination = CGImageDestinationCreateWithURL(
+            url as CFURL, "public.png" as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        defer { try? FileManager.default.removeItem(at: url) }
+        return try? TextureResource.load(
+            contentsOf: url,
+            withName: name,
+            options: .init(semantic: semantic))
+    }
 
     private static func makeCGImage(
         pixels: [UInt8], width: Int, height: Int
