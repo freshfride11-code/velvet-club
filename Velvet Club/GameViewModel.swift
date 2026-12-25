@@ -817,8 +817,8 @@ final class GameViewModel: NSObject, ObservableObject {
         // Horizontal FOV keeps a cinematic ~75 degree frame on
         // 19.5:9 landscape phones. A 62 degree vertical lens
         // became a wide fish-eye once the long axis was width.
-        cameraComponent.fieldOfViewOrientation = .horizontal
-        cameraComponent.fieldOfViewInDegrees = 75
+        cameraComponent.fieldOfViewOrientation = .vertical
+        cameraComponent.fieldOfViewInDegrees = 58
         cameraComponent.near = 0.1
         cameraComponent.far = 920
         cameraEntity.components.set(cameraComponent)
@@ -1289,8 +1289,9 @@ final class GameViewModel: NSObject, ObservableObject {
             // Core world, player and cast are now resident.
             // Open the club doors and stream secondary walk
             // clips, club effects and props behind gameplay.
+            // Keep the curated Golden Hour Sunset start rather
+            // than snapping to real-world night on late-night plays.
             crumb("Opening Velvet Club", 0.90)
-            cityEnvironment.syncClockToLocalTime()
             publishCityClock(force: true)
             isLoadingAssets = false
             assetStatus = "\(clubNote), cast \(castCount) ready"
@@ -2080,6 +2081,8 @@ final class GameViewModel: NSObject, ObservableObject {
             audio: cityAudio,
             playerCarPosition: playerCar.activeKind != nil
                 ? playerCar.position : nil,
+            npcPositions: currentVenue == .street
+                ? venueNPCBrains.values.map { $0.position } : [],
             cameraYaw: cameraYaw)
         let walkSpeed: Float
         if isDriving || isSeated || !isPlayerMoving {
@@ -2699,13 +2702,13 @@ final class GameViewModel: NSObject, ObservableObject {
                ? CityCamera.streetDistance
                : layout.cameraDistance)
         let pitch = CityCamera.defaultPitch
-        let targetY: Float = currentVenue == .street ? 1.88 : 1.48
+        let targetY: Float = currentVenue == .street ? 1.28 : 1.25
         var lookAhead = SIMD3<Float>.zero
         if isDriving {
             lookAhead = playerCar.forward * 2.4
         } else if currentVenue == .street {
             lookAhead = SIMD3<Float>(
-                -sin(cameraYaw), 0, -cos(cameraYaw)) * 0.6
+                -sin(cameraYaw), 0, -cos(cameraYaw)) * 0.45
         }
         let pose = CityCamera.desiredPose(
             player: playerPosition,

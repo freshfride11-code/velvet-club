@@ -79,10 +79,11 @@ enum CityTimePhase: String, Sendable, CaseIterable {
 /// can advance it with no extra actor hops.
 struct CityClock: Sendable {
 
-    /// One in-game minute per real second.
-    static let gameMinutesPerRealSecond: Float = 1
-    /// 24 real minutes for one full Velvet City day.
-    static let realSecondsPerGameDay: Float = 24 * 60
+    /// Cinematic pace: 0.15 in-game minutes per real second
+    /// (~6.7 real minutes per in-game hour, ~18 min golden sunset).
+    static let gameMinutesPerRealSecond: Float = 0.15
+    /// 160 real minutes for one full Velvet City day.
+    static let realSecondsPerGameDay: Float = 24 * 60 / gameMinutesPerRealSecond
 
     /// Clock time in hours, 0 up to but not including 24.
     private(set) var hours: Float
@@ -129,7 +130,7 @@ struct CityClock: Sendable {
     }
 
     var paceLabel: String {
-        "1 min / sec · 24 min day"
+        "Cinematic pace · ~18 min sunset"
     }
 
     /// Advances by real seconds. Hitch or background

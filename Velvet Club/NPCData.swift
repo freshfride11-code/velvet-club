@@ -119,7 +119,7 @@ enum NPCData {
         bodyColor: UIColor(red: 0.90, green: 0.30, blue: 0.25, alpha: 1),
         skinColor: UIColor(red: 0.62, green: 0.42, blue: 0.28, alpha: 1),
         hairColor: UIColor(red: 0.10, green: 0.06, blue: 0.05, alpha: 1),
-        homePosition: SIMD3<Float>(-16, 0, -1.2), facingYaw: Float.pi / 2,
+        homePosition: SIMD3<Float>(-34, 0, 0.2), facingYaw: Float.pi / 2,
         model: .f2, dancesOnFloor: false, carriesSign: false,
         replies: [
             "This street wakes up after dark. Every door is a different night.",
@@ -132,20 +132,20 @@ enum NPCData {
         bodyColor: UIColor(red: 0.20, green: 0.35, blue: 0.70, alpha: 1),
         skinColor: UIColor(red: 0.85, green: 0.62, blue: 0.45, alpha: 1),
         hairColor: UIColor(red: 0.30, green: 0.18, blue: 0.08, alpha: 1),
-        homePosition: SIMD3<Float>(14, 0, 0.8), facingYaw: -Float.pi / 2,
+        homePosition: SIMD3<Float>(8, 0, 0.4), facingYaw: -Float.pi / 2,
         model: .m2, dancesOnFloor: false, carriesSign: false,
         replies: [
             "Boutique first, club after. That is the order on this street.",
-            "Mind the cars. People park like they own the road here.",
-            "The chapel at the end of the street is quieter than you would think."
+            "Mind the cars. Supercars love cruising Velvet Strip at sunset.",
+            "The chapel at the end of the block is quieter than you would think."
         ])
 
     static let streetWalkerC = NPC(
-        id: "zara", name: "Zara", role: "Shopping Velvet Mall",
+        id: "camille", name: "Camille", role: "Shopping Velvet Mall",
         bodyColor: UIColor(red: 0.85, green: 0.65, blue: 0.25, alpha: 1),
         skinColor: UIColor(red: 0.56, green: 0.36, blue: 0.22, alpha: 1),
         hairColor: UIColor(red: 0.08, green: 0.06, blue: 0.05, alpha: 1),
-        homePosition: SIMD3<Float>(36, 0, 1.4), facingYaw: -Float.pi / 2,
+        homePosition: SIMD3<Float>(52, 0, 0.2), facingYaw: -Float.pi / 2,
         model: .f1, dancesOnFloor: false, carriesSign: false,
         replies: [
             "Velvet Mall just opened its golden-hour atrium. Worth stepping inside.",
@@ -154,11 +154,11 @@ enum NPCData {
         ])
 
     static let streetWalkerD = NPC(
-        id: "devon", name: "Devon", role: "Strolling Royal Hotel",
+        id: "devon", name: "Devon", role: "Checking out Auto Luxe",
         bodyColor: UIColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1),
         skinColor: UIColor(red: 0.44, green: 0.28, blue: 0.18, alpha: 1),
         hairColor: UIColor(red: 0.06, green: 0.05, blue: 0.05, alpha: 1),
-        homePosition: SIMD3<Float>(-38, 0, 1.2), facingYaw: Float.pi / 2,
+        homePosition: SIMD3<Float>(-96, 0, 0.2), facingYaw: Float.pi / 2,
         model: .m1, dancesOnFloor: false, carriesSign: false,
         replies: [
             "Royal Hotel lobby is clean. Valet out front never sleeps.",
@@ -167,28 +167,28 @@ enum NPCData {
         ])
 
     static let streetWalkerE = NPC(
-        id: "chloe", name: "Chloe", role: "Walking South Sidewalk",
+        id: "chloe", name: "Chloe", role: "Walking South Promenade",
         bodyColor: UIColor(red: 0.78, green: 0.28, blue: 0.52, alpha: 1),
         skinColor: UIColor(red: 0.90, green: 0.74, blue: 0.62, alpha: 1),
         hairColor: UIColor(red: 0.42, green: 0.24, blue: 0.12, alpha: 1),
-        homePosition: SIMD3<Float>(12, 0, 19.6), facingYaw: -Float.pi / 2,
+        homePosition: SIMD3<Float>(58, 0, 21.2), facingYaw: -Float.pi / 2,
         model: .f2, dancesOnFloor: false, carriesSign: false,
         replies: [
-            "Palms Plaza is right behind us. The fountain sounds amazing in the evening.",
+            "Palms Plaza is right down the block. The fountain sounds amazing in the evening.",
             "Catching a late movie at Velvet Cinema tonight.",
-            "Watch the supercars flying down Velvet Strip."
+            "Watch the supercars cruising down Velvet Strip."
         ])
 
     static let streetWalkerF = NPC(
-        id: "andre", name: "Andre", role: "Heading to Palms Plaza",
+        id: "darius", name: "Darius", role: "Heading to Palms Plaza",
         bodyColor: UIColor(red: 0.22, green: 0.48, blue: 0.44, alpha: 1),
         skinColor: UIColor(red: 0.68, green: 0.48, blue: 0.34, alpha: 1),
         hairColor: UIColor(red: 0.10, green: 0.08, blue: 0.07, alpha: 1),
-        homePosition: SIMD3<Float>(-22, 0, 19.8), facingYaw: Float.pi / 2,
+        homePosition: SIMD3<Float>(-18, 0, 21.2), facingYaw: Float.pi / 2,
         model: .m2, dancesOnFloor: false, carriesSign: false,
         replies: [
             "Best sunset in the city right here on the boulevard.",
-            "Velvet Casino across the street is packed tonight.",
+            "Velvet Casino down the strip is packed tonight.",
             "See you at the beach pier later."
         ])
 

@@ -195,9 +195,17 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         default: return 0.58
         }
     }
+    /// Showroom cars sit cleanly in south-curb asphalt bays (z = 15.75),
+    /// strictly between cross streets and completely off the sidewalk.
     var displayPosition: SIMD3<Float> {
+        let xs: [Float] = [
+            -122, -108, -94, -80,
+            -42, -26, -12,
+            40, 56, 70
+        ]
         let index = Self.allCases.firstIndex(of: self) ?? 0
-        return SIMD3<Float>(-72 + Float(index) * 15.5, 0, 19.2)
+        let x = index < xs.count ? xs[index] : 70
+        return SIMD3<Float>(x, 0, 15.75)
     }
     var accentColor: UIColor {
         switch self {
@@ -249,12 +257,9 @@ final class PlayerCarSystem {
 
     let root = Entity()
 
-    /// Wide south curb gap at the east end, before the
-    /// intersection. Bought cars are delivered here
-    /// facing east with a clear pull-out into the
-    /// eastbound lane. The north curb gaps are parallel
-    /// parking slots a car cannot turn out of.
-    nonisolated static let deliveryBay = SIMD3<Float>(30, 0, 19.2)
+    /// South-curb asphalt delivery bay clear of cross streets (x = 22, 102)
+    /// and eastbound lane (z = 12.7), with an easy pull-out facing east.
+    nonisolated static let deliveryBay = SIMD3<Float>(84, 0, 15.75)
 
     private(set) var state: OwnedCarState
     private(set) var speed: Float = 0
@@ -283,7 +288,13 @@ final class PlayerCarSystem {
     private(set) var fullyLoaded = false
 
     init() {
-        state = PlayerCarStore.load()
+        var loaded = PlayerCarStore.load()
+        // Migrate any car saved at the legacy sidewalk bay onto the new curb bay.
+        if abs(loaded.x - 30) < 2.0 && abs(loaded.z - 19.2) < 1.5 {
+            loaded.x = Self.deliveryBay.x
+            loaded.z = Self.deliveryBay.z
+        }
+        state = loaded
         root.name = "playerCarSystem"
         root.isEnabled = false
     }
@@ -573,7 +584,7 @@ final class PlayerCarSystem {
         stripe.position = SIMD3<Float>(0, 1.90, 0)
         sign.addChild(stripe)
         sign.position = SIMD3<Float>(
-            kind.displayPosition.x, 0, 21.4)
+            kind.displayPosition.x, 0, 17.6)
         return sign
     }
 
@@ -607,7 +618,7 @@ final class PlayerCarSystem {
         stripe.position = SIMD3<Float>(0, 2.86, 0)
         sign.addChild(stripe)
         sign.position = SIMD3<Float>(
-            Self.deliveryBay.x, 0, 21.4)
+            Self.deliveryBay.x, 0, 17.6)
         return sign
     }
 
@@ -722,18 +733,18 @@ final class PlayerCarSystem {
                 heading: 0, kind: kind)
         }
         // Sign posts are solid: showroom boards on the
-        // south sidewalk, Velvet Auto board at the bay.
+        // south curb strip, Velvet Auto board at the bay.
         for kind in PlayerCarKind.allCases {
             for side in [-0.7, 0.7] as [Float] {
                 result.append(.circle(
                     x: kind.displayPosition.x + side,
-                    z: 21.4, radius: 0.12))
+                    z: 17.6, radius: 0.12))
             }
         }
         for side in [-2.6, 2.6] as [Float] {
             result.append(.circle(
                 x: Self.deliveryBay.x + side,
-                z: 21.4, radius: 0.14))
+                z: 17.6, radius: 0.14))
         }
         if includeOwned, let kind = activeKind {
             result += bodyColliders(
