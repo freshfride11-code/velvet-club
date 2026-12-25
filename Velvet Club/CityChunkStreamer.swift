@@ -163,26 +163,34 @@ final class CityMeshBank {
     }
 
     func box(_ size: SIMD3<Float>) -> MeshResource {
-        let key = String(format: "b%.2f_%.2f_%.2f", size.x, size.y, size.z)
+        let sx: Float = size.x.isFinite ? max(size.x, 0.01) : 0.01
+        let sy: Float = size.y.isFinite ? max(size.y, 0.01) : 0.01
+        let sz: Float = size.z.isFinite ? max(size.z, 0.01) : 0.01
+        let safe = SIMD3<Float>(sx, sy, sz)
+        let key = String(format: "b%.2f_%.2f_%.2f", sx, sy, sz)
         if let cached = boxes[key] { return cached }
-        let mesh = MeshResource.generateBox(size: size)
+        let mesh = MeshResource.generateBox(size: safe)
         boxes[key] = mesh
         return mesh
     }
 
     func plane(width: Float, depth: Float) -> MeshResource {
-        let key = String(format: "p%.2f_%.2f", width, depth)
+        let w: Float = width.isFinite ? max(width, 0.01) : 0.01
+        let d: Float = depth.isFinite ? max(depth, 0.01) : 0.01
+        let key = String(format: "p%.2f_%.2f", w, d)
         if let cached = planes[key] { return cached }
-        let mesh = MeshResource.generatePlane(width: width, depth: depth)
+        let mesh = MeshResource.generatePlane(width: w, depth: d)
         planes[key] = mesh
         return mesh
     }
 
     func cylinder(height: Float, radius: Float) -> MeshResource {
-        let key = String(format: "c%.2f_%.2f", height, radius)
+        let h: Float = height.isFinite ? max(height, 0.01) : 0.01
+        let r: Float = radius.isFinite ? max(radius, 0.01) : 0.01
+        let key = String(format: "c%.2f_%.2f", h, r)
         if let cached = cylinders[key] { return cached }
         let mesh = MeshResource.generateCylinder(
-            height: height, radius: radius)
+            height: h, radius: r)
         cylinders[key] = mesh
         return mesh
     }

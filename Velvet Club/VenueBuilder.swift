@@ -114,7 +114,7 @@ enum VenueBuilder {
                     material: bank.asphalt,
                     at: SIMD3<Float>(lx, 0.016, lz),
                     name: "nsAsphalt"))
-                if detailed {
+                if detailed && segDepth > 0.25 {
                     let midZ = (segZ + nextZ) * 0.5
                     let inEW = CityMap.eastWestRoads.contains {
                         midZ >= $0.minZ - 0.5 && midZ <= $0.maxZ + 0.5
@@ -1138,7 +1138,7 @@ enum VenueBuilder {
                 if ex.isFinite && ez.isFinite && ex > 0.05 && ez > 0.05 {
                     if ex > limit.x || ez > limit.y {
                         let s = max(0.35, min(1.0, min(limit.x / ex, limit.y / ez)))
-                        clone.scale *= s
+                        clone.scale = clone.scale * SIMD3<Float>(repeating: s)
                         if b.min.y.isFinite { placed.y -= b.min.y * s }
                     } else if b.min.y.isFinite && abs(b.min.y) > 0.02 {
                         placed.y -= b.min.y
