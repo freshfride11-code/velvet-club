@@ -509,21 +509,42 @@ final class CityChunkStreamer {
             let local = SIMD3<Float>(cx - origin.x, height * 0.5, cz - origin.z)
             let material = abs(Int(cx + cz)) % 2 == 0
                 ? bank.facadeWarm : bank.facadeCool
-            holder.addChild(bank.entity(
+            let shell = bank.entity(
                 mesh: bank.box(SIMD3<Float>(width, height, depth)),
                 material: material,
                 at: local,
-                name: "districtShell"))
+                name: "districtShell")
+            holder.addChild(shell)
             if full {
-                addWindows(to: holder, local: local,
-                           width: width, height: height, depth: depth)
+                var fallbacks: [Entity] = [shell]
+                fallbacks.append(contentsOf: addWindows(
+                    to: holder, local: local,
+                    width: width, height: height, depth: depth))
+                let variants = ["city-building-a", "city-building-b", "city-building-c"]
+                let count = max(1, min(3, Int((width / 12.0).rounded(.down))))
+                let spacing = width / Float(count)
+                let startX = (lot.0 - origin.x) + spacing * 0.5
+                let baseIndex = abs(Int(cx) + Int(cz))
+                for i in 0..<count {
+                    let pick = variants[(baseIndex + i) % variants.count]
+                    let pos = SIMD3<Float>(
+                        startX + Float(i) * spacing, 0, cz - origin.z)
+                    upgradeWithUSDZ(
+                        named: pick,
+                        into: holder,
+                        at: pos,
+                        yaw: cz < 0 ? 0 : Float.pi,
+                        replacing: i == 0 ? fallbacks : [])
+                }
             }
         }
     }
 
+    @discardableResult
     private func addWindows(to holder: Entity,
                             local: SIMD3<Float>,
-                            width: Float, height: Float, depth: Float) {
+                            width: Float, height: Float, depth: Float) -> [Entity] {
+        var added: [Entity] = []
         let rows = max(1, Int(height / 3.2))
         for row in 0..<rows {
             let y = 1.6 + Float(row) * 3.0
@@ -533,7 +554,9 @@ final class CityChunkStreamer {
                 at: SIMD3<Float>(local.x, y, local.z + depth * 0.5 + 0.05),
                 name: "litWindow")
             holder.addChild(window)
+            added.append(window)
         }
+        return added
     }
 
     private func addStreetFurniture(to holder: Entity,
@@ -559,16 +582,23 @@ final class CityChunkStreamer {
                          world: SIMD3<Float>) {
         let local = SIMD3<Float>(
             world.x - origin.x, 0, world.z - origin.z)
-        holder.addChild(bank.entity(
+        let pole = bank.entity(
             mesh: bank.cylinder(height: 5.2, radius: 0.08),
             material: bank.metal,
             at: SIMD3<Float>(local.x, 2.6, local.z),
-            name: "lampPole"))
-        holder.addChild(bank.entity(
+            name: "lampPole")
+        let head = bank.entity(
             mesh: bank.box(SIMD3<Float>(0.38, 0.18, 0.38)),
             material: bank.lampGlow,
             at: SIMD3<Float>(local.x, 5.3, local.z),
-            name: "StreetLampHeads"))
+            name: "StreetLampHeads")
+        holder.addChild(pole)
+        holder.addChild(head)
+        upgradeWithUSDZ(
+            named: "city-lamp",
+            into: holder,
+            at: local,
+            replacing: [pole, head])
     }
 
     private func addTree(to holder: Entity,
@@ -577,16 +607,24 @@ final class CityChunkStreamer {
         guard contains(origin: origin, x: world.x, z: world.z) else { return }
         let localX = world.x - origin.x
         let localZ = world.z - origin.z
-        holder.addChild(bank.entity(
+        let trunk = bank.entity(
             mesh: bank.cylinder(height: 2.4, radius: 0.16),
             material: bank.bark,
             at: SIMD3<Float>(localX, 1.2, localZ),
-            name: "treeTrunk"))
-        holder.addChild(bank.entity(
+            name: "treeTrunk")
+        let crown = bank.entity(
             mesh: bank.cylinder(height: 2.2, radius: 1.15),
             material: bank.foliage,
             at: SIMD3<Float>(localX, 3.1, localZ),
-            name: "treeCrown"))
+            name: "treeCrown")
+        holder.addChild(trunk)
+        holder.addChild(crown)
+        upgradeWithUSDZ(
+            named: "city-palm",
+            into: holder,
+            at: SIMD3<Float>(localX, 0, localZ),
+            yaw: Float(abs(Int(world.x * 7 + world.z * 3)) % 6),
+            replacing: [trunk, crown])
     }
 
     private func addVenuesIfPresent(to holder: Entity,
@@ -649,6 +687,15 @@ final class CityChunkStreamer {
             material: glow,
             at: SIMD3<Float>(counterLocal.x, 1.14, counterLocal.z),
             name: "venueCounterGlow_\(venue.id)"))
+        if venue.id == "cafe" || venue.id == "bistro" || venue.id == "burger" {
+            for offsetX: Float in [-5.5, 5.5] {
+                upgradeWithUSDZ(
+                    named: "city-cafe-table",
+                    into: holder,
+                    at: SIMD3<Float>(counterLocal.x + offsetX, 0, counterLocal.z + 3.2),
+                    replacing: [])
+            }
+        }
     }
 
     private func addPlazaIfPresent(to holder: Entity,
@@ -693,12 +740,53 @@ final class CityChunkStreamer {
             SIMD2<Float>(-7, -11.4), SIMD2<Float>(15, -11.4),
             SIMD2<Float>(-7, 11.2), SIMD2<Float>(15, 11.2)
         ] {
-            holder.addChild(bank.entity(
+            let benchPos = SIMD3<Float>(local.x + bench.x, 0, local.z + bench.y)
+            let fallback = bank.entity(
                 mesh: bank.box(SIMD3<Float>(2.2, 0.42, 0.55)),
                 material: bank.bark,
-                at: SIMD3<Float>(local.x + bench.x, 0.28,
-                                 local.z + bench.y),
-                name: "plazaBench"))
+                at: SIMD3<Float>(benchPos.x, 0.28, benchPos.z),
+                name: "plazaBench")
+            holder.addChild(fallback)
+            upgradeWithUSDZ(
+                named: "city-bench",
+                into: holder,
+                at: benchPos,
+                yaw: bench.y < 0 ? 0 : Float.pi,
+                replacing: [fallback])
+        }
+    }
+
+    /// Asynchronously swaps a procedural city prop or facade
+    /// with its shared USDZ prototype clone when present in
+    /// the app bundle. Keeps the fallback if absent or unloaded.
+    private func upgradeWithUSDZ(
+        named assetName: String,
+        into holder: Entity,
+        at local: SIMD3<Float>,
+        yaw: Float = 0,
+        targetFootprint: SIMD2<Float>? = nil,
+        replacing fallbacks: [Entity]
+    ) {
+        guard Bundle.main.url(forResource: assetName, withExtension: "usdz") != nil else {
+            return
+        }
+        Task { @MainActor in
+            guard holder.parent != nil,
+                  let clone = await AssetLoader.loadRigidClone(named: assetName),
+                  holder.parent != nil else { return }
+            if let footprint = targetFootprint {
+                let bounds = clone.visualBounds(relativeTo: nil)
+                let sx = bounds.extents.x > 0.5 ? footprint.x / bounds.extents.x : 1
+                let sz = bounds.extents.z > 0.5 ? footprint.y / bounds.extents.z : 1
+                let uniform = min(max(min(sx, sz), 0.5), 2.5)
+                clone.scale = SIMD3<Float>(repeating: uniform)
+            }
+            clone.position = local
+            clone.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+            holder.addChild(clone)
+            for item in fallbacks {
+                item.removeFromParent()
+            }
         }
     }
 

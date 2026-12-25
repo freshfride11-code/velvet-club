@@ -196,6 +196,10 @@ private final class CharacterRig {
         case .idle: order = [.idle, .dance, .walk]
         case .sit: order = [.sit, .idle, .dance]
         case .signWalk: order = [.signWalk, .walk, .idle]
+        case .talk: order = [.talk, .idle]
+        case .flirt: order = [.flirt, .idle]
+        case .laugh: order = [.laugh, .idle]
+        case .wave: order = [.wave, .idle]
         }
         var shown: AssetLoader.ClipState?
         for candidate in order where holders[candidate] != nil {
@@ -289,8 +293,21 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var equippedMerchID: String? = CityOpenWorldStore.loadEquipped()
     @Published var energy: Int = CityOpenWorldStore.loadEnergy()
     @Published var mood: Int = CityOpenWorldStore.loadMood()
+    @Published var socialNeed: Int = SimsNeedsStore.loadSocial()
+    @Published var hungerNeed: Int = SimsNeedsStore.loadHunger()
+    @Published var simsMoodState: SimsMoodState = .happy
+    @Published var hasCloseNPC: Bool = false
+    @Published var ownedDecorIDs: Set<String> = ApartmentDecorStore.loadOwned()
+    @Published var placedDecorIDs: Set<String> = ApartmentDecorStore.loadPlaced()
     @Published var cityToast: String = ""
     @Published var delivery: DeliveryRun = DeliveryRun()
+    private var simsNeedsAccum: Float = 0
+    private var flirtyUntil: Float = -1
+    private var inspiredUntil: Float = -1
+    private var energizedUntil: Float = -1
+    private var apartmentDecorHolder: Entity?
+    private var playerSocialClip: AssetLoader.ClipState?
+    private var playerSocialEndsAt: Float = -1
     @Published var playerMapPosition = SIMD3<Float>(0, 0, 1.5)
     @Published var playerMapYaw: Float = .pi
     @Published var cameraMapYaw: Float = 0
@@ -1173,17 +1190,7 @@ final class GameViewModel: NSObject, ObservableObject {
                 clubNote = loaded.boundsNote
             }
             applyVenueVisibility()
-
-            // Enter playable on the capsule now. Loading
-            // screen ends here; everything below streams
-            // behind gameplay and the breadcrumb stays
-            // armed until the stream completes.
-            crumb("Launch: playable capsule entry", 0.18)
-            cityEnvironment.syncClockToLocalTime()
-            publishCityClock(force: true)
-            isLoadingAssets = false
-            assetStatus = "\(clubNote), streaming cast"
-            await yieldMs(900)
+            await yieldMs(150)
 
             let heightScales: [Float] = [
                 1.0, 1.0, 0.98, 1.02, 0.94, 1.05]
@@ -1195,17 +1202,16 @@ final class GameViewModel: NSObject, ObservableObject {
                     index % heightScales.count]
             }
 
-            // Player mesh: parse, install, tint and
-            // animation are four separate steps.
+            // Player mesh: parse, install, tint and animation
+            // remain four separate yielded steps before the
+            // doors open so the player never enters as a capsule.
             let launchGender = playerGender
-            crumb("Launch: player idle parse "
-                + "player-\(launchGender.rawValue)-idle.usdz",
-                0.22)
+            crumb("Loading your character", 0.20)
             if let entity = await AssetLoader.loadRigClone(
                 named: "player-\(launchGender.rawValue)-idle"),
                playerGender == launchGender,
                generation == launchStreamGeneration {
-                crumb("Launch: player idle install", 0.26)
+                crumb("Installing your character", 0.24)
                 var visual = AssetLoader.CharacterVisual()
                 visual.idle = entity
                 playerVisuals = [launchGender: visual]
@@ -1213,90 +1219,98 @@ final class GameViewModel: NSObject, ObservableObject {
                     entity, heightScale: 1.0,
                     polish: false, startAnimation: false)
                 playerInstalledGender = launchGender
-                await yieldMs(350)
-                crumb("Launch: player tint", 0.30)
+                await yieldMs(160)
+                crumb("Styling your character", 0.28)
                 applyAppearanceTint()
-                await yieldMs(350)
-                crumb("Launch: player idle animation", 0.34)
+                await yieldMs(140)
+                crumb("Starting character animation", 0.32)
                 playerRig.show(.idle)
             }
-            await yieldMs(500)
-            crumb("Launch: player walk parse "
-                + "player-\(launchGender.rawValue)-walk.usdz",
-                0.38)
+            await yieldMs(180)
+            crumb("Loading movement animation", 0.36)
             if hasMemoryHeadroom(for: .secondaryAnimation),
                let clip = await AssetLoader.loadClipClone(
                 named: "player-\(launchGender.rawValue)-walk"),
                playerInstalledGender == launchGender,
                generation == launchStreamGeneration {
-                crumb("Launch: player walk install", 0.40)
+                crumb("Installing movement animation", 0.40)
                 playerRig.installClip(
                     .walk, entity: clip, heightScale: 1.0,
                     polish: false, startAnimation: false)
                 applyAppearanceTint()
             }
 
-            // Cast one by one behind gameplay, idle then
-            // walk or signWalk, animation separated.
+            // Load every club NPC's real 3D idle rig sequentially
+            // with yields and headroom checks before dismissing
+            // the loading screen, so nobody stands in the club
+            // as a capsule fallback figure.
             let sortedCast = Array(NPCData.all.sorted { a, b in
                 simd_distance(a.homePosition, playerPosition)
                     < simd_distance(b.homePosition,
                                     playerPosition)
             }.prefix(DeviceProfile.budget.maxHeroNPCs))
             var castCount = 0
-            for npc in sortedCast {
+            let totalCast = max(sortedCast.count, 1)
+            for (index, npc) in sortedCast.enumerated() {
                 guard stillLaunchClub(generation) else { return }
+                let stepProgress = 0.44 + 0.42 * (Double(index) / Double(totalCast))
                 if !hasMemoryHeadroom(for: .castIdle) {
                     crumb("Launch: cast idle deferred, "
                         + "headroom "
                         + "\(Int(availableMemoryMB())) MB",
-                        0.50)
+                        stepProgress)
                     break
                 }
-                await yieldMs(300)
-                crumb("Launch: cast idle parse "
-                    + "npc-\(npc.model.rawValue)-idle.usdz",
-                    0.45)
+                await yieldMs(140)
+                crumb("Loading \(npc.name) (\(index + 1)/\(sortedCast.count))",
+                      stepProgress)
                 if let entity = await AssetLoader.loadRigClone(
                     named: "npc-\(npc.model.rawValue)-idle"),
                    stillLaunchClub(generation),
                    let brain = npcBrains[npc.id] {
-                    crumb("Launch: cast idle install "
-                        + npc.id, 0.48)
                     brain.rig.installIdle(
                         entity,
                         heightScale: heightScale(for: npc),
                         polish: false,
                         startAnimation: false)
                     castCount += 1
-                    await yieldMs(250)
+                    await yieldMs(100)
                     guard stillLaunchClub(generation) else { return }
-                    crumb("Launch: cast idle animation "
-                        + npc.id, 0.50)
                     brain.rig.show(.idle)
                 }
             }
+
+            // Core world, player and cast are now resident.
+            // Open the club doors and stream secondary walk
+            // clips, club effects and props behind gameplay.
+            crumb("Opening Velvet Club", 0.90)
+            cityEnvironment.syncClockToLocalTime()
+            publishCityClock(force: true)
+            isLoadingAssets = false
+            assetStatus = "\(clubNote), cast \(castCount) ready"
+            await yieldMs(250)
+
             for npc in sortedCast {
                 guard stillLaunchClub(generation) else { return }
                 if !hasMemoryHeadroom(for: .secondaryAnimation) {
                     crumb("Launch: cast walk deferred, "
                         + "headroom "
                         + "\(Int(availableMemoryMB())) MB",
-                        0.62)
+                        0.91)
                     break
                 }
                 let stem = npc.carriesSign
                     ? "signwalk" : "walk"
-                await yieldMs(300)
+                await yieldMs(200)
                 crumb("Launch: cast \(stem) parse "
                     + "npc-\(npc.model.rawValue)-\(stem).usdz",
-                    0.58)
+                    0.91)
                 if let clip = await AssetLoader.loadClipClone(
                     named: "npc-\(npc.model.rawValue)-\(stem)"),
                    stillLaunchClub(generation),
                    let brain = npcBrains[npc.id] {
                     crumb("Launch: cast \(stem) install "
-                        + npc.id, 0.60)
+                        + npc.id, 0.91)
                     brain.rig.installClip(
                         npc.carriesSign ? .signWalk : .walk,
                         entity: clip,
@@ -1330,6 +1344,7 @@ final class GameViewModel: NSObject, ObservableObject {
             }
             guard stillLaunchClub(generation) else { return }
             applyVenueVisibility()
+            applyDuskIBL(to: root)
             crumb("Launch: complete", 1.0)
             launchStreamFinished = true
             UserDefaults.standard.set(
@@ -1795,6 +1810,7 @@ final class GameViewModel: NSObject, ObservableObject {
         let clean = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, !isTyping else { return }
         let npc = chatNPC
+        triggerSocialClip(playerClip: .talk, npc: npc, npcClip: .talk, duration: 3.2)
         guard let personality = NPCBrainData.personality(for: npc.id)
         else {
             // Venue NPC without a Phase 4 personality yet:
@@ -2076,6 +2092,7 @@ final class GameViewModel: NSObject, ObservableObject {
                          walkSpeed: walkSpeed,
                          driving: isDriving)
         RooftopFire.update(elapsed: elapsed, venue: currentVenue)
+        updateSimsNeeds(dt: dt)
         cityChunks.update(
             playerPosition: playerPosition,
             venue: currentVenue,
@@ -2183,11 +2200,11 @@ final class GameViewModel: NSObject, ObservableObject {
         let length = simd_length(move)
         isPlayerMoving = length > 0.05
         let wantedSpeed = isPlayerMoving
-            ? moveSpeed * min(length, 1) : 0
+            ? moveSpeed * simsMoodState.walkSpeedMultiplier * min(length, 1) : 0
         walkSpeedCurrent += (wantedSpeed - walkSpeedCurrent)
-            * (1 - exp(-9 * dt))
+            * (1 - exp(-14 * dt))
         if isPlayerMoving {
-            let direction = move / max(length, 1)
+            let direction = move / length
             // Substepped capsule move: walls, tables,
             // cars, furniture and people all block, and
             // push-out slides along them.
@@ -2200,7 +2217,7 @@ final class GameViewModel: NSObject, ObservableObject {
             let targetYaw = atan2(direction.x, direction.z)
             playerYaw = CityCamera.dampAngle(
                 current: playerYaw, target: targetYaw,
-                dt: dt, rate: 11)
+                dt: dt, rate: 14)
         } else {
             walkSpeedCurrent = 0
         }
@@ -2210,11 +2227,21 @@ final class GameViewModel: NSObject, ObservableObject {
             danceEndsAt = -1
             playerRig.unloadClip(.dance)
         }
-        // Clip state: dance beats walk beats idle
+        // On-demand social clips unload once finished.
+        if playerSocialEndsAt > 0, elapsed >= playerSocialEndsAt {
+            playerSocialEndsAt = -1
+            if let clip = playerSocialClip {
+                playerRig.unloadClip(clip)
+                playerSocialClip = nil
+            }
+        }
+        // Clip state: dance beats walk beats social beats idle
         if elapsed < danceEndsAt {
             playerRig.show(.dance)
         } else if isPlayerMoving {
             playerRig.show(.walk)
+        } else if elapsed < playerSocialEndsAt, let socialClip = playerSocialClip {
+            playerRig.show(socialClip)
         } else {
             playerRig.show(.idle)
         }
@@ -2757,7 +2784,20 @@ final class GameViewModel: NSObject, ObservableObject {
     }
 
     private func updateNearestNPC() {
-        guard let npc = nearestNPC() else { return }
+        guard let npc = nearestNPC() else {
+            if hasCloseNPC { hasCloseNPC = false }
+            return
+        }
+        let npcPos: SIMD3<Float>
+        if currentVenue == .club {
+            npcPos = npcBrains[npc.id]?.position ?? npc.homePosition
+        } else {
+            npcPos = venueNPCBrains[npc.id]?.position ?? npc.homePosition
+        }
+        let close = simd_distance(npcPos, playerPosition) < 3.8
+        if hasCloseNPC != close {
+            hasCloseNPC = close
+        }
         if nearestNPCName != npc.name {
             nearestNPCName = npc.name
         }
@@ -2961,6 +3001,7 @@ extension GameViewModel {
                     venueLights, layout: currentLayout)
             }
             applyVenueVisibility()
+            syncApartmentDecorVisibility(for: venue)
             teleportPlayer(to: spawn, yaw: spawnYaw)
             loadVenueNPCVisuals(for: venue)
             if !note.isEmpty {
@@ -4159,9 +4200,16 @@ extension GameViewModel {
         guard removeFromBag(item.id) else { return }
         energy = min(100, energy + item.energyBoost)
         mood = min(100, mood + item.moodBoost)
+        let hungerGain = item.kind == .food ? 26 : 10
+        hungerNeed = min(100, hungerNeed + hungerGain)
+        if item.energyBoost >= 10 {
+            energizedUntil = elapsed + 75
+        }
         CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
+        SimsNeedsStore.save(social: socialNeed, hunger: hungerNeed)
+        refreshSimsMoodState()
         showCityToast(
-            "\(item.name): +\(item.energyBoost) Energy, +\(item.moodBoost) Mood")
+            "\(item.name): +\(item.energyBoost) Energy, +\(hungerGain) Hunger")
     }
 
     func equipBagItem(_ item: CityMenuItem) {
@@ -4172,6 +4220,7 @@ extension GameViewModel {
         CityOpenWorldStore.saveEquipped(item.id)
         mood = min(100, mood + max(item.moodBoost, 4))
         CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
+        refreshSimsMoodState()
         showCityToast("Equipped \(item.name).")
     }
 
@@ -4193,9 +4242,14 @@ extension GameViewModel {
         }
         let drop = delivery.dropoffPosition
         if simd_distance(here, SIMD2<Float>(drop.x, drop.z)) < 4.5 {
-            earnCoins(delivery.reward,
+            let reward = Int((Double(delivery.reward) * simsMoodState.jobPayMultiplier).rounded())
+            earnCoins(reward,
                       label: "Delivery to \(delivery.dropoffName)")
-            showCityToast("Delivered. +\(delivery.reward) coins.")
+            energy = max(0, energy - 5)
+            mood = min(100, mood + 6)
+            CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
+            refreshSimsMoodState()
+            showCityToast("Delivered. +\(reward) coins.")
             delivery = DeliveryRun()
         }
     }
@@ -4214,7 +4268,10 @@ extension GameViewModel {
         arenaCheerCooldownUntil = elapsed + 18
         earnCoins(15, label: "Arena cheer bonus")
         mood = min(100, mood + 6)
+        socialNeed = min(100, socialNeed + 6)
         CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
+        SimsNeedsStore.save(social: socialNeed, hunger: hungerNeed)
+        refreshSimsMoodState()
         showCityToast("The stands roar. +15 coins.")
         startEmote()
     }
@@ -4243,7 +4300,10 @@ extension GameViewModel {
         let tip = 8 + Int(elapsed) % 5
         earnCoins(tip, label: "Plaza dance tips")
         mood = min(100, mood + 3)
+        socialNeed = min(100, socialNeed + 5)
         CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
+        SimsNeedsStore.save(social: socialNeed, hunger: hungerNeed)
+        refreshSimsMoodState()
         showCityToast("Plaza tips: +\(tip) coins.")
     }
 
@@ -4271,5 +4331,249 @@ extension GameViewModel {
         cityToast = text
         cityToastEndsAt = elapsed + 3.2
         showJobBanner(text)
+    }
+
+    // MARK: - Sims Life-Sim Systems
+
+    private func updateSimsNeeds(dt: Float) {
+        simsNeedsAccum += dt
+        guard simsNeedsAccum >= 6.0 else { return }
+        simsNeedsAccum = 0
+
+        var changed = false
+        if isSeated {
+            let gain = (seatedSeat?.label.contains("bed") == true) ? 8 : 4
+            let nextEnergy = min(100, energy + gain)
+            if nextEnergy != energy {
+                energy = nextEnergy
+                changed = true
+            }
+        } else if isPlayerMoving || elapsed < danceEndsAt {
+            let nextEnergy = max(0, energy - 1)
+            if nextEnergy != energy {
+                energy = nextEnergy
+                changed = true
+            }
+        }
+
+        if hasCloseNPC {
+            let nextSocial = min(100, socialNeed + 1)
+            if nextSocial != socialNeed {
+                socialNeed = nextSocial
+                changed = true
+            }
+        } else {
+            let nextSocial = max(0, socialNeed - 1)
+            if nextSocial != socialNeed {
+                socialNeed = nextSocial
+                changed = true
+            }
+        }
+
+        let nextHunger = max(0, hungerNeed - 1)
+        if nextHunger != hungerNeed {
+            hungerNeed = nextHunger
+            changed = true
+        }
+
+        if changed {
+            CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
+            SimsNeedsStore.save(social: socialNeed, hunger: hungerNeed)
+        }
+        refreshSimsMoodState()
+    }
+
+    private func refreshSimsMoodState() {
+        let next: SimsMoodState
+        if energy < 25 {
+            next = .tired
+        } else if hungerNeed < 25 {
+            next = .hungry
+        } else if socialNeed < 25 {
+            next = .lonely
+        } else if elapsed < flirtyUntil {
+            next = .flirty
+        } else if elapsed < inspiredUntil {
+            next = .inspired
+        } else if elapsed < energizedUntil || (energy >= 85 && elapsed < danceEndsAt) {
+            next = .energized
+        } else if energy >= 65 && mood >= 65 && socialNeed >= 60 && hungerNeed >= 60 {
+            next = .happy
+        } else {
+            next = .fine
+        }
+        if simsMoodState != next {
+            simsMoodState = next
+        }
+    }
+
+    func performQuickSocial(_ action: SimsQuickSocialAction) {
+        guard !isDriving, let npc = nearestNPC() else { return }
+        if action.coinCost > 0 {
+            guard spendCoins(action.coinCost, label: "Gift for \(npc.name)") else {
+                showCityToast("Need \(action.coinCost) coins to gift \(npc.name).")
+                return
+            }
+        }
+
+        var state = relationshipState(for: npc.id)
+        let today = RelationshipEngine.todayString()
+        state.registerVisit(today: today)
+        let basePoints: Int
+        switch action {
+        case .compliment:
+            basePoints = 2
+            socialNeed = min(100, socialNeed + 10)
+            mood = min(100, mood + 6)
+            startEmote()
+            triggerSocialClip(playerClip: .wave, npc: npc, npcClip: .laugh)
+        case .flirt:
+            basePoints = 3 + simsMoodState.socialBonusPoints
+            socialNeed = min(100, socialNeed + 12)
+            mood = min(100, mood + 8)
+            flirtyUntil = elapsed + 75
+            startEmote()
+            triggerSocialClip(playerClip: .flirt, npc: npc, npcClip: .flirt)
+        case .dance:
+            basePoints = 3
+            state.dancesTogether += 1
+            socialNeed = min(100, socialNeed + 14)
+            mood = min(100, mood + 10)
+            energizedUntil = elapsed + 60
+            startDance()
+        case .gift:
+            basePoints = 5 + simsMoodState.socialBonusPoints
+            state.giftsGiven += 1
+            socialNeed = min(100, socialNeed + 14)
+            mood = min(100, mood + 10)
+            startEmote()
+            triggerSocialClip(playerClip: .wave, npc: npc, npcClip: .laugh)
+        }
+
+        let gained = state.addPoints(basePoints, today: today)
+        _ = RelationshipEngine.autoPromote(&state)
+        relationshipStates[npc.id] = state
+        persistSocial()
+        CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
+        SimsNeedsStore.save(social: socialNeed, hunger: hungerNeed)
+        refreshSimsMoodState()
+        updateNearestNPC()
+
+        let reaction = action.reactionLine(for: npc, stage: state.stage)
+        let bondNote = gained > 0 ? " (+\(gained) Bond)" : ""
+        showCityToast(reaction + bondNote)
+    }
+
+    /// Loads and plays one expressive social clip on the
+    /// player and target NPC on demand, then unloads the
+    /// temporary clips once finished to keep RAM flat.
+    private func triggerSocialClip(
+        playerClip: AssetLoader.ClipState,
+        npc: NPC,
+        npcClip: AssetLoader.ClipState,
+        duration: Float = 3.6
+    ) {
+        guard !memoryPressureActive,
+              hasMemoryHeadroom(for: .secondaryAnimation) else { return }
+        if let previous = playerSocialClip, previous != playerClip {
+            playerRig.unloadClip(previous)
+        }
+        playerSocialClip = playerClip
+        playerSocialEndsAt = elapsed + duration
+        let gender = playerGender
+        let playerAsset = "player-\(gender.rawValue)-\(playerClip.fileStem)"
+        Task { @MainActor in
+            if !self.playerRig.hasClip(playerClip),
+               self.hasMemoryHeadroom(for: .secondaryAnimation),
+               let entity = await AssetLoader.loadClipClone(named: playerAsset),
+               self.playerInstalledGender == gender,
+               self.playerSocialClip == playerClip {
+                self.playerRig.installClip(
+                    playerClip, entity: entity, heightScale: 1.0,
+                    polish: false, startAnimation: false)
+                self.applyAppearanceTint()
+            }
+            if self.playerSocialClip == playerClip,
+               self.elapsed < self.playerSocialEndsAt,
+               !self.isPlayerMoving {
+                self.playerRig.show(playerClip)
+            }
+        }
+
+        let npcID = npc.id
+        let npcAsset = "npc-\(npc.model.rawValue)-\(npcClip.fileStem)"
+        let venueAtStart = currentVenue
+        Task { @MainActor in
+            guard self.hasMemoryHeadroom(for: .secondaryAnimation),
+                  let entity = await AssetLoader.loadClipClone(named: npcAsset),
+                  self.currentVenue == venueAtStart else { return }
+            let rig = venueAtStart == .club
+                ? self.npcBrains[npcID]?.rig
+                : self.venueNPCBrains[npcID]?.rig
+            guard let rig else { return }
+            rig.installClip(npcClip, entity: entity, polish: false, startAnimation: true)
+            rig.show(npcClip)
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+            rig.unloadClip(npcClip)
+        }
+    }
+
+    func buyAndPlaceApartmentDecor(_ item: ApartmentDecorItem) {
+        guard !ownedDecorIDs.contains(item.id) else {
+            toggleApartmentDecor(item)
+            return
+        }
+        guard spendCoins(item.price, label: "Decor: \(item.name)") else {
+            showCityToast("Need \(item.price) coins for \(item.name).")
+            return
+        }
+        ownedDecorIDs.insert(item.id)
+        placedDecorIDs.insert(item.id)
+        ApartmentDecorStore.save(owned: ownedDecorIDs, placed: placedDecorIDs)
+        mood = min(100, mood + 10)
+        inspiredUntil = elapsed + 90
+        CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
+        refreshSimsMoodState()
+        syncApartmentDecorVisibility(for: currentVenue)
+        showCityToast("Placed \(item.name)! Inspired +20% job pay.")
+    }
+
+    func toggleApartmentDecor(_ item: ApartmentDecorItem) {
+        guard ownedDecorIDs.contains(item.id) else { return }
+        if placedDecorIDs.contains(item.id) {
+            placedDecorIDs.remove(item.id)
+            showCityToast("Stored \(item.name).")
+        } else {
+            placedDecorIDs.insert(item.id)
+            inspiredUntil = elapsed + 60
+            refreshSimsMoodState()
+            showCityToast("Placed \(item.name).")
+        }
+        ApartmentDecorStore.save(owned: ownedDecorIDs, placed: placedDecorIDs)
+        syncApartmentDecorVisibility(for: currentVenue)
+    }
+
+    private func syncApartmentDecorVisibility(for venue: Venue) {
+        apartmentDecorHolder?.removeFromParent()
+        apartmentDecorHolder = nil
+        guard venue == .apartment, let root = sceneRoot else { return }
+        let itemsToPlace = ApartmentDecorCatalog.all.filter {
+            placedDecorIDs.contains($0.id)
+        }
+        guard !itemsToPlace.isEmpty else { return }
+        let group = Entity()
+        group.name = "apartmentDecorGroup"
+        root.addChild(group)
+        apartmentDecorHolder = group
+        Task { @MainActor in
+            for item in itemsToPlace {
+                guard self.currentVenue == .apartment,
+                      self.apartmentDecorHolder === group else { return }
+                let entity = await ApartmentDecorBuilder.buildEntity(for: item)
+                guard self.currentVenue == .apartment,
+                      self.apartmentDecorHolder === group else { return }
+                group.addChild(entity)
+            }
+        }
     }
 }
