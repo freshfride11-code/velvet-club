@@ -3,10 +3,10 @@
 //  Velvet Club
 //
 //  Day and night cycle for the outdoor venues (street
-//  and rooftop). One full day takes about six minutes
-//  and starts at 16:00, so sunset arrives roughly half
-//  a minute in and the street lamps, lit windows and
-//  stars take over without a long wait.
+//  and rooftop). The clock starts at the player's local
+//  time of day, then runs at one in-game minute per
+//  real second. CityAtmosphere paints dawn, morning,
+//  midday, sunset, dusk and night with no hard cuts.
 //
 //  App coordinates: x east, z south, y up. The sky is
 //  a large inward-facing dome with a generated vertical
@@ -54,8 +54,15 @@ final class CityEnvironmentController {
     /// also roughly when the street lamps are lit.
     private(set) var isNight = false
 
-    /// Clock time in hours, 0 to 24. Starts at 16.
-    private(set) var timeOfDayHours: Float
+    /// Clock time in hours, 0 to 24. Starts at the
+    /// player's local time of day.
+    var timeOfDayHours: Float { clock.hours }
+
+    /// Live Velvet City clock, seeded from local time.
+    private(set) var clock: CityClock
+
+    /// Latest interpolated sky and light sample.
+    private(set) var atmosphere: CityAtmosphereSample
 
     /// Traffic sync for cars: true while east-west
     /// traffic has green. The 18 second cycle is
@@ -66,7 +73,8 @@ final class CityEnvironmentController {
     private(set) var trafficPhaseSeconds: Float = 0
 
     /// Seconds for one full 24 hour cycle.
-    static let cycleDurationSeconds: Float = 360
+    static let cycleDurationSeconds: Float =
+        CityClock.realSecondsPerGameDay
 
     // City centre and sky extents. The dome sits well
     // past the 535 x 440 m district grid and inside the
@@ -142,6 +150,16 @@ final class CityEnvironmentController {
 
     private var lastVisualDaylight: Float = -1
     private var lastVisualDusk: Float = -1
+    private var lastVisualHours: Float = -1
+    private var visualRefreshTimer: Float = 0
+    private var lightRefreshTimer: Float = 0
+    private var lastSunIntensity: Float = -1
+    private var lastMoonIntensity: Float = -1
+    private var lastAmbientIntensity: Float = -1
+    private var lastLampGlow: Float = -1
+    private var skyPixels: [UInt8] = []
+    private weak var sceneRoot: Entity?
+    private var lastIBLExponent: Float = -1
 
     private enum TrafficState: Int {
         case eastWestGreen
@@ -159,8 +177,13 @@ final class CityEnvironmentController {
         }
     }
 
-    init(startHour: Float = 18.15) {
-        timeOfDayHours = Self.wrapHours(startHour)
+    init(startHour: Float? = nil) {
+        if let startHour {
+            clock = CityClock(hours: startHour)
+        } else {
+            clock = CityClock.startingFromLocalTime()
+        }
+        atmosphere = CityAtmosphere.sample(hours: clock.hours)
         root.name = "cityEnvironment"
         // Hidden until the first update, which shows
         // it only on street and rooftop. The game
@@ -189,9 +212,7 @@ final class CityEnvironmentController {
     func update(dt: Float, venue: Venue,
                 playerPosition: SIMD3<Float>) -> Float {
         let step = min(max(dt, 0), 1)
-        let hoursPerSecond = 24 / Self.cycleDurationSeconds
-        timeOfDayHours = Self.wrapHours(
-            timeOfDayHours + step * hoursPerSecond)
+        clock.advance(realSeconds: step)
         trafficPhaseSeconds = (trafficPhaseSeconds + step)
             .truncatingRemainder(dividingBy: 18)
         computeState()
@@ -200,23 +221,47 @@ final class CityEnvironmentController {
         root.isEnabled = outdoor
 
         elapsed += step
+        visualRefreshTimer += step
+        lightRefreshTimer += step
         placeBodies()
         driftClouds(dt: step, playerPosition: playerPosition)
         updateStars()
         updateLights(venue: venue, playerPosition: playerPosition)
         refreshVisuals(force: false)
         refreshVenueMaterials(force: false, dt: step)
+        refreshImageBasedLighting(force: false)
         return daylight
     }
 
     /// Jumps the clock, for testing a time of day
     /// without waiting out the cycle.
     func setTimeOfDay(hours: Float) {
-        timeOfDayHours = Self.wrapHours(hours)
+        clock.setHours(hours)
         computeState()
         placeBodies()
         refreshVisuals(force: true)
         refreshVenueMaterials(force: true, dt: 0)
+        refreshImageBasedLighting(force: true)
+    }
+
+    /// Re-seeds the clock from local time. Used once
+    /// when launch loading ends so the first playable
+    /// frame still matches morning, afternoon or night.
+    func syncClockToLocalTime() {
+        clock.syncToLocalTime()
+        computeState()
+        placeBodies()
+        refreshVisuals(force: true)
+        refreshVenueMaterials(force: true, dt: 0)
+        refreshImageBasedLighting(force: true)
+    }
+
+    /// Scene root that owns the dusk HDRI light. IBL
+    /// intensity follows the clock; the HDRI itself
+    /// is loaded once by RenderPolish.
+    func bindSceneRoot(_ root: Entity) {
+        sceneRoot = root
+        refreshImageBasedLighting(force: true)
     }
 
     // MARK: - Venue materials
@@ -295,9 +340,10 @@ final class CityEnvironmentController {
             guard let spec = Self.windowColours[category]
             else { continue }
             let colour = Self.lerp(spec.day, spec.night,
-                                   nightFactor)
+                                   atmosphere.windowGlow)
             let material = Self.windowMaterial(
-                colour: colour, daylight: daylight)
+                colour: colour,
+                daylight: 1 - atmosphere.windowGlow)
             for entity in entities {
                 entity.model?.materials = [material]
             }
@@ -305,9 +351,10 @@ final class CityEnvironmentController {
 
         let lampColour = Self.lerp(
             SIMD3<Float>(0.42, 0.44, 0.46),
-            SIMD3<Float>(1.0, 0.74, 0.34), nightFactor)
+            SIMD3<Float>(1.0, 0.74, 0.34), atmosphere.lampGlow)
         let lampMaterial = Self.windowMaterial(
-            colour: lampColour, daylight: daylight)
+            colour: lampColour,
+            daylight: 1 - atmosphere.lampGlow)
         for entity in lampHeadCache {
             entity.model?.materials = [lampMaterial]
         }
@@ -333,19 +380,23 @@ final class CityEnvironmentController {
         }
     }
 
-    /// Day glass is a lit blue-grey so it shades with
-    /// the facade. Once dusk sets in the same colour,
-    /// lerped toward its night value, switches to
-    /// unlit so windows and lamp heads read as lit.
+    /// Day glass stays a lit blue-grey. As night
+    /// comes on the same colour gains emissive glow
+    /// so windows and lamp heads light without a
+    /// material-type snap at dusk.
     private static func windowMaterial(
         colour: SIMD3<Float>, daylight: Float
     ) -> RealityKit.Material {
-        if daylight > 0.5 {
-            return SimpleMaterial(color: uiColour(colour),
-                                  roughness: 0.35,
-                                  isMetallic: false)
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: uiColour(colour))
+        material.roughness = .init(floatLiteral: 0.28)
+        material.metallic = .init(floatLiteral: 0.04)
+        let glow = Self.clamp(1 - daylight, 0, 1)
+        if glow > 0.04 {
+            material.emissiveColor = .init(color: uiColour(colour))
+            material.emissiveIntensity = 0.15 + glow * 1.85
         }
-        return UnlitMaterial(color: uiColour(colour))
+        return material
     }
 
     private static let windowColours:
@@ -458,24 +509,15 @@ final class CityEnvironmentController {
     // MARK: - Clock and sky state
 
     private func computeState() {
-        // Sun crosses the horizon at 06:00 and 18:00.
-        let sunAngle = (timeOfDayHours - 6) / 12 * Float.pi
-        sunSin = sin(sunAngle)
-        moonSin = sin(sunAngle + Float.pi)
-        daylight = Self.smoothstep(-0.12, 0.23, sunSin)
-        nightFactor = 1 - daylight
+        atmosphere = CityAtmosphere.sample(hours: clock.hours)
+        sunSin = atmosphere.sunSin
+        moonSin = atmosphere.moonSin
+        daylight = atmosphere.daylight
+        nightFactor = atmosphere.nightFactor
         isNight = daylight < 0.35
-        // Strongest with the sun on the horizon, gone
-        // once it is well up or well down.
-        duskFactor = Self.clamp(1 - abs(sunSin) / 0.30, 0, 1)
+        duskFactor = max(atmosphere.duskFactor, atmosphere.dawnFactor)
         trafficGreenForEastWest = trafficState == .eastWestGreen
         trafficYellowForEastWest = trafficState == .eastWestYellow
-    }
-
-    private static func wrapHours(_ hours: Float) -> Float {
-        var wrapped = hours.truncatingRemainder(dividingBy: 24)
-        if wrapped < 0 { wrapped += 24 }
-        return wrapped
     }
 
     /// Sun and moon ride opposite arcs. The sun plane
@@ -483,7 +525,7 @@ final class CityEnvironmentController {
     /// so both cross the sky the player looks at from
     /// the street instead of passing overhead unseen.
     private func placeBodies() {
-        let sunAngle = (timeOfDayHours - 6) / 12 * Float.pi
+        let sunAngle = atmosphere.sunAngle
         let sunPosition = SIMD3<Float>(
             Self.centre.x + cos(sunAngle) * 310,
             sin(sunAngle) * 160,
@@ -509,27 +551,9 @@ final class CityEnvironmentController {
         let sunPosition = sunGroup.position
         sunLight.look(at: Self.centre, from: sunPosition,
                       relativeTo: nil)
-        let sunStrength = Self.clamp(sunSin * 1.8, 0, 1)
-        sunLight.isEnabled = sunSin > -0.02
-        let sunColour = Self.lerp(
-            SIMD3<Float>(1.0, 0.45, 0.18),
-            SIMD3<Float>(1.0, 0.93, 0.82),
-            Self.clamp(sunSin * 2.2, 0, 1))
-        sunLight.components.set(DirectionalLightComponent(
-            color: Self.uiColour(sunColour),
-            intensity: 6500 * sunStrength,
-            isRealWorldProxy: false))
-
         let moonPosition = moonGroup.position
         moonLight.look(at: Self.centre, from: moonPosition,
                        relativeTo: nil)
-        moonLight.isEnabled = moonSin > -0.02 && isNight
-        moonLight.components.set(DirectionalLightComponent(
-            color: UIColor(red: 0.62, green: 0.72,
-                           blue: 0.95, alpha: 1),
-            intensity: 550 * Self.clamp(moonSin * 1.6, 0, 1)
-                * nightFactor,
-            isRealWorldProxy: false))
 
         // Soft fill that follows the player so faces
         // and facades never go flat black at night or
@@ -538,22 +562,54 @@ final class CityEnvironmentController {
             Self.clamp(playerPosition.x, CityMap.fillMinX, CityMap.fillMaxX),
             16,
             Self.clamp(playerPosition.z, CityMap.fillMinZ, CityMap.fillMaxZ))
-        let ambientColour = Self.lerp(
-            SIMD3<Float>(0.45, 0.55, 0.85),
-            SIMD3<Float>(0.85, 0.90, 1.0), daylight)
-        ambientLight.components.set(PointLightComponent(
-            color: Self.uiColour(ambientColour),
-            intensity: Self.lerp(2200, 8500, daylight),
-            attenuationRadius: 90))
+
+        // Intensity writes are throttled. Direction still
+        // tracks every frame so the sun arc stays smooth.
+        let rewriteLights = lightRefreshTimer >= 0.25
+            || lastSunIntensity < 0
+        if rewriteLights {
+            lightRefreshTimer = 0
+            let sunStrength = atmosphere.sunIntensity
+            sunLight.isEnabled = sunStrength > 20 && sunSin > -0.04
+            if abs(sunStrength - lastSunIntensity) > 8
+                || lastSunIntensity < 0 {
+                lastSunIntensity = sunStrength
+                sunLight.components.set(DirectionalLightComponent(
+                    color: Self.uiColour(atmosphere.sunColor),
+                    intensity: sunStrength,
+                    isRealWorldProxy: false))
+            }
+
+            let moonStrength = atmosphere.moonIntensity
+                * Self.clamp(moonSin * 1.6, 0, 1)
+            moonLight.isEnabled = moonStrength > 18 && moonSin > -0.02
+            if abs(moonStrength - lastMoonIntensity) > 6
+                || lastMoonIntensity < 0 {
+                lastMoonIntensity = moonStrength
+                moonLight.components.set(DirectionalLightComponent(
+                    color: UIColor(red: 0.62, green: 0.72,
+                                   blue: 0.95, alpha: 1),
+                    intensity: moonStrength,
+                    isRealWorldProxy: false))
+            }
+
+            if abs(atmosphere.ambientIntensity - lastAmbientIntensity) > 20
+                || lastAmbientIntensity < 0 {
+                lastAmbientIntensity = atmosphere.ambientIntensity
+                ambientLight.components.set(PointLightComponent(
+                    color: Self.uiColour(atmosphere.ambientColor),
+                    intensity: atmosphere.ambientIntensity,
+                    attenuationRadius: 90))
+            }
+        }
 
         // Fixed pool of real street lights. Lamp heads,
         // neon and windows stay emissive. The pool
         // relocates to the nearest anchors as the player
         // walks, staying inside RealityKit's light budget.
-        let lampStrength = Self.smoothstep(0.45, 0.15, daylight)
         relocateLightPool(playerPosition: playerPosition,
                           venue: venue,
-                          lampStrength: lampStrength)
+                          lampStrength: atmosphere.lampGlow)
     }
 
     private func relocateLightPool(playerPosition: SIMD3<Float>,
@@ -594,6 +650,7 @@ final class CityEnvironmentController {
                 lamp.entity.isEnabled = false
             }
         }
+        lastLampGlow = lampStrength
     }
 
     // MARK: - Sky, stars and cloud colours
@@ -603,13 +660,19 @@ final class CityEnvironmentController {
     /// change so a frame does not reassign a hundred
     /// materials for nothing.
     private func refreshVisuals(force: Bool) {
-        if !force,
-           abs(daylight - lastVisualDaylight) < 0.008,
-           abs(duskFactor - lastVisualDusk) < 0.008 {
-            return
+        if !force {
+            let hoursMoved = abs(clock.hours - lastVisualHours)
+            if visualRefreshTimer < 0.40,
+               hoursMoved < 0.04,
+               abs(daylight - lastVisualDaylight) < 0.008,
+               abs(duskFactor - lastVisualDusk) < 0.008 {
+                return
+            }
         }
+        visualRefreshTimer = 0
         lastVisualDaylight = daylight
         lastVisualDusk = duskFactor
+        lastVisualHours = clock.hours
 
         if let dome = skyDome,
            let gradient = makeSkyGradientTexture() {
@@ -624,15 +687,16 @@ final class CityEnvironmentController {
             dome.model?.materials = [material]
         }
 
-        starsRoot.isEnabled = nightFactor > 0.04
+        starsRoot.isEnabled = atmosphere.starVisibility > 0.04
         if starsRoot.isEnabled {
             let starColour = Self.lerp(
                 SIMD3<Float>(0.35, 0.42, 0.62),
-                SIMD3<Float>(0.94, 0.96, 1.0), nightFactor)
+                SIMD3<Float>(0.94, 0.96, 1.0),
+                atmosphere.starVisibility)
             let material = spriteMaterial(
                 named: "star-sprite",
                 tint: starColour,
-                alpha: 0.25 + nightFactor * 0.75)
+                alpha: 0.18 + atmosphere.starVisibility * 0.82)
             for star in starSprites {
                 star.entity.model?.materials = [material]
             }
@@ -712,8 +776,9 @@ final class CityEnvironmentController {
             dusk = SIMD3<Float>(0.82, 0.46, 0.40)
             duskWeight = 0.46
         }
+        let warm = max(atmosphere.duskFactor, atmosphere.dawnFactor)
         let base = Self.lerp(night, day, daylight)
-        return Self.lerp(base, dusk, duskFactor * duskWeight)
+        return Self.lerp(base, dusk, warm * duskWeight)
     }
 
     /// Vertical gradient for the dome, generated from
@@ -724,8 +789,10 @@ final class CityEnvironmentController {
         let levels = skyColours()
         let width = 8
         let height = 256
-        var pixels = [UInt8](
-            repeating: 255, count: width * height * 4)
+        if skyPixels.count != width * height * 4 {
+            skyPixels = [UInt8](
+                repeating: 255, count: width * height * 4)
+        }
         for row in 0..<height {
             let v = Float(row) / Float(height - 1)
             let colour: SIMD3<Float>
@@ -750,52 +817,33 @@ final class CityEnvironmentController {
             }
             for column in 0..<width {
                 let index = (row * width + column) * 4
-                pixels[index] = UInt8(
+                skyPixels[index] = UInt8(
                     Self.clamp(colour.x, 0, 1) * 255)
-                pixels[index + 1] = UInt8(
+                skyPixels[index + 1] = UInt8(
                     Self.clamp(colour.y, 0, 1) * 255)
-                pixels[index + 2] = UInt8(
+                skyPixels[index + 2] = UInt8(
                     Self.clamp(colour.z, 0, 1) * 255)
-                pixels[index + 3] = 255
+                skyPixels[index + 3] = 255
             }
         }
         guard let image = Self.makeCGImage(
-            pixels: pixels, width: width, height: height)
+            pixels: skyPixels, width: width, height: height)
         else { return nil }
         return try? TextureResource(
             image: image,
             options: .init(semantic: .color))
     }
 
-    /// Horizon, mid, zenith and ceiling colours for
-    /// the current moment: night blended to day by
-    /// daylight, then pulled toward dusk orange while
-    /// the sun is near the horizon.
+    /// Horizon, mid, zenith and ceiling colours from
+    /// the live atmosphere sample, already blended
+    /// across dawn, day, sunset, dusk and night.
     private func skyColours() -> [SIMD3<Float>] {
-        let day: [SIMD3<Float>] = [
-            SIMD3<Float>(0.76, 0.86, 0.96),
-            SIMD3<Float>(0.42, 0.70, 0.97),
-            SIMD3<Float>(0.22, 0.52, 0.94),
-            SIMD3<Float>(0.18, 0.46, 0.90)
+        [
+            atmosphere.skyHorizon,
+            atmosphere.skyMid,
+            atmosphere.skyZenith,
+            atmosphere.skyCeiling
         ]
-        let night: [SIMD3<Float>] = [
-            SIMD3<Float>(0.07, 0.10, 0.18),
-            SIMD3<Float>(0.03, 0.06, 0.14),
-            SIMD3<Float>(0.015, 0.03, 0.09),
-            SIMD3<Float>(0.01, 0.02, 0.07)
-        ]
-        let dusk: [SIMD3<Float>] = [
-            SIMD3<Float>(0.98, 0.45, 0.18),
-            SIMD3<Float>(0.82, 0.42, 0.34),
-            SIMD3<Float>(0.20, 0.25, 0.50),
-            SIMD3<Float>(0.16, 0.20, 0.44)
-        ]
-        return (0..<4).map { level in
-            let base = Self.lerp(night[level], day[level],
-                                 daylight)
-            return Self.lerp(base, dusk[level],
-                             duskFactor * 0.75)
-        }
     }
 
     // MARK: - Building the scene
@@ -1368,6 +1416,21 @@ final class CityEnvironmentController {
             lampLights.append((light, position))
         }
         root.addChild(lamps)
+    }
+
+    /// Nudges the existing dusk HDRI brighter by day
+    /// and quieter at night. Does not reload the
+    /// environment resource or add lights.
+    private func refreshImageBasedLighting(force: Bool) {
+        guard let sceneRoot else { return }
+        guard var ibl = sceneRoot.components[
+            ImageBasedLightComponent.self] else { return }
+        let exponent = atmosphere.iblExponent
+        guard force || abs(exponent - lastIBLExponent) > 0.015
+        else { return }
+        lastIBLExponent = exponent
+        ibl.intensityExponent = exponent
+        sceneRoot.components.set(ibl)
     }
 
     // MARK: - Small helpers

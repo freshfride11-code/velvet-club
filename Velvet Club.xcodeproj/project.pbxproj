@@ -13,6 +13,8 @@
 		0C0000000000000000000003 /* CityChunkStreamer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000000000000000000004 /* CityChunkStreamer.swift */; };
 		0C0000000000000000000005 /* CityOpenWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000000000000000000006 /* CityOpenWorld.swift */; };
 		0C0000000000000000000007 /* CityHUDViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000000000000000000008 /* CityHUDViews.swift */; };
+		0C0000000000000000000009 /* CityClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C000000000000000000000A /* CityClock.swift */; };
+		0C000000000000000000000B /* CityAtmosphere.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C000000000000000000000C /* CityAtmosphere.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -23,13 +25,17 @@
 		0C0000000000000000000004 /* CityChunkStreamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityChunkStreamer.swift; path = "Velvet Club/CityChunkStreamer.swift"; sourceTree = SOURCE_ROOT; };
 		0C0000000000000000000006 /* CityOpenWorld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityOpenWorld.swift; path = "Velvet Club/CityOpenWorld.swift"; sourceTree = SOURCE_ROOT; };
 		0C0000000000000000000008 /* CityHUDViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityHUDViews.swift; path = "Velvet Club/CityHUDViews.swift"; sourceTree = SOURCE_ROOT; };
+		0C000000000000000000000A /* CityClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityClock.swift; path = "Velvet Club/CityClock.swift"; sourceTree = SOURCE_ROOT; };
+		0C000000000000000000000C /* CityAtmosphere.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityAtmosphere.swift; path = "Velvet Club/CityAtmosphere.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		0B0000000000000000000011 /* Exceptions for "Velvet Club" folder in "Velvet Club" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				CityAtmosphere.swift,
 				CityChunkStreamer.swift,
+				CityClock.swift,
 				CityHUDViews.swift,
 				CityMap.swift,
 				CityOpenWorld.swift,
@@ -73,6 +79,8 @@
 				0C0000000000000000000004 /* CityChunkStreamer.swift */,
 				0C0000000000000000000006 /* CityOpenWorld.swift */,
 				0C0000000000000000000008 /* CityHUDViews.swift */,
+				0C000000000000000000000A /* CityClock.swift */,
+				0C000000000000000000000C /* CityAtmosphere.swift */,
 				0B0000000000000000000004 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -165,6 +173,8 @@
 				0C0000000000000000000003 /* CityChunkStreamer.swift in Sources */,
 				0C0000000000000000000005 /* CityOpenWorld.swift in Sources */,
 				0C0000000000000000000007 /* CityHUDViews.swift in Sources */,
+				0C0000000000000000000009 /* CityClock.swift in Sources */,
+				0C000000000000000000000B /* CityAtmosphere.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

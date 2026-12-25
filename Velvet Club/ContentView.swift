@@ -46,6 +46,7 @@ struct ContentView: View {
             clubVignette
             cameraDragLayer
             hud
+            cityClockCorner
             topButtons
             jobBanner
             cityToastBanner
@@ -56,6 +57,11 @@ struct ContentView: View {
             if cityMapExpanded {
                 CityMapOverlay(viewModel: viewModel) {
                     cityMapExpanded = false
+                }
+            }
+            if viewModel.showCityClockInfo {
+                CityClockInfoCard(viewModel: viewModel) {
+                    viewModel.showCityClockInfo = false
                 }
             }
         }
@@ -195,6 +201,19 @@ struct ContentView: View {
             Spacer()
         }
         .allowsHitTesting(false)
+    }
+
+    /// Live Velvet City clock, centred under the top
+    /// edge so it stays readable without crowding the
+    /// venue HUD or the fps readout.
+    private var cityClockCorner: some View {
+        VStack {
+            CityClockPill(viewModel: viewModel)
+                .padding(.top, 10)
+            Spacer()
+        }
+        .opacity(viewModel.isLoadingAssets ? 0 : 1)
+        .allowsHitTesting(!viewModel.isLoadingAssets)
     }
 
     /// Creator, Shop, Wallet and venue menu below the HUD

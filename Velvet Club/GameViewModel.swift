@@ -294,6 +294,11 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var playerMapPosition = SIMD3<Float>(0, 0, 1.5)
     @Published var playerMapYaw: Float = .pi
     @Published var showCityMap: Bool = false
+    @Published var cityClockTime: String = ""
+    @Published var cityClockPhase: String = ""
+    @Published var cityClockSymbol: String = "sun.max.fill"
+    @Published var cityClockDetail: String = ""
+    @Published var showCityClockInfo: Bool = false
     @Published var assetStatus: String = "Loading club assets"
     @Published var playerGender: PlayerGender = .female
 
@@ -403,6 +408,7 @@ final class GameViewModel: NSObject, ObservableObject {
     private let cityChunks = CityChunkStreamer()
     private var daylight: Float = 1
     private var duskIBLApplied = false
+    private var lastPublishedClockMinute = -1
     private var nearbyVenue: CityVenueSpot?
     private var cityToastEndsAt: Float = 0
     private var plazaTipCooldownUntil: Float = 0
@@ -560,6 +566,7 @@ final class GameViewModel: NSObject, ObservableObject {
             object: nil)
         PerformanceGovernor.shared.start()
         deviceTierLabel = DeviceProfile.hudLabel
+        publishCityClock(force: true)
         startLoop()
     }
 
@@ -752,6 +759,7 @@ final class GameViewModel: NSObject, ObservableObject {
         // Sky, traffic and ambience roots. Environment
         // shows only outdoors, traffic only on the street.
         root.addChild(cityEnvironment.root)
+        cityEnvironment.bindSceneRoot(root)
         root.addChild(traffic.root)
         root.addChild(playerCar.root)
         root.addChild(cityChunks.root)
@@ -1150,6 +1158,8 @@ final class GameViewModel: NSObject, ObservableObject {
             // behind gameplay and the breadcrumb stays
             // armed until the stream completes.
             crumb("Launch: playable capsule entry", 0.18)
+            cityEnvironment.syncClockToLocalTime()
+            publishCityClock(force: true)
             isLoadingAssets = false
             assetStatus = "\(clubNote), streaming cast"
             await yieldMs(900)
@@ -2014,6 +2024,7 @@ final class GameViewModel: NSObject, ObservableObject {
         daylight = cityEnvironment.update(
             dt: dt, venue: currentVenue,
             playerPosition: playerPosition)
+        publishCityClock(force: false)
         traffic.update(
             dt: dt, venue: currentVenue,
             playerPosition: playerPosition,
@@ -2042,6 +2053,8 @@ final class GameViewModel: NSObject, ObservableObject {
             venue: currentVenue,
             footprintMB: physFootprintMB(),
             dt: dt)
+        cityChunks.applyAtmosphere(
+            cityEnvironment.atmosphere, force: false)
         playerMapPosition = playerPosition
         playerMapYaw = playerYaw
         updatePlayer(dt: dt)
@@ -2877,7 +2890,10 @@ extension GameViewModel {
                     "Street playable: traffic deferred")
                 if let root = sceneRoot {
                     cityChunks.attach(to: root)
+                    cityEnvironment.bindSceneRoot(root)
                     applyDuskIBL(to: root)
+                    cityChunks.applyAtmosphere(
+                        cityEnvironment.atmosphere, force: true)
                 }
                 startDeferredStreetLoad()
             } else if venue == .club && clubWasUnloaded {
@@ -3938,7 +3954,26 @@ extension GameViewModel {
         duskIBLApplied = true
         Task { @MainActor in
             await RenderPolish.applyImageBasedLighting(to: root)
+            cityEnvironment.bindSceneRoot(root)
         }
+    }
+
+    /// Publishes the HUD clock when the displayed
+    /// minute changes, so SwiftUI is not rewritten
+    /// every frame.
+    private func publishCityClock(force: Bool) {
+        let clock = cityEnvironment.clock
+        let stamp = clock.hour24 * 60 + clock.minute
+        guard force || stamp != lastPublishedClockMinute else { return }
+        lastPublishedClockMinute = stamp
+        cityClockTime = clock.formattedTime
+        cityClockPhase = clock.phase.label
+        cityClockSymbol = clock.phase.symbolName
+        cityClockDetail = clock.phase.blurb
+    }
+
+    func toggleCityClockInfo() {
+        showCityClockInfo.toggle()
     }
 
     private func updateOpenWorldPrompts() {
