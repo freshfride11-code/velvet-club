@@ -251,7 +251,7 @@ final class CityAudio: @unchecked Sendable {
         let district = CityMap.district(at: playerPosition)
 
         let cityBase: Float
-        let clubTarget: Float
+        var clubTarget: Float = 0
         var murmurTarget: Float = 0
         var diningTarget: Float = 0
         var plazaTarget: Float = 0
