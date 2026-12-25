@@ -18,24 +18,38 @@ import UIKit
 @MainActor
 enum RenderPolish {
 
-    /// Loads the dusk equirectangular HDRI and binds it as
-    /// image based lighting on the scene root. Safe to call
-    /// more than once; a second call replaces the resource.
+    private static var cachedDuskEnvironment: EnvironmentResource?
+
+    static func clearCachedIBL() {
+        cachedDuskEnvironment = nil
+    }
+
+    /// Loads the dusk equirectangular HDRI once and caches the
+    /// compiled EnvironmentResource for instant reuse across
+    /// venue switches.
     @MainActor
     static func applyImageBasedLighting(to root: Entity) async {
-        guard let image = loadEquirectangular() else { return }
-        do {
-            let environment = try await EnvironmentResource(
-                equirectangular: image, withName: "VelvetDusk")
-            var ibl = ImageBasedLightComponent(source: .single(environment))
-            ibl.intensityExponent = 0.35
-            root.components.set(ibl)
-            root.components.set(
-                ImageBasedLightReceiverComponent(imageBasedLight: root))
-        } catch {
-            // Point, spot and directional lights still carry
-            // the scene if the HDRI cannot be compiled.
+        let environment: EnvironmentResource
+        if let cached = cachedDuskEnvironment {
+            environment = cached
+        } else {
+            guard let image = loadEquirectangular() else { return }
+            do {
+                let compiled = try await EnvironmentResource(
+                    equirectangular: image, withName: "VelvetDusk")
+                cachedDuskEnvironment = compiled
+                environment = compiled
+            } catch {
+                // Point, spot and directional lights still carry
+                // the scene if the HDRI cannot be compiled.
+                return
+            }
         }
+        var ibl = ImageBasedLightComponent(source: .single(environment))
+        ibl.intensityExponent = 0.35
+        root.components.set(ibl)
+        root.components.set(
+            ImageBasedLightReceiverComponent(imageBasedLight: root))
     }
 
     /// Turns a directional light into a shadow caster.

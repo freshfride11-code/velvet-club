@@ -1177,7 +1177,7 @@ final class GameViewModel: NSObject, ObservableObject {
             crumb("Launch: club geometry parse "
                 + "\(AssetLoader.clubName).usdz", 0.05)
             var clubNote = "procedural club"
-            if let club = await AssetLoader.load(
+            if let club = await AssetLoader.loadVenueClone(
                 named: AssetLoader.clubName),
                stillLaunchClub(generation) {
                 crumb("Launch: club geometry install", 0.12)
@@ -2933,7 +2933,10 @@ extension GameViewModel {
                 traffic.unload()
                 playerCar.unload()
                 cityChunks.unload()
-                AssetLoader.purgeCarCache()
+                let avail = availableMemoryMB()
+                if avail > 0 && avail < Double(MemoryBudget.availableFloorMB + 180) {
+                    AssetLoader.purgeCarCache()
+                }
             }
             venueNPCLoadGeneration += 1
             // Free the venue being left before loading the
@@ -2964,7 +2967,7 @@ extension GameViewModel {
                     root.addChild(holder)
                     venueHolders[venue] = holder
                     note = "Velvet City open world"
-                } else if let model = await AssetLoader.load(
+                } else if let model = await AssetLoader.loadVenueClone(
                     named: venue.assetName) {
                     // Switch may have been superseded; the
                     // guard at the top already serialises
@@ -3255,7 +3258,7 @@ extension GameViewModel {
             persistVenueBreadcrumb(
                 "Club return: \(AssetLoader.clubName).usdz")
             if blenderClub == nil,
-               let club = await AssetLoader.load(
+               let club = await AssetLoader.loadVenueClone(
                    named: AssetLoader.clubName),
                stillClub() {
                 let loaded = AssetLoader.makeClubHolder(
@@ -4373,6 +4376,18 @@ extension GameViewModel {
     func playUIClose() {
         cityAudio.playSFX(.uiClose, volume: 0.50)
         Haptics.selection()
+    }
+
+    var cacheSummary: String {
+        DeviceCache.shared.formattedSummary(
+            inMemoryPrototypes: AssetLoader.cachedPrototypeCount)
+    }
+
+    func clearDeviceCache() {
+        DeviceCache.shared.clearAll()
+        cityAudio.playSFX(.uiClose, volume: 0.60)
+        Haptics.medium()
+        showCityToast("Device cache cleared.")
     }
 
     func presentEmotionBanner(_ mood: SimsMoodState,
