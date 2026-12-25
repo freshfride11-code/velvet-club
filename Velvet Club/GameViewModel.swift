@@ -307,8 +307,24 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var currentVenue: Venue = .club
     @Published var nearbyDoorLabel: String = ""
     @Published var venueLoadingText: String = ""
+    /// Full-screen place fade, 0 clear and 1 black.
+    /// Venue switches fade out, load, settle the spawn
+    /// camera, then fade in. Pure SwiftUI opacity.
+    @Published var placeFadeOpacity: Double = 0
+    @Published var placeFadeLabel: String = ""
+    /// FPS and memory readout. Off by default so the
+    /// top-right corner stays clear on the phone.
+    @Published var showDebugHUD: Bool =
+        UserDefaults.standard.bool(forKey: "velvetclub.debugHUD")
 
     var venueDisplayName: String { currentVenue.displayName }
+    var hudLocationName: String {
+        if currentVenue == .street {
+            return CityMap.district(at: playerMapPosition).displayName
+        }
+        return currentVenue.displayName
+    }
+    var placeFadeDuration: Double { 0.35 }
     var currentLayout: VenueLayout.Layout {
         VenueLayout.layout(for: currentVenue)
     }
@@ -2648,6 +2664,13 @@ final class GameViewModel: NSObject, ObservableObject {
                          layout.cameraMaxZ)
         position.y = min(max(position.y, layout.cameraMinY),
                          layout.cameraMaxY)
+        position = clearCameraBoom(target: target, desired: position)
+        position.x = min(max(position.x, layout.cameraMinX),
+                         layout.cameraMaxX)
+        position.z = min(max(position.z, layout.cameraMinZ),
+                         layout.cameraMaxZ)
+        position.y = min(max(position.y, layout.cameraMinY),
+                         layout.cameraMaxY)
         // Wall clamp used to pin the camera a metre behind
         // the player after sit/stand near a sofa. Keep a
         // readable third-person distance by lifting the shot.
@@ -2667,6 +2690,54 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         camera.position = position
         camera.look(at: target, from: position, relativeTo: nil)
+    }
+
+    /// Pull the third-person boom toward the player when
+    /// the desired camera sits inside a wall, facade or
+    /// furniture collider. Spawn uses the same path, so
+    /// a door exit never opens with the lens in a wall.
+    private func clearCameraBoom(target: SIMD3<Float>,
+                                 desired: SIMD3<Float>)
+        -> SIMD3<Float> {
+        if !cameraHitsGeometry(desired) { return desired }
+        for step in 1...12 {
+            let t = 1 - Float(step) / 12
+            var sample = target + (desired - target) * t
+            sample.y = desired.y
+            if !cameraHitsGeometry(sample) {
+                return sample
+            }
+        }
+        var fallback = target
+        fallback.y = min(currentLayout.cameraMaxY,
+                         max(desired.y, target.y + 2.4))
+        return fallback
+    }
+
+    private func cameraHitsGeometry(_ position: SIMD3<Float>) -> Bool {
+        let point = SIMD2<Float>(position.x, position.z)
+        if currentVenue == .street {
+            if Collision.cameraBlocked(
+                at: point,
+                colliders: VenueLayout.streetCameraBlockers) {
+                return true
+            }
+            for collider in currentLayout.colliders {
+                if case let .box(minX, maxX, minZ, maxZ) = collider {
+                    let wide = maxX - minX
+                    let deep = maxZ - minZ
+                    if wide >= 3, deep >= 3,
+                       collider.blocks(point, radius: 0.42) {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+        // Interior walls are the venue camera AABB.
+        // Furniture stays walk-blocking only, so the
+        // boom does not hitch past every stool.
+        return false
     }
 
     private func nearestNPC() -> NPC? {
@@ -2758,7 +2829,13 @@ extension GameViewModel {
                 isSeated = false
                 seatedSeat = nil
             }
-            teleportPlayer(to: spawn, yaw: spawnYaw)
+            isSwitchingVenue = true
+            Task { @MainActor in
+                await fadePlaceOut(label: venue.displayName)
+                teleportPlayer(to: spawn, yaw: spawnYaw)
+                await fadePlaceIn()
+                isSwitchingVenue = false
+            }
             return
         }
         isSwitchingVenue = true
@@ -2780,6 +2857,7 @@ extension GameViewModel {
         danceEndsAt = -1
 
         Task { @MainActor in
+            await fadePlaceOut(label: venue.displayName)
             var note = ""
             let clubWasUnloaded = clubResidencyUnloaded
             persistVenueBreadcrumb(
@@ -2880,8 +2958,9 @@ extension GameViewModel {
                 assetStatus = note
             }
             venueLoadingText = ""
-            isSwitchingVenue = false
             updateNearestNPC()
+            await fadePlaceIn()
+            isSwitchingVenue = false
             // Street is visible and playable from here.
             // Cars stream in behind gameplay, never
             // behind the loading HUD again.
@@ -3218,6 +3297,33 @@ extension GameViewModel {
         playerMarker?.position = SIMD3<Float>(
             playerPosition.x, 0.06, playerPosition.z)
         updateCamera()
+    }
+
+    func toggleDebugHUD() {
+        showDebugHUD.toggle()
+        UserDefaults.standard.set(
+            showDebugHUD, forKey: "velvetclub.debugHUD")
+    }
+
+    /// Fade the 3D view to black before a place change.
+    /// The overlay is fully opaque so neon door frames
+    /// cannot bleed through the loading state.
+    private func fadePlaceOut(label: String) async {
+        placeFadeLabel = "Loading \(label)"
+        placeFadeOpacity = 1
+        let nanos = UInt64(placeFadeDuration * 1_000_000_000)
+        try? await Task.sleep(nanoseconds: nanos)
+    }
+
+    /// Hold black until spawn and camera have settled,
+    /// then fade the destination in.
+    private func fadePlaceIn() async {
+        updateCamera()
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        placeFadeOpacity = 0
+        let nanos = UInt64(placeFadeDuration * 1_000_000_000)
+        try? await Task.sleep(nanoseconds: nanos)
+        placeFadeLabel = ""
     }
 
     /// One visibility rule for every venue switch and for
@@ -3876,6 +3982,7 @@ extension GameViewModel {
         playerRig.setAvatarVisible(true)
         playerMarker?.isEnabled = true
         restoreCleanThirdPersonCamera()
+        updateCamera()
         showJobBanner(
             "Parked. \(ownedCarName) stays here, gold ring "
             + "under it.")

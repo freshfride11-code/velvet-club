@@ -192,6 +192,290 @@ struct CityMinimapView: View {
     }
 }
 
+/// Compact top-left glass pill: place name plus coins.
+/// Tapping the coin badge opens Wallet. Nearest NPC
+/// stays a quiet caption only while someone is in range.
+struct CityStatusPill: View {
+    @ObservedObject var viewModel: GameViewModel
+    var onWallet: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Text(viewModel.hudLocationName)
+                    .font(.subheadline.weight(.bold))
+                    .lineLimit(1)
+                Button(action: onWallet) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "circle.fill")
+                            .font(.system(size: 7))
+                            .foregroundStyle(
+                                Color(red: 1.0, green: 0.82,
+                                      blue: 0.28))
+                        Text("\(viewModel.coins)")
+                            .font(.subheadline.weight(.semibold)
+                                .monospacedDigit())
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.12))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Wallet \(viewModel.coins) coins")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.ultraThinMaterial)
+            .foregroundStyle(.white)
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Color.white.opacity(0.28), lineWidth: 1)
+            )
+            if !viewModel.nearestNPCName.isEmpty {
+                Text("\(viewModel.nearestNPCName), \(viewModel.nearestStage)")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .padding(.leading, 8)
+            }
+        }
+    }
+}
+
+/// Top-right Menu pill and the categorised glass panel.
+struct CityMenuButton: View {
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Menu", systemImage: "line.3.horizontal")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12)
+                .frame(height: 36)
+                .background(.ultraThinMaterial)
+                .foregroundStyle(.white)
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.white.opacity(0.28),
+                                lineWidth: 1)
+                )
+        }
+        .accessibilityLabel("Menu")
+    }
+}
+
+struct CityMenuPanel: View {
+    @ObservedObject var viewModel: GameViewModel
+    var onCreator: () -> Void
+    var onShop: () -> Void
+    var onBag: () -> Void
+    var onWallet: () -> Void
+    var onCars: () -> Void
+    var onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Menu")
+                    .font(.headline)
+                Spacer()
+                Button("Close", action: onClose)
+                    .font(.subheadline.weight(.semibold))
+            }
+            menuSection("Player & Style") {
+                menuRow("Creator", "person.fill", onCreator)
+                menuRow("Shop", "bag.fill", onShop)
+                menuRow("Bag", "backpack.fill", onBag)
+                menuRow("Wallet", "creditcard.fill", onWallet)
+            }
+            menuSection("City & Travel") {
+                menuRow("Cars", "car.fill", onCars)
+                Menu {
+                    ForEach(Venue.allCases) { venue in
+                        Button {
+                            viewModel.switchVenueFromMenu(venue)
+                            onClose()
+                        } label: {
+                            if venue == viewModel.currentVenue {
+                                Label(venue.displayName,
+                                      systemImage: "checkmark")
+                            } else {
+                                Text(venue.displayName)
+                            }
+                        }
+                    }
+                } label: {
+                    menuLabel(
+                        viewModel.currentVenue == .club
+                            ? "Switch to Street"
+                            : "Switch Club / Street",
+                        "mappin.and.ellipse")
+                }
+            }
+            menuSection("Display / Audio") {
+                Button {
+                    viewModel.toggleAudioMute()
+                } label: {
+                    HStack {
+                        menuLabel(
+                            viewModel.audioMuted ? "Muted" : "Sound",
+                            viewModel.audioMuted
+                                ? "speaker.slash.fill"
+                                : "speaker.wave.2.fill")
+                        Spacer()
+                        Text(viewModel.audioMuted ? "Off" : "On")
+                            .font(.caption.weight(.bold))
+                            .opacity(0.7)
+                    }
+                }
+                Button {
+                    viewModel.toggleDebugHUD()
+                } label: {
+                    HStack {
+                        menuLabel(
+                            viewModel.showDebugHUD
+                                ? "Hide FPS readout"
+                                : "Show FPS readout",
+                            "speedometer")
+                        Spacer()
+                        Text(viewModel.showDebugHUD ? "On" : "Off")
+                            .font(.caption.weight(.bold))
+                            .opacity(0.7)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 268)
+        .background(.ultraThinMaterial)
+        .foregroundStyle(.white)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(Color.white.opacity(0.28), lineWidth: 1)
+        )
+    }
+
+    private func menuSection<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.bold))
+                .opacity(0.65)
+            content()
+        }
+    }
+
+    private func menuRow(_ title: String, _ symbol: String,
+                         _ action: @escaping () -> Void)
+        -> some View {
+        Button(action: action) {
+            menuLabel(title, symbol)
+        }
+    }
+
+    private func menuLabel(_ title: String, _ symbol: String)
+        -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .frame(width: 18)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 36)
+        .background(Color.white.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+/// Compact Dance / Emote / Chat dock. Collapsed to one
+/// Social pill; expands into three icon buttons.
+struct CitySocialDock: View {
+    @Binding var expanded: Bool
+    var onDance: () -> Void
+    var onEmote: () -> Void
+    var onChat: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if expanded {
+                socialIcon("Dance", "music.note", onDance)
+                socialIcon("Emote", "heart.fill", onEmote)
+                socialIcon("Chat", "bubble.left.fill", onChat)
+            }
+            Button {
+                expanded.toggle()
+            } label: {
+                Image(systemName: expanded
+                      ? "xmark" : "person.2.fill")
+                    .font(.subheadline.weight(.bold))
+                    .frame(width: 42, height: 42)
+                    .background(.ultraThinMaterial)
+                    .foregroundStyle(.white)
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(Color.white.opacity(0.28),
+                                    lineWidth: 1)
+                    )
+            }
+            .accessibilityLabel(expanded ? "Close social" : "Social")
+        }
+    }
+
+    private func socialIcon(_ title: String, _ symbol: String,
+                            _ action: @escaping () -> Void)
+        -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.bold))
+                .frame(width: 42, height: 42)
+                .background(Color.white.opacity(0.16))
+                .foregroundStyle(.white)
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .stroke(Color.white.opacity(0.28),
+                                lineWidth: 1)
+                )
+        }
+        .accessibilityLabel(title)
+    }
+}
+
+/// Full-screen place fade. Opacity is driven by the
+/// view model so neon frames never show through.
+struct PlaceFadeOverlay: View {
+    var opacity: Double
+    var label: String
+
+    var body: some View {
+        ZStack {
+            Color.black
+                .opacity(opacity)
+                .ignoresSafeArea()
+            if opacity > 0.82, !label.isEmpty {
+                VStack(spacing: 10) {
+                    Text("Velvet City")
+                        .font(.title3.weight(.bold))
+                    ProgressView()
+                        .tint(.white)
+                    Text(label)
+                        .font(.subheadline.weight(.semibold))
+                }
+                .foregroundStyle(.white)
+            }
+        }
+        .allowsHitTesting(opacity > 0.04)
+    }
+}
+
 /// Compact Velvet City clock. Shows live accelerated
 /// time and the current phase. Tap opens a tiny blurb.
 struct CityClockPill: View {

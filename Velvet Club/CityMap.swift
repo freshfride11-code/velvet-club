@@ -24,6 +24,19 @@ enum CityDistrict: String, Sendable, CaseIterable {
     case styleDistrict
     case northRing
     case southRing
+
+    var displayName: String {
+        switch self {
+        case .boulevard: return "Velvet Street"
+        case .diningRow: return "Dining Row"
+        case .stadium: return "Velvet Arena"
+        case .plaza: return "Central Plaza"
+        case .motorRow: return "Motor Row"
+        case .styleDistrict: return "Style District"
+        case .northRing: return "North Ring"
+        case .southRing: return "South Ring"
+        }
+    }
 }
 
 struct CityPin: Sendable, Identifiable {

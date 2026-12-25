@@ -264,7 +264,7 @@ enum VenueLayout {
     private static let club = Layout(
         venue: .club, width: 40, depth: 30,
         wallHeight: 8,
-        spawn: SIMD3<Float>(16, 0, 12.8), spawnYaw: Float.pi,
+        spawn: SIMD3<Float>(15.4, 0, 10.6), spawnYaw: -2.256,
         cameraMinX: -19.2, cameraMaxX: 19.2,
         cameraMinZ: -14.2, cameraMaxZ: 14.2,
         cameraMinY: 0.9, cameraMaxY: 6.4,
@@ -354,7 +354,7 @@ enum VenueLayout {
             Seat(4.33, 8.16, yaw: 2.349, seatHeight: 0.865, label: "table stool"),
         ],
         doors: [
-            Door(id: "club-to-street", position: SIMD3<Float>(16, 0, 13.9), destination: .street, spawn: SIMD3<Float>(0, 0, -2.4), spawnYaw: 0),
+            Door(id: "club-to-street", position: SIMD3<Float>(16, 0, 13.9), destination: .street, spawn: SIMD3<Float>(0, 0, 2.4), spawnYaw: 0),
         ],
         npcPlacements: [])
 
@@ -363,7 +363,7 @@ enum VenueLayout {
     private static let street = Layout(
         venue: .street, width: CityMap.width, depth: CityMap.depth,
         wallHeight: 24,
-        spawn: SIMD3<Float>(0, 0, 1.5), spawnYaw: Float.pi,
+        spawn: SIMD3<Float>(0, 0, 2.4), spawnYaw: Float.pi,
         cameraMinX: CityMap.cameraMinX, cameraMaxX: CityMap.cameraMaxX,
         cameraMinZ: CityMap.cameraMinZ, cameraMaxZ: CityMap.cameraMaxZ,
         cameraMinY: 0.9, cameraMaxY: 18,
@@ -821,11 +821,11 @@ enum VenueLayout {
             Seat(15.0, 69.2, yaw: Float.pi, seatHeight: 0.51, floorHeight: 0.05, label: "plaza bench"),
         ],
         doors: [
-            Door(id: "street-to-boutique", position: SIMD3<Float>(-19, 0, -3.0), destination: .boutique, spawn: SIMD3<Float>(0, 0, 6.7), spawnYaw: Float.pi),
-            Door(id: "street-to-apartment", position: SIMD3<Float>(-9, 0, -2.6), destination: .apartment, spawn: SIMD3<Float>(0, 0, -6.6), spawnYaw: 0),
-            Door(id: "street-to-club", position: SIMD3<Float>(0, 0, -3.0), destination: .club, spawn: SIMD3<Float>(16, 0, 12.8), spawnYaw: Float.pi),
-            Door(id: "street-to-rooftop", position: SIMD3<Float>(9, 0, -3.0), destination: .rooftop, spawn: SIMD3<Float>(-14.5, 0, -7.35), spawnYaw: 0),
-            Door(id: "street-to-chapel", position: SIMD3<Float>(19, 0, -3.0), destination: .chapel, spawn: SIMD3<Float>(0, 0, 13.3), spawnYaw: Float.pi),
+            Door(id: "street-to-boutique", position: SIMD3<Float>(-19, 0, -3.0), destination: .boutique, spawn: SIMD3<Float>(0, 0, 4.2), spawnYaw: Float.pi),
+            Door(id: "street-to-apartment", position: SIMD3<Float>(-9, 0, -2.6), destination: .apartment, spawn: SIMD3<Float>(0, 0, -4.2), spawnYaw: 0),
+            Door(id: "street-to-club", position: SIMD3<Float>(0, 0, -3.0), destination: .club, spawn: SIMD3<Float>(15.4, 0, 10.6), spawnYaw: -2.256),
+            Door(id: "street-to-rooftop", position: SIMD3<Float>(9, 0, -3.0), destination: .rooftop, spawn: SIMD3<Float>(-7.8, 0, -4.8), spawnYaw: 0),
+            Door(id: "street-to-chapel", position: SIMD3<Float>(19, 0, -3.0), destination: .chapel, spawn: SIMD3<Float>(0, 0, 11.0), spawnYaw: Float.pi),
         ],
         npcPlacements: [
             NPCPlacement(npc: NPCData.streetWalkerA, behaviour: .wander, waypoints: [SIMD3<Float>(-236, 0, -1.2), SIMD3<Float>(248, 0, -1.2)], scale: 1),
@@ -837,7 +837,7 @@ enum VenueLayout {
     private static let rooftop = Layout(
         venue: .rooftop, width: 36, depth: 24,
         wallHeight: 3,
-        spawn: SIMD3<Float>(-14.5, 0, -7.35), spawnYaw: 0,
+        spawn: SIMD3<Float>(-7.8, 0, -4.8), spawnYaw: 0,
         cameraMinX: -24, cameraMaxX: 24,
         cameraMinZ: -22, cameraMaxZ: 22,
         cameraMinY: 0.9, cameraMaxY: 12,
@@ -895,7 +895,7 @@ enum VenueLayout {
             Seat(6.55, 4.55, yaw: Float.pi, seatHeight: 0.55, floorHeight: 0.05, label: "fire sofa"),
         ],
         doors: [
-            Door(id: "rooftop-to-street", position: SIMD3<Float>(-14.5, 0, -7.9), destination: .street, spawn: SIMD3<Float>(9, 0, -2.4), spawnYaw: 0),
+            Door(id: "rooftop-to-street", position: SIMD3<Float>(-14.5, 0, -7.9), destination: .street, spawn: SIMD3<Float>(9, 0, 2.2), spawnYaw: 0),
         ],
         npcPlacements: [
             NPCPlacement(npc: NPCData.rooftopLoungerA, behaviour: .wander, waypoints: [SIMD3<Float>(-1, 0, -10.65), SIMD3<Float>(8, 0, -10.65)], scale: 0.97),
@@ -907,7 +907,7 @@ enum VenueLayout {
     private static let boutique = Layout(
         venue: .boutique, width: 24, depth: 16,
         wallHeight: 4.5,
-        spawn: SIMD3<Float>(0, 0, 6.7), spawnYaw: Float.pi,
+        spawn: SIMD3<Float>(0, 0, 4.2), spawnYaw: Float.pi,
         cameraMinX: -11.7, cameraMaxX: 11.7,
         cameraMinZ: -7.7, cameraMaxZ: 7.7,
         cameraMinY: 0.8, cameraMaxY: 4.2,
@@ -936,7 +936,7 @@ enum VenueLayout {
             Seat(-6.85, 7.15, yaw: Float.pi, seatHeight: 0.51, label: "bench"),
         ],
         doors: [
-            Door(id: "boutique-to-street", position: SIMD3<Float>(0, 0, 7), destination: .street, spawn: SIMD3<Float>(-19, 0, -2.4), spawnYaw: 0),
+            Door(id: "boutique-to-street", position: SIMD3<Float>(0, 0, 7), destination: .street, spawn: SIMD3<Float>(-19, 0, 2.2), spawnYaw: 0),
         ],
         npcPlacements: [
             NPCPlacement(npc: NPCData.boutiqueShopper, behaviour: .wander, waypoints: [SIMD3<Float>(-9.9, 0, 0), SIMD3<Float>(-7, 0, -3.5), SIMD3<Float>(6.5, 0, -6.4), SIMD3<Float>(7, 0, 3.5), SIMD3<Float>(-7, 0, 3.5)], scale: 0.99),
@@ -948,7 +948,7 @@ enum VenueLayout {
     private static let apartment = Layout(
         venue: .apartment, width: 22, depth: 16,
         wallHeight: 3.6,
-        spawn: SIMD3<Float>(0, 0, -6.6), spawnYaw: 0,
+        spawn: SIMD3<Float>(0, 0, -4.2), spawnYaw: 0,
         cameraMinX: -10.7, cameraMaxX: 10.7,
         cameraMinZ: -7.7, cameraMaxZ: 7.7,
         cameraMinY: 0.8, cameraMaxY: 3.4,
@@ -995,7 +995,7 @@ enum VenueLayout {
             Seat(8.35, 4, yaw: -Float.pi / 2, seatHeight: 0.75, floorHeight: 0.05, label: "bed edge"),
         ],
         doors: [
-            Door(id: "apartment-to-street", position: SIMD3<Float>(0, 0, -7), destination: .street, spawn: SIMD3<Float>(-9, 0, -2.0), spawnYaw: 0),
+            Door(id: "apartment-to-street", position: SIMD3<Float>(0, 0, -7), destination: .street, spawn: SIMD3<Float>(-9, 0, 2.2), spawnYaw: 0),
         ],
         npcPlacements: [
             NPCPlacement(npc: NPCData.apartmentResident, behaviour: .wander, waypoints: [SIMD3<Float>(-4, 0, 0), SIMD3<Float>(1.6, 0, -5.6), SIMD3<Float>(2, 0, -3), SIMD3<Float>(0, 0, 4.5)], scale: 0.98),
@@ -1006,7 +1006,7 @@ enum VenueLayout {
     private static let chapel = Layout(
         venue: .chapel, width: 20, depth: 30,
         wallHeight: 7,
-        spawn: SIMD3<Float>(0, 0, 13.3), spawnYaw: Float.pi,
+        spawn: SIMD3<Float>(0, 0, 11.0), spawnYaw: Float.pi,
         cameraMinX: -9.7, cameraMaxX: 9.7,
         cameraMinZ: -14.7, cameraMaxZ: 14.7,
         cameraMinY: 0.9, cameraMaxY: 6.4,
@@ -1158,11 +1158,41 @@ enum VenueLayout {
             Seat(8.08, -9.98, yaw: -2.65, seatHeight: 0.555, label: "piano bench"),
         ],
         doors: [
-            Door(id: "chapel-to-street", position: SIMD3<Float>(0, 0, 13.9), destination: .street, spawn: SIMD3<Float>(19, 0, -2.4), spawnYaw: 0),
+            Door(id: "chapel-to-street", position: SIMD3<Float>(0, 0, 13.9), destination: .street, spawn: SIMD3<Float>(19, 0, 2.2), spawnYaw: 0),
         ],
         npcPlacements: [
             NPCPlacement(npc: NPCData.chapelPartnerA, behaviour: .idle, waypoints: [], scale: 0.99),
             NPCPlacement(npc: NPCData.chapelPartnerB, behaviour: .idle, waypoints: [], scale: 1.04),
             NPCPlacement(npc: NPCData.chapelOfficiant, behaviour: .idle, waypoints: [], scale: 1),
         ])
+
+    /// Camera-only boulevard facades. Walking still uses
+    /// the open alcoves; the third-person boom must not
+    /// start inside a building wall after a door exit.
+    static let streetCameraBlockers: [Collider] = {
+        var boxes: [Collider] = []
+        func addStrip(minX: Float, maxX: Float,
+                      minZ: Float, maxZ: Float,
+                      gaps: [Float], gapHalf: Float) {
+            var cursor = minX
+            for gap in gaps.sorted() {
+                let left = gap - gapHalf
+                let right = gap + gapHalf
+                if left > cursor {
+                    boxes.append(.box(minX: cursor, maxX: left,
+                                      minZ: minZ, maxZ: maxZ))
+                }
+                cursor = max(cursor, right)
+            }
+            if cursor < maxX {
+                boxes.append(.box(minX: cursor, maxX: maxX,
+                                  minZ: minZ, maxZ: maxZ))
+            }
+        }
+        addStrip(minX: -260, maxX: 260, minZ: -16, maxZ: -3.18,
+                 gaps: [-19, -9, 0, 9, 19], gapHalf: 1.7)
+        addStrip(minX: -260, maxX: 260, minZ: 12.42, maxZ: 24,
+                 gaps: [], gapHalf: 0)
+        return boxes
+    }()
 }
