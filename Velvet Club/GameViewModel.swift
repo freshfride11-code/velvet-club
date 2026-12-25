@@ -2699,7 +2699,7 @@ final class GameViewModel: NSObject, ObservableObject {
                ? CityCamera.streetDistance
                : layout.cameraDistance)
         let pitch = CityCamera.defaultPitch
-        let targetY: Float = 1.48
+        let targetY: Float = currentVenue == .street ? 1.88 : 1.48
         var lookAhead = SIMD3<Float>.zero
         if isDriving {
             lookAhead = playerCar.forward * 2.4

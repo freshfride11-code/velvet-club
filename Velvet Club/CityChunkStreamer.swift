@@ -267,6 +267,7 @@ final class CityChunkStreamer {
     private var skylineRoot: Entity?
     private var hazeRoot: Entity?
     private var railRoot: Entity?
+    private let skyLife = CitySkyLife()
     private var attached = false
     private var lastPlayerChunk = -1
     private var glowWindows: [ModelEntity] = []
@@ -311,10 +312,12 @@ final class CityChunkStreamer {
             railRoot = makePerimeterRailings()
             if let railRoot { root.addChild(railRoot) }
         }
+        skyLife.attach(to: root)
     }
 
     func unload() {
         pending.removeAll()
+        skyLife.unload()
         for child in Array(root.children) {
             child.removeFromParent()
         }
@@ -343,10 +346,12 @@ final class CityChunkStreamer {
                 dt: Float) {
         guard venue == .street, attached else {
             root.isEnabled = false
+            skyLife.update(dt: dt, active: false)
             return
         }
         root.isEnabled = true
         updateHaze()
+        skyLife.update(dt: dt, active: true)
 
         let coord = CityMap.chunkCoord(for: playerPosition)
         let playerKey = pack(coord.ix, coord.iz)
