@@ -31,6 +31,18 @@ enum Venue: String, CaseIterable, Identifiable, Sendable {
     case boutique
     case apartment
     case chapel
+    case mall
+    case hotel
+    case cinema
+    case dealership
+    case casino
+    case museum
+    case gym
+    case spa
+    case cafe
+    case bistro
+    case burger
+    case arena
 
     var id: String { rawValue }
 
@@ -42,6 +54,18 @@ enum Venue: String, CaseIterable, Identifiable, Sendable {
         case .boutique: return "Drip District"
         case .apartment: return "The Residence"
         case .chapel: return "Velvet Chapel"
+        case .mall: return "Velvet Mall"
+        case .hotel: return "Royal Hotel"
+        case .cinema: return "Velvet Cinema"
+        case .dealership: return "Auto Luxe"
+        case .casino: return "Velvet Casino"
+        case .museum: return "Velvet Museum"
+        case .gym: return "Velvet Athletic"
+        case .spa: return "Velvet Spa"
+        case .cafe: return "Sunset Cafe"
+        case .bistro: return "Velvet Bistro"
+        case .burger: return "Velvet Burger"
+        case .arena: return "Velvet Arena"
         }
     }
 
@@ -53,6 +77,18 @@ enum Venue: String, CaseIterable, Identifiable, Sendable {
         case .boutique: return "Boutique"
         case .apartment: return "Apartment"
         case .chapel: return "Chapel"
+        case .mall: return "Velvet Mall"
+        case .hotel: return "Royal Hotel"
+        case .cinema: return "Cinema"
+        case .dealership: return "Auto Luxe"
+        case .casino: return "Casino"
+        case .museum: return "Museum"
+        case .gym: return "Velvet Gym"
+        case .spa: return "Velvet Spa"
+        case .cafe: return "Sunset Cafe"
+        case .bistro: return "Velvet Bistro"
+        case .burger: return "Velvet Burger"
+        case .arena: return "Velvet Arena"
         }
     }
 
@@ -64,6 +100,18 @@ enum Venue: String, CaseIterable, Identifiable, Sendable {
         case .boutique: return "venue-boutique"
         case .apartment: return "venue-apartment"
         case .chapel: return "venue-chapel"
+        case .mall: return "interior-mall"
+        case .hotel: return "interior-hotel"
+        case .cinema: return "interior-cinema"
+        case .dealership: return "interior-dealership"
+        case .casino: return "interior-casino"
+        case .museum: return "interior-museum"
+        case .gym: return "interior-gym"
+        case .spa: return "interior-spa"
+        case .cafe: return "interior-cafe"
+        case .bistro: return "interior-bistro"
+        case .burger: return "interior-burger"
+        case .arena: return "interior-arena"
         }
     }
 }
@@ -244,6 +292,18 @@ enum VenueLayout {
         case .boutique: return boutique
         case .apartment: return apartment
         case .chapel: return chapel
+        case .mall: return mall
+        case .hotel: return hotel
+        case .cinema: return cinema
+        case .dealership: return dealership
+        case .casino: return casino
+        case .museum: return museum
+        case .gym: return gym
+        case .spa: return spa
+        case .cafe: return cafe
+        case .bistro: return bistro
+        case .burger: return burger
+        case .arena: return arena
         }
     }
 
@@ -532,6 +592,18 @@ enum VenueLayout {
             Door(id: "street-to-club", position: SIMD3<Float>(0, 0, -7.6), destination: .club, spawn: SIMD3<Float>(15.4, 0, 10.6), spawnYaw: -2.256),
             Door(id: "street-to-rooftop", position: SIMD3<Float>(9, 0, -3.0), destination: .rooftop, spawn: SIMD3<Float>(-7.8, 0, -4.8), spawnYaw: 0),
             Door(id: "street-to-chapel", position: SIMD3<Float>(19, 0, -3.0), destination: .chapel, spawn: SIMD3<Float>(0, 0, 11.0), spawnYaw: Float.pi),
+            Door(id: "street-to-mall", position: SIMD3<Float>(48, 0, -7.6), destination: .mall, spawn: SIMD3<Float>(0, 0, 8.0), spawnYaw: Float.pi),
+            Door(id: "street-to-hotel", position: SIMD3<Float>(-49, 0, -7.6), destination: .hotel, spawn: SIMD3<Float>(0, 0, 7.5), spawnYaw: Float.pi),
+            Door(id: "street-to-cinema", position: SIMD3<Float>(97, 0, -7.6), destination: .cinema, spawn: SIMD3<Float>(0, 0, 8.5), spawnYaw: Float.pi),
+            Door(id: "street-to-dealership", position: SIMD3<Float>(-98, 0, -7.6), destination: .dealership, spawn: SIMD3<Float>(0, 0, 7.5), spawnYaw: Float.pi),
+            Door(id: "street-to-casino", position: SIMD3<Float>(97, 0, 29.5), destination: .casino, spawn: SIMD3<Float>(0, 0, 8.0), spawnYaw: Float.pi),
+            Door(id: "street-to-museum", position: SIMD3<Float>(-98, 0, 29.5), destination: .museum, spawn: SIMD3<Float>(0, 0, 8.0), spawnYaw: Float.pi),
+            Door(id: "street-to-gym", position: SIMD3<Float>(-179, 0, -7.6), destination: .gym, spawn: SIMD3<Float>(0, 0, 6.5), spawnYaw: Float.pi),
+            Door(id: "street-to-spa", position: SIMD3<Float>(179, 0, -7.6), destination: .spa, spawn: SIMD3<Float>(0, 0, 6.5), spawnYaw: Float.pi),
+            Door(id: "street-to-cafe", position: SIMD3<Float>(-52, 0, -122.0), destination: .cafe, spawn: SIMD3<Float>(0, 0, 4.8), spawnYaw: Float.pi),
+            Door(id: "street-to-bistro", position: SIMD3<Float>(4, 0, -129.5), destination: .bistro, spawn: SIMD3<Float>(0, 0, 5.5), spawnYaw: Float.pi),
+            Door(id: "street-to-burger", position: SIMD3<Float>(58, 0, -122.0), destination: .burger, spawn: SIMD3<Float>(0, 0, 4.8), spawnYaw: Float.pi),
+            Door(id: "street-to-arena", position: SIMD3<Float>(176, 0, -84.5), destination: .arena, spawn: SIMD3<Float>(0, 0, 9.5), spawnYaw: Float.pi),
         ],
         npcPlacements: [
             NPCPlacement(npc: NPCData.streetWalkerA, behaviour: .wander, waypoints: [SIMD3<Float>(-236, 0, -1.2), SIMD3<Float>(248, 0, -1.2)], scale: 1),
@@ -871,6 +943,102 @@ enum VenueLayout {
             NPCPlacement(npc: NPCData.chapelPartnerB, behaviour: .idle, waypoints: [], scale: 1.04),
             NPCPlacement(npc: NPCData.chapelOfficiant, behaviour: .idle, waypoints: [], scale: 1),
         ])
+
+    // MARK: - Open-World Enterable Landmark Interiors (backed by interior-*.usdz)
+
+    private static func makeInteriorLayout(
+        venue: Venue,
+        width: Float,
+        depth: Float,
+        wallHeight: Float,
+        streetReturn: SIMD3<Float>,
+        streetYaw: Float = 0
+    ) -> Layout {
+        let halfW = width * 0.5 - 1.2
+        let halfD = depth * 0.5 - 1.2
+        let spawnZ = max(2.0, halfD - 2.2)
+        let doorZ = halfD - 0.5
+        return Layout(
+            venue: venue,
+            width: width,
+            depth: depth,
+            wallHeight: wallHeight,
+            spawn: SIMD3<Float>(0, 0, spawnZ),
+            spawnYaw: Float.pi,
+            cameraMinX: -halfW + 0.4,
+            cameraMaxX: halfW - 0.4,
+            cameraMinZ: -halfD + 0.4,
+            cameraMaxZ: halfD - 0.4,
+            cameraMinY: 0.9,
+            cameraMaxY: max(3.6, wallHeight - 0.8),
+            cameraDistance: 6.4,
+            areas: [
+                WalkArea(minX: -halfW, maxX: halfW, minZ: -halfD, maxZ: halfD),
+            ],
+            colliders: [],
+            groundZones: [],
+            seats: [
+                Seat(-halfW + 1.6, 0, yaw: Float.pi * 0.5, seatHeight: 0.48, label: "lounge seat"),
+                Seat(halfW - 1.6, 0, yaw: -Float.pi * 0.5, seatHeight: 0.48, label: "lounge seat"),
+            ],
+            doors: [
+                Door(
+                    id: "\(venue.rawValue)-to-street",
+                    position: SIMD3<Float>(0, 0, doorZ),
+                    destination: .street,
+                    spawn: streetReturn,
+                    spawnYaw: streetYaw),
+            ],
+            npcPlacements: [])
+    }
+
+    private static let mall = makeInteriorLayout(
+        venue: .mall, width: 28, depth: 22, wallHeight: 8,
+        streetReturn: SIMD3<Float>(48, 0, -2.5), streetYaw: 0)
+
+    private static let hotel = makeInteriorLayout(
+        venue: .hotel, width: 24, depth: 20, wallHeight: 7,
+        streetReturn: SIMD3<Float>(-49, 0, -2.5), streetYaw: 0)
+
+    private static let cinema = makeInteriorLayout(
+        venue: .cinema, width: 22, depth: 24, wallHeight: 7,
+        streetReturn: SIMD3<Float>(97, 0, -2.5), streetYaw: 0)
+
+    private static let dealership = makeInteriorLayout(
+        venue: .dealership, width: 26, depth: 20, wallHeight: 6.5,
+        streetReturn: SIMD3<Float>(-98, 0, -2.5), streetYaw: 0)
+
+    private static let casino = makeInteriorLayout(
+        venue: .casino, width: 26, depth: 22, wallHeight: 7,
+        streetReturn: SIMD3<Float>(97, 0, 23.0), streetYaw: Float.pi)
+
+    private static let museum = makeInteriorLayout(
+        venue: .museum, width: 26, depth: 22, wallHeight: 7.5,
+        streetReturn: SIMD3<Float>(-98, 0, 23.0), streetYaw: Float.pi)
+
+    private static let gym = makeInteriorLayout(
+        venue: .gym, width: 22, depth: 18, wallHeight: 6,
+        streetReturn: SIMD3<Float>(-179, 0, -2.5), streetYaw: 0)
+
+    private static let spa = makeInteriorLayout(
+        venue: .spa, width: 22, depth: 18, wallHeight: 6,
+        streetReturn: SIMD3<Float>(179, 0, -2.5), streetYaw: 0)
+
+    private static let cafe = makeInteriorLayout(
+        venue: .cafe, width: 16, depth: 14, wallHeight: 5,
+        streetReturn: SIMD3<Float>(-52, 0, -118.5), streetYaw: 0)
+
+    private static let bistro = makeInteriorLayout(
+        venue: .bistro, width: 18, depth: 16, wallHeight: 5.5,
+        streetReturn: SIMD3<Float>(4, 0, -126.0), streetYaw: 0)
+
+    private static let burger = makeInteriorLayout(
+        venue: .burger, width: 16, depth: 14, wallHeight: 5,
+        streetReturn: SIMD3<Float>(58, 0, -118.5), streetYaw: 0)
+
+    private static let arena = makeInteriorLayout(
+        venue: .arena, width: 32, depth: 26, wallHeight: 10,
+        streetReturn: SIMD3<Float>(176, 0, -80.0), streetYaw: Float.pi)
 
     /// Camera-only building footprints. The boom stays
     /// outside every lot so the lens never enters a

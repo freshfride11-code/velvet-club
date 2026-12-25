@@ -43,6 +43,9 @@ enum VenueScene {
         case .boutique: return ClubScene.neonPink
         case .apartment: return ClubScene.neonGreen
         case .chapel: return ClubScene.neonPurple
+        case .mall, .hotel, .cafe, .burger, .museum: return ClubScene.neonGold
+        case .cinema, .bistro, .arena, .casino: return ClubScene.neonPink
+        case .dealership, .gym, .spa: return ClubScene.neonCyan
         }
     }
 
