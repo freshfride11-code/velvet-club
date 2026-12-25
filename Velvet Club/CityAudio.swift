@@ -454,10 +454,43 @@ final class CityAudio: @unchecked Sendable {
         boulevardPlayer?.volume = boulevardVolume * gain
     }
 
+    enum GameSFX: String, CaseIterable, Sendable {
+        case uiTap = "sfx-ui-tap"
+        case uiClose = "sfx-ui-close"
+        case coin = "sfx-coin"
+        case purchase = "sfx-purchase"
+        case door = "sfx-door"
+        case sit = "sfx-sit"
+        case dance = "sfx-dance"
+        case emoteFlirt = "sfx-emote-flirt"
+        case emoteHappy = "sfx-emote-happy"
+        case emoteInspired = "sfx-emote-inspired"
+        case moodLow = "sfx-mood-low"
+        case npcGreet = "sfx-npc-greet"
+        case bondUp = "sfx-bond-up"
+        case eatDrink = "sfx-eat-drink"
+        case carDoor = "sfx-car-door"
+        case gift = "sfx-gift"
+    }
+
+    private var sfxPools: [GameSFX: [AVAudioPlayer]] = [:]
+
+    func playSFX(_ sfx: GameSFX, volume: Float = 0.72) {
+        guard !muted, !backgrounded else { return }
+        if sfxPools[sfx] == nil {
+            sfxPools[sfx] = Self.pool(names: [sfx.rawValue], copies: 2)
+        }
+        guard let pool = sfxPools[sfx], !pool.isEmpty else { return }
+        fire(pool: pool, volume: volume, pan: 0)
+    }
+
     private func silenceOneShots() {
         let pools = [honkNearPool, honkFarPool, passNearPool,
                      passFarPool, footPool, cheerPool]
         for pool in pools {
+            pool.forEach { $0.stop() }
+        }
+        for pool in sfxPools.values {
             pool.forEach { $0.stop() }
         }
     }

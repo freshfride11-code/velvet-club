@@ -79,6 +79,90 @@ enum SimsMoodState: String, Sendable {
         default: return 0
         }
     }
+
+    var emoji: String {
+        switch self {
+        case .energized: return "⚡"
+        case .flirty: return "😍"
+        case .inspired: return "✨"
+        case .happy: return "😊"
+        case .fine: return "😌"
+        case .tired: return "😴"
+        case .hungry: return "🍽️"
+        case .lonely: return "💭"
+        }
+    }
+
+    var bannerHeadline: String {
+        switch self {
+        case .energized: return "You're feeling Energized!"
+        case .flirty: return "You're feeling Flirtatious!"
+        case .inspired: return "You're feeling Inspired!"
+        case .happy: return "You're feeling Happy!"
+        case .fine: return "Feeling Balanced"
+        case .tired: return "You're feeling Tired..."
+        case .hungry: return "You're getting Hungry..."
+        case .lonely: return "You're feeling Lonely..."
+        }
+    }
+
+    var sfx: CityAudio.GameSFX {
+        switch self {
+        case .flirty: return .emoteFlirt
+        case .inspired: return .emoteInspired
+        case .energized, .happy, .fine: return .emoteHappy
+        case .tired, .hungry, .lonely: return .moodLow
+        }
+    }
+}
+
+/// Native iOS tactile feedback engine for every meaningful game event.
+@MainActor
+enum Haptics {
+    private static let lightGen = UIImpactFeedbackGenerator(style: .light)
+    private static let mediumGen = UIImpactFeedbackGenerator(style: .medium)
+    private static let heavyGen = UIImpactFeedbackGenerator(style: .heavy)
+    private static let selectGen = UISelectionFeedbackGenerator()
+    private static let notifyGen = UINotificationFeedbackGenerator()
+
+    static func tap() {
+        lightGen.impactOccurred(intensity: 0.75)
+    }
+
+    static func medium() {
+        mediumGen.impactOccurred(intensity: 0.85)
+    }
+
+    static func heavy() {
+        heavyGen.impactOccurred(intensity: 0.95)
+    }
+
+    static func selection() {
+        selectGen.selectionChanged()
+    }
+
+    static func success() {
+        notifyGen.notificationOccurred(.success)
+    }
+
+    static func warning() {
+        notifyGen.notificationOccurred(.warning)
+    }
+}
+
+struct SimsEmotionBanner: Equatable, Identifiable, Sendable {
+    let id = UUID()
+    let mood: SimsMoodState
+    let headline: String
+    let subtitle: String
+}
+
+struct NPCSpeechBubble: Equatable, Identifiable, Sendable {
+    let id = UUID()
+    let npcID: String
+    let npcName: String
+    let stage: String
+    let line: String
 }
 
 enum SimsNeedsStore {
