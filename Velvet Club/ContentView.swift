@@ -55,6 +55,8 @@ struct ContentView: View {
             cityToastBanner
             minimapCorner
             controls
+            npcSpeechOverlay
+            emotionBannerOverlay
             emoteOverlay
             if showCityMenu {
                 cityMenuOverlay
@@ -177,6 +179,7 @@ struct ContentView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
                     CityStatusPill(viewModel: viewModel) {
+                        viewModel.playUITap()
                         activeSheet = .wallet
                     }
                     SimsNeedsWidget(viewModel: viewModel)
@@ -184,6 +187,11 @@ struct ContentView: View {
                 Spacer()
                 VStack(alignment: .trailing, spacing: 8) {
                     CityMenuButton {
+                        if showCityMenu {
+                            viewModel.playUIClose()
+                        } else {
+                            viewModel.playUITap()
+                        }
                         showCityMenu.toggle()
                     }
                     if viewModel.showDebugHUD {
@@ -195,6 +203,38 @@ struct ContentView: View {
             .padding(.top, 10)
             Spacer()
         }
+    }
+
+    private var emotionBannerOverlay: some View {
+        VStack {
+            if let banner = viewModel.activeEmotionBanner {
+                SimsEmotionPopupView(banner: banner)
+                    .id(banner.id)
+                    .padding(.top, 54)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+            }
+            Spacer()
+        }
+        .animation(.spring(response: 0.34, dampingFraction: 0.72), value: viewModel.activeEmotionBanner?.id)
+        .allowsHitTesting(false)
+    }
+
+    private var npcSpeechOverlay: some View {
+        VStack {
+            Spacer()
+            if let bubble = viewModel.activeSpeechBubble {
+                NPCSpeechBubbleView(bubble: bubble) {
+                    viewModel.playUITap()
+                    viewModel.activeSpeechBubble = nil
+                    viewModel.openChat()
+                }
+                .id(bubble.id)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 92)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.34, dampingFraction: 0.78), value: viewModel.activeSpeechBubble?.id)
     }
 
     private var debugReadout: some View {

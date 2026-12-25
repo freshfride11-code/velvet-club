@@ -306,3 +306,111 @@ struct ApartmentDecorSheet: View {
         .presentationDetents([.medium, .large])
     }
 }
+
+/// Spring-animated iOS emotion popup with bouncy emoji
+/// burst and active gameplay perk line.
+struct SimsEmotionPopupView: View {
+    let banner: SimsEmotionBanner
+    @State private var appeared = false
+
+    var body: some View {
+        ZStack {
+            // Subtle floating accent emojis bursting outward.
+            ForEach(0..<4, id: \.self) { index in
+                let angle = Double(index) * 90.0 + 45.0
+                let rad = angle * .pi / 180.0
+                Text(banner.mood.emoji)
+                    .font(.system(size: 16))
+                    .offset(
+                        x: appeared ? CGFloat(cos(rad) * 56) : 0,
+                        y: appeared ? CGFloat(sin(rad) * 28 - 18) : 0
+                    )
+                    .opacity(appeared ? 0 : 0.95)
+                    .scaleEffect(appeared ? 1.25 : 0.4)
+                    .animation(.easeOut(duration: 0.9), value: appeared)
+            }
+
+            HStack(spacing: 12) {
+                Text(banner.mood.emoji)
+                    .font(.system(size: 32))
+                    .scaleEffect(appeared ? 1.0 : 0.35)
+                    .animation(
+                        .spring(response: 0.38, dampingFraction: 0.52),
+                        value: appeared)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(banner.headline)
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text(banner.subtitle)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(banner.mood.color)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(HUDTheme.panelFill)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(banner.mood.color.opacity(0.85), lineWidth: 1.5)
+            )
+            .shadow(color: banner.mood.color.opacity(0.35), radius: 14, y: 4)
+            .scaleEffect(appeared ? 1.0 : 0.82)
+            .opacity(appeared ? 1.0 : 0.0)
+            .animation(
+                .spring(response: 0.34, dampingFraction: 0.68),
+                value: appeared)
+        }
+        .onAppear {
+            appeared = true
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Live NPC speech bubble shown when walking up to an NPC
+/// or after a quick social interaction. Tapping opens Chat.
+struct NPCSpeechBubbleView: View {
+    let bubble: NPCSpeechBubble
+    var onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(HUDTheme.rose)
+                        .frame(width: 7, height: 7)
+                    Text(bubble.npcName.uppercased())
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .tracking(0.8)
+                        .foregroundStyle(HUDTheme.gold)
+                    Text(bubble.stage)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.65))
+                    Spacer(minLength: 8)
+                    Text("TAP TO CHAT")
+                        .font(.system(size: 9, weight: .heavy, design: .rounded))
+                        .foregroundStyle(Color.white.opacity(0.5))
+                }
+                Text("\"\(bubble.line)\"")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: 360, alignment: .leading)
+            .background(HUDTheme.panelFill)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(HUDTheme.borderGold, lineWidth: 1.25)
+            )
+            .shadow(color: .black.opacity(0.6), radius: 10, y: 4)
+        }
+        .buttonStyle(.plain)
+    }
+}

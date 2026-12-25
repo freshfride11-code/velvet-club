@@ -296,6 +296,8 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var socialNeed: Int = SimsNeedsStore.loadSocial()
     @Published var hungerNeed: Int = SimsNeedsStore.loadHunger()
     @Published var simsMoodState: SimsMoodState = .happy
+    @Published var activeEmotionBanner: SimsEmotionBanner?
+    @Published var activeSpeechBubble: NPCSpeechBubble?
     @Published var hasCloseNPC: Bool = false
     @Published var ownedDecorIDs: Set<String> = ApartmentDecorStore.loadOwned()
     @Published var placedDecorIDs: Set<String> = ApartmentDecorStore.loadPlaced()
@@ -305,6 +307,10 @@ final class GameViewModel: NSObject, ObservableObject {
     private var flirtyUntil: Float = -1
     private var inspiredUntil: Float = -1
     private var energizedUntil: Float = -1
+    private var emotionBannerEndsAt: Float = -1
+    private var speechBubbleEndsAt: Float = -1
+    private var npcGreetCooldown: [String: Float] = [:]
+    private var npcGreetLineIndex: [String: Int] = [:]
     private var apartmentDecorHolder: Entity?
     private var playerSocialClip: AssetLoader.ClipState?
     private var playerSocialEndsAt: Float = -1
@@ -1664,6 +1670,8 @@ final class GameViewModel: NSObject, ObservableObject {
         guard !isDriving, !isLoadingAssets else { return }
         if isSeated { standUp() }
         danceEndsAt = elapsed + 4
+        cityAudio.playSFX(.dance, volume: 0.78)
+        Haptics.heavy()
         // Dance clips are on demand, not resident.
         ensurePlayerClip(.dance)
         if currentVenue == .club {
@@ -1689,6 +1697,8 @@ final class GameViewModel: NSObject, ObservableObject {
         standPosition = playerPosition
         seatedSeat = seat
         isSeated = true
+        cityAudio.playSFX(.sit, volume: 0.65)
+        Haptics.tap()
         ensurePlayerClip(.sit)
         playerPosition = seat.position
         playerYaw = seat.yaw
@@ -1701,6 +1711,8 @@ final class GameViewModel: NSObject, ObservableObject {
     func standUp() {
         guard isSeated, let seat = seatedSeat else { return }
         isSeated = false
+        cityAudio.playSFX(.sit, volume: 0.55)
+        Haptics.tap()
         playerRig.show(.idle)
         playerRig.unloadClip(.sit)
         seatedSeat = nil
@@ -1764,6 +1776,8 @@ final class GameViewModel: NSObject, ObservableObject {
     func startEmote() {
         emoteEndsAt = elapsed + 0.9
         emoteVisible = true
+        cityAudio.playSFX(.emoteHappy, volume: 0.72)
+        Haptics.medium()
     }
 
     func openChat() {
@@ -1796,6 +1810,8 @@ final class GameViewModel: NSObject, ObservableObject {
         let clean = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, !isTyping else { return }
         let npc = chatNPC
+        cityAudio.playSFX(.npcGreet, volume: 0.62)
+        Haptics.tap()
         triggerSocialClip(playerClip: .talk, npc: npc, npcClip: .talk, duration: 3.2)
         guard let personality = NPCBrainData.personality(for: npc.id)
         else {
@@ -2778,7 +2794,8 @@ final class GameViewModel: NSObject, ObservableObject {
         } else {
             npcPos = venueNPCBrains[npc.id]?.position ?? npc.homePosition
         }
-        let close = simd_distance(npcPos, playerPosition) < 3.8
+        let dist = simd_distance(npcPos, playerPosition)
+        let close = dist < 3.8
         if hasCloseNPC != close {
             hasCloseNPC = close
         }
@@ -2788,6 +2805,16 @@ final class GameViewModel: NSObject, ObservableObject {
         let stage = relationshipState(for: npc.id).stage.rawValue
         if nearestStage != stage {
             nearestStage = stage
+        }
+        if dist < 4.2, !isLoadingAssets, !isDriving, !showChat,
+           elapsed > 2.5,
+           elapsed >= (npcGreetCooldown[npc.id] ?? 0),
+           !npc.replies.isEmpty {
+            npcGreetCooldown[npc.id] = elapsed + 28
+            let idx = npcGreetLineIndex[npc.id] ?? 0
+            npcGreetLineIndex[npc.id] = (idx + 1) % npc.replies.count
+            let line = npc.replies[idx % npc.replies.count]
+            presentNPCSpeech(npc: npc, stage: stage, line: line)
         }
     }
 
@@ -2841,9 +2868,13 @@ extension GameViewModel {
               !isLoadingAssets,
               let root = sceneRoot else { return }
         if isDriving {
+            Haptics.warning()
             showJobBanner("Park and get out of the car first.")
             return
         }
+        cityAudio.playSFX(.door, volume: 0.72)
+        Haptics.heavy()
+        activeSpeechBubble = nil
         if venue == currentVenue {
             // Menu tap on the current venue: back to its
             // door spawn, no reload.
@@ -3637,15 +3668,22 @@ extension GameViewModel {
         guard amount > 0 else { return }
         coins += amount
         recordTransaction(label: label, amount: amount)
+        cityAudio.playSFX(.coin, volume: 0.70)
+        Haptics.success()
     }
 
     /// Spends coins when the balance covers it. Returns
     /// false and changes nothing when it does not.
     @discardableResult
     func spendCoins(_ amount: Int, label: String) -> Bool {
-        guard amount >= 0, coins >= amount else { return false }
+        guard amount >= 0, coins >= amount else {
+            Haptics.warning()
+            return false
+        }
         coins -= amount
         recordTransaction(label: label, amount: -amount)
+        cityAudio.playSFX(.purchase, volume: 0.72)
+        Haptics.medium()
         return true
     }
 
@@ -3965,6 +4003,8 @@ extension GameViewModel {
         else { return }
         if isSeated { standUp() }
         isDriving = true
+        cityAudio.playSFX(.carDoor, volume: 0.80)
+        Haptics.heavy()
         danceEndsAt = -1
         stickVector = .zero
         driveThrottle = 0
@@ -3991,11 +4031,14 @@ extension GameViewModel {
     func exitCar() {
         guard isDriving else { return }
         guard abs(playerCar.speed) < 0.5 else {
+            Haptics.warning()
             showJobBanner("Stop the car before getting out.")
             return
         }
         playerCar.park()
         isDriving = false
+        cityAudio.playSFX(.carDoor, volume: 0.72)
+        Haptics.medium()
         driveThrottle = 0
         driveBrake = 0
         driveSteerButtons = 0
@@ -4186,8 +4229,11 @@ extension GameViewModel {
         mood = min(100, mood + item.moodBoost)
         let hungerGain = item.kind == .food ? 26 : 10
         hungerNeed = min(100, hungerNeed + hungerGain)
+        cityAudio.playSFX(.eatDrink, volume: 0.72)
+        Haptics.success()
         if item.energyBoost >= 10 {
             energizedUntil = elapsed + 75
+            presentEmotionBanner(.energized)
         }
         CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
         SimsNeedsStore.save(social: socialNeed, hunger: hungerNeed)
@@ -4319,7 +4365,52 @@ extension GameViewModel {
 
     // MARK: - Sims Life-Sim Systems
 
+    func playUITap() {
+        cityAudio.playSFX(.uiTap, volume: 0.55)
+        Haptics.tap()
+    }
+
+    func playUIClose() {
+        cityAudio.playSFX(.uiClose, volume: 0.50)
+        Haptics.selection()
+    }
+
+    func presentEmotionBanner(_ mood: SimsMoodState,
+                              headline: String? = nil,
+                              subtitle: String? = nil) {
+        guard !isLoadingAssets else { return }
+        activeEmotionBanner = SimsEmotionBanner(
+            mood: mood,
+            headline: headline ?? mood.bannerHeadline,
+            subtitle: subtitle ?? mood.perkSummary)
+        emotionBannerEndsAt = elapsed + 3.2
+        cityAudio.playSFX(mood.sfx, volume: 0.72)
+        switch mood {
+        case .tired, .hungry, .lonely:
+            Haptics.warning()
+        default:
+            Haptics.success()
+        }
+    }
+
+    func presentNPCSpeech(npc: NPC, stage: String, line: String) {
+        activeSpeechBubble = NPCSpeechBubble(
+            npcID: npc.id,
+            npcName: npc.name,
+            stage: stage,
+            line: line)
+        speechBubbleEndsAt = elapsed + 4.8
+        cityAudio.playSFX(.npcGreet, volume: 0.62)
+        Haptics.tap()
+    }
+
     private func updateSimsNeeds(dt: Float) {
+        if activeEmotionBanner != nil, elapsed >= emotionBannerEndsAt {
+            activeEmotionBanner = nil
+        }
+        if activeSpeechBubble != nil, elapsed >= speechBubbleEndsAt {
+            activeSpeechBubble = nil
+        }
         simsNeedsAccum += dt
         guard simsNeedsAccum >= 6.0 else { return }
         simsNeedsAccum = 0
@@ -4388,6 +4479,9 @@ extension GameViewModel {
         }
         if simsMoodState != next {
             simsMoodState = next
+            if elapsed > 3.0, next != .fine {
+                presentEmotionBanner(next)
+            }
         }
     }
 
@@ -4410,13 +4504,16 @@ extension GameViewModel {
             socialNeed = min(100, socialNeed + 10)
             mood = min(100, mood + 6)
             startEmote()
+            presentEmotionBanner(.happy, headline: "You're feeling Happy!", subtitle: "Good vibes with \(npc.name)")
             triggerSocialClip(playerClip: .wave, npc: npc, npcClip: .laugh)
         case .flirt:
             basePoints = 3 + simsMoodState.socialBonusPoints
             socialNeed = min(100, socialNeed + 12)
             mood = min(100, mood + 8)
             flirtyUntil = elapsed + 75
-            startEmote()
+            emoteEndsAt = elapsed + 0.9
+            emoteVisible = true
+            presentEmotionBanner(.flirty)
             triggerSocialClip(playerClip: .flirt, npc: npc, npcClip: .flirt)
         case .dance:
             basePoints = 3
@@ -4425,17 +4522,22 @@ extension GameViewModel {
             mood = min(100, mood + 10)
             energizedUntil = elapsed + 60
             startDance()
+            presentEmotionBanner(.energized)
         case .gift:
             basePoints = 5 + simsMoodState.socialBonusPoints
             state.giftsGiven += 1
             socialNeed = min(100, socialNeed + 14)
             mood = min(100, mood + 10)
-            startEmote()
+            emoteEndsAt = elapsed + 0.9
+            emoteVisible = true
+            cityAudio.playSFX(.gift, volume: 0.78)
+            Haptics.success()
+            presentEmotionBanner(.happy, headline: "Generous Mood!", subtitle: "\(npc.name) loved your gift")
             triggerSocialClip(playerClip: .wave, npc: npc, npcClip: .laugh)
         }
 
         let gained = state.addPoints(basePoints, today: today)
-        _ = RelationshipEngine.autoPromote(&state)
+        let promoted = RelationshipEngine.autoPromote(&state)
         relationshipStates[npc.id] = state
         persistSocial()
         CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
@@ -4443,9 +4545,20 @@ extension GameViewModel {
         refreshSimsMoodState()
         updateNearestNPC()
 
-        let reaction = action.reactionLine(for: npc, stage: state.stage)
+        if let promoted {
+            cityAudio.playSFX(.bondUp, volume: 0.85)
+            Haptics.success()
+            presentEmotionBanner(
+                .flirty,
+                headline: "\(npc.name): \(promoted.rawValue)!",
+                subtitle: "Relationship level up!")
+        }
+
+        let cleanQuote = action.reactionLine(for: npc, stage: state.stage)
+            .replacingOccurrences(of: "\(npc.name): \"", with: "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
         let bondNote = gained > 0 ? " (+\(gained) Bond)" : ""
-        showCityToast(reaction + bondNote)
+        presentNPCSpeech(npc: npc, stage: state.stage.rawValue, line: cleanQuote + bondNote)
     }
 
     /// Loads and plays one expressive social clip on the
