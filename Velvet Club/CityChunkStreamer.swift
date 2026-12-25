@@ -942,18 +942,49 @@ final class CityChunkStreamer {
     private func makeSkyline() -> Entity {
         let holder = Entity()
         holder.name = "citySkyline"
-        let ring: [(Float, Float, Float)] = [
-            (-240, -210, 28), (-160, -214, 34), (-80, -212, 30),
-            (0, -214, 36), (80, -212, 32), (160, -210, 38),
-            (230, -200, 26), (250, -80, 24), (252, 40, 22),
-            (248, 120, 18), (-250, 120, 22),
-            (-252, -40, 24)
+        let skyscrapers = ["city-skyscraper-a", "city-skyscraper-b", "city-skyscraper-c"].filter {
+            Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
+        }
+        // Hero downtown clusters visible right down Velvet Strip (East & West)
+        // plus North/South horizon towers for 360-degree LA/Miami city depth.
+        let towers: [(x: Float, z: Float, yaw: Float, scale: Float, idx: Int)] = [
+            // East avenue hero skyline (visible looking down Velvet Strip)
+            (156, -26, 0, 1.15, 0), (176, -12, Float.pi * 0.5, 1.30, 1),
+            (198, 6, Float.pi, 1.45, 0), (174, 28, -Float.pi * 0.5, 1.18, 2),
+            (212, -22, 0, 1.25, 2), (218, 26, Float.pi, 1.20, 1),
+            // West avenue hero skyline (visible looking opposite down Velvet Strip)
+            (-156, -26, 0, 1.18, 1), (-178, -8, Float.pi * 0.5, 1.38, 0),
+            (-198, 12, Float.pi, 1.28, 2), (-174, 30, -Float.pi * 0.5, 1.15, 1),
+            (-216, -24, 0, 1.32, 0), (-218, 24, Float.pi, 1.12, 2),
+            // North distant downtown skyline behind Velvet Club & Dining Row
+            (-130, -198, 0, 1.20, 1), (-68, -204, 0, 1.35, 0),
+            (-12, -206, 0, 1.48, 0), (42, -202, 0, 1.28, 2),
+            (102, -198, 0, 1.36, 1), (168, -194, 0, 1.22, 2),
+            // South flank towers (clear of the ocean/beachfront view)
+            (-188, 124, Float.pi, 1.10, 2), (188, 124, Float.pi, 1.12, 1),
         ]
-        for item in ring {
+        if !skyscrapers.isEmpty {
+            for t in towers {
+                let pick = skyscrapers[t.idx % skyscrapers.count]
+                Task { @MainActor in
+                    guard holder.parent != nil,
+                          let clone = await AssetLoader.loadRigidClone(named: pick),
+                          holder.parent != nil else { return }
+                    clone.position = SIMD3<Float>(t.x, 0, t.z)
+                    clone.orientation = simd_quatf(angle: t.yaw, axis: SIMD3<Float>(0, 1, 0))
+                    clone.scale = SIMD3<Float>(repeating: t.scale)
+                    holder.addChild(clone)
+                }
+            }
+            return holder
+        }
+        // Fallback only if skyscraper USDZs are absent from the bundle.
+        for t in towers {
+            let h: Float = 30 * t.scale
             holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(28, item.2, 10)),
+                mesh: bank.box(SIMD3<Float>(18, h, 14)),
                 material: bank.facadeCool,
-                at: SIMD3<Float>(item.0, item.2 * 0.5, item.1),
+                at: SIMD3<Float>(t.x, h * 0.5, t.z),
                 name: "skylineBlock"))
         }
         return holder
@@ -962,9 +993,16 @@ final class CityChunkStreamer {
     private func makeHaze() -> Entity {
         let holder = Entity()
         holder.name = "duskHorizonHaze"
+        var warmHaze = UnlitMaterial(
+            color: UIColor(red: 0.96, green: 0.54, blue: 0.34, alpha: 1))
+        warmHaze.blending = .transparent(opacity: .init(floatLiteral: 0.16))
+        warmHaze.opacityThreshold = 0
+        warmHaze.faceCulling = .none
+        warmHaze.readsDepth = true
+        warmHaze.writesDepth = false
         let band = bank.entity(
-            mesh: bank.cylinder(height: 28, radius: 248),
-            material: bank.haze,
+            mesh: bank.cylinder(height: 26, radius: 248),
+            material: warmHaze,
             at: SIMD3<Float>(0, 10, 0),
             name: "hazeBand")
         holder.addChild(band)
