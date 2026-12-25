@@ -60,12 +60,18 @@ final class CityMeshBank {
     let haze: UnlitMaterial
 
     init() {
-        asphalt = Self.pbr(
-            UIColor(red: 0.13, green: 0.13, blue: 0.14, alpha: 1),
-            roughness: 0.62, metallic: 0.02)
-        sidewalk = Self.pbr(
-            UIColor(red: 0.62, green: 0.58, blue: 0.54, alpha: 1),
-            roughness: 0.78, metallic: 0)
+        asphalt = Self.texturedPBR(
+            colorName: "tex-asphalt-color",
+            roughnessName: "tex-asphalt-rough",
+            fallbackColor: UIColor(red: 0.13, green: 0.13, blue: 0.14, alpha: 1),
+            fallbackRoughness: 0.52,
+            metallic: 0.04)
+        sidewalk = Self.texturedPBR(
+            colorName: "tex-sidewalk-color",
+            roughnessName: "tex-sidewalk-rough",
+            fallbackColor: UIColor(red: 0.62, green: 0.58, blue: 0.54, alpha: 1),
+            fallbackRoughness: 0.50,
+            metallic: 0.0)
         facadeWarm = Self.pbr(
             UIColor(red: 0.78, green: 0.58, blue: 0.50, alpha: 1),
             roughness: 0.7, metallic: 0)
@@ -87,9 +93,12 @@ final class CityMeshBank {
         sand = Self.pbr(
             UIColor(red: 0.86, green: 0.78, blue: 0.58, alpha: 1),
             roughness: 0.92, metallic: 0)
-        grass = Self.pbr(
-            UIColor(red: 0.28, green: 0.48, blue: 0.26, alpha: 1),
-            roughness: 0.9, metallic: 0)
+        grass = Self.texturedPBR(
+            colorName: "tex-grass-color",
+            roughnessName: nil,
+            fallbackColor: UIColor(red: 0.24, green: 0.42, blue: 0.20, alpha: 1),
+            fallbackRoughness: 0.88,
+            metallic: 0.0)
         lotPad = Self.pbr(
             UIColor(red: 0.46, green: 0.44, blue: 0.40, alpha: 1),
             roughness: 0.84, metallic: 0)
@@ -189,6 +198,44 @@ final class CityMeshBank {
         material.roughness = .init(floatLiteral: roughness)
         material.metallic = .init(floatLiteral: metallic)
         return material
+    }
+
+    private static func texturedPBR(
+        colorName: String,
+        roughnessName: String?,
+        fallbackColor: UIColor,
+        fallbackRoughness: Float,
+        metallic: Float
+    ) -> PhysicallyBasedMaterial {
+        var material = PhysicallyBasedMaterial()
+        if let url = textureURL(named: colorName),
+           let colorTex = try? TextureResource.load(
+               contentsOf: url,
+               withName: colorName,
+               options: .init(semantic: .color)) {
+            material.baseColor = .init(tint: .white, texture: .init(colorTex))
+        } else {
+            material.baseColor = .init(tint: fallbackColor)
+        }
+        if let roughnessName,
+           let url = textureURL(named: roughnessName),
+           let roughTex = try? TextureResource.load(
+               contentsOf: url,
+               withName: roughnessName,
+               options: .init(semantic: .raw)) {
+            material.roughness = .init(texture: .init(roughTex))
+        } else {
+            material.roughness = .init(floatLiteral: fallbackRoughness)
+        }
+        material.metallic = .init(floatLiteral: metallic)
+        return material
+    }
+
+    private static func textureURL(named name: String) -> URL? {
+        Bundle.main.url(forResource: name, withExtension: "jpg")
+            ?? Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "AssetsLook")
+            ?? Bundle.main.url(forResource: name, withExtension: "png")
+            ?? Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "AssetsLook")
     }
 
     private static func emissive(_ color: UIColor,
