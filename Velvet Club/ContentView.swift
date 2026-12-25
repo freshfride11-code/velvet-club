@@ -611,7 +611,7 @@ struct ContentView: View {
                     .lineLimit(1)
             }
             .padding(.horizontal, 12)
-            .frame(minWidth: width, height: 42)
+            .frame(minWidth: width, minHeight: 42, maxHeight: 42)
             .background(HUDTheme.panelFill)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(
@@ -726,11 +726,11 @@ private struct HoldButton: View {
         VStack(spacing: 4) {
             Image(systemName: symbol)
                 .font(.title3.weight(.bold))
-                .foregroundStyle(held ? .black : HUDTheme.gold)
+                .foregroundStyle(held ? Color.black : HUDTheme.gold)
             Text(title.uppercased())
                 .font(.system(size: 11, weight: .heavy, design: .rounded))
                 .tracking(0.6)
-                .foregroundStyle(held ? .black : .white)
+                .foregroundStyle(held ? Color.black : Color.white)
         }
         .frame(width: width, height: height)
         .background(held ? HUDTheme.gold : HUDTheme.panelFill)
