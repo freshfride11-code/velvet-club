@@ -183,9 +183,9 @@ final class CityEnvironmentController {
         if let startHour {
             clock = CityClock(hours: startHour)
         } else {
-            // Open on golden-hour sunset so the street immediately has warm
-            // horizon glow, orange/pink clouds, and sunlit reflections.
-            clock = CityClock(hours: 18.15)
+            // Open at 5:39 PM peak golden hour so the boulevard immediately gets
+            // crisp sunlit facades, long shadows, warm horizon sky, and glowing neon.
+            clock = CityClock(hours: 17.65)
         }
         atmosphere = CityAtmosphere.sample(hours: clock.hours)
         root.name = "cityEnvironment"
@@ -573,7 +573,7 @@ final class CityEnvironmentController {
             || lastSunIntensity < 0
         if rewriteLights {
             lightRefreshTimer = 0
-            let sunStrength = atmosphere.sunIntensity * 0.52
+            let sunStrength = atmosphere.sunIntensity * 0.72
             sunLight.isEnabled = sunStrength > 20 && sunSin > -0.04
             if abs(sunStrength - lastSunIntensity) > 8
                 || lastSunIntensity < 0 {
@@ -589,7 +589,7 @@ final class CityEnvironmentController {
                 relativeTo: nil)
             skyFillLight.components.set(DirectionalLightComponent(
                 color: Self.uiColour(atmosphere.ambientColor),
-                intensity: 900 + atmosphere.daylight * 1600,
+                intensity: 1100 + atmosphere.daylight * 1700,
                 isRealWorldProxy: false))
 
             let moonStrength = atmosphere.moonIntensity
@@ -610,7 +610,7 @@ final class CityEnvironmentController {
                 lastAmbientIntensity = atmosphere.ambientIntensity
                 ambientLight.components.set(PointLightComponent(
                     color: Self.uiColour(atmosphere.ambientColor),
-                    intensity: atmosphere.ambientIntensity * 0.42,
+                    intensity: atmosphere.ambientIntensity * 0.45,
                     attenuationRadius: 220))
             }
         }
@@ -649,14 +649,14 @@ final class CityEnvironmentController {
                 lampLights[index].position = position
                 let distance = sqrt(ranked[index].1)
                 let near = Self.smoothstep(48, 18, distance)
-                let intensity = 2600 * lampStrength * max(near, 0.35)
+                let intensity = 1350 * lampStrength * max(near, 0.35)
                 lamp.entity.isEnabled = intensity > 20
                 if lamp.entity.isEnabled {
                     lamp.entity.components.set(PointLightComponent(
-                        color: UIColor(red: 1.0, green: 0.72,
-                                       blue: 0.38, alpha: 1),
+                        color: UIColor(red: 1.0, green: 0.80,
+                                       blue: 0.52, alpha: 1),
                         intensity: intensity,
-                        attenuationRadius: 18))
+                        attenuationRadius: 22))
                 }
             } else {
                 lamp.entity.isEnabled = false

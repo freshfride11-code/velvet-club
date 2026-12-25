@@ -67,25 +67,26 @@ final class TrafficSystem {
     private(set) var fullyLoaded = false
 
     // Lane and intersection contract, app coordinates.
-    // Road z 3 to 11, cross street x 34 to 42.
-    static let eastboundLaneZ: Float = 13.4
-    static let westboundLaneZ: Float = 7.6
-    // Cross streets centred x -218, -138, -58, 38, 76,
-    // 118, 156, 198 and 236. Stop lines sit just before
-    // each cross-street walk area.
-    static let eastboundStopXs: [Float] = [
-        -225.4, -145.4, -65.4, 30.6, 68.6,
-        110.6, 148.6, 190.6, 228.6
-    ]
-    static let westboundStopXs: [Float] = [
-        -210.6, -130.6, -50.6, 45.4, 83.4,
-        125.4, 163.4, 205.4, 243.4
-    ]
+    // 4-lane Velvet Strip spans z = 4.2..16.8 (double-yellow median at 10.5):
+    //   North curb parking: z = 5.25  |  Westbound lane: z = 8.3
+    //   Eastbound lane:     z = 12.7  |  South curb parking: z = 15.75
+    static let eastboundLaneZ: Float = 12.7
+    static let westboundLaneZ: Float = 8.3
+    // Stop lines derived directly from CityMap.northSouthCentres so every
+    // car stops cleanly before the zebra crosswalks, never mid-block.
+    static let eastboundStopXs: [Float] = CityMap.northSouthCentres.map {
+        $0 - CityMap.northSouthHalfWidth - 3.4
+    }
+    static let westboundStopXs: [Float] = CityMap.northSouthCentres.map {
+        $0 + CityMap.northSouthHalfWidth + 3.4
+    }
     // Boulevard traffic wraps just past both city ends.
     private let minX: Float = -258
     private let maxX: Float = 262
     private let minZ: Float = -176
     private let maxZ: Float = 172
+    // Right-hand north-south lanes on x = -60 and x = 22 avenues.
+    // Heading north (-z) rides east side (+2.6); heading south (+z) rides west side (-2.6).
     static let northboundLaneX: Float = -57.4
     static let southboundLaneX: Float = -62.6
     static let stadiumNorthLaneX: Float = 24.6
@@ -275,22 +276,23 @@ final class TrafficSystem {
         guard !loadingWave else { return }
         loadingWave = true
         let generation = loadGeneration
-        // kind, x, z, yaw, length
+        // kind, x, z, yaw, length — strictly inside asphalt curb bays (z = 5.25 north, 15.75 south),
+        // >= 18 m clear of every cross street, Velvet Club forecourt, and south showroom bays.
         let spots: [(String, Float, Float, Float, Float)] = [
-            ("supercar", 13.2, 3.35, 0, 4.70),
-            ("convertible-luxury", -17.75, 17.55, .pi, 4.75),
-            ("luxury-sedan", 28.75, 17.55, .pi, 5.10),
-            ("sedan-executive", 48.4, 3.35, 0, 5.05),
-            ("luxury-suv", -37.5, 3.35, 0, 5.20),
-            ("coupe-classic", -33.25, 17.55, .pi, 4.60),
-            ("supercar", 60.0, 3.35, 0, 4.70),
-            ("convertible", 59.75, 17.55, .pi, 4.65),
-            ("suv-electric", 86.0, 3.35, 0, 5.05),
-            ("coupe", 88.0, 17.55, .pi, 4.62),
-            ("luxury-suv", -76.0, 3.35, 0, 5.20),
-            ("sedan-sport", -66.0, 3.35, 0, 4.70),
-            ("coupe", -64.25, 17.55, .pi, 4.62),
-            ("taxi-suv", 95.0, 3.35, 0, 4.95)
+            ("supercar", -26.0, 5.25, 0, 4.70),
+            ("luxury-suv", -42.0, 5.25, 0, 5.20),
+            ("sedan-executive", 40.0, 5.25, 0, 5.05),
+            ("convertible-luxury", 62.0, 5.25, 0, 4.75),
+            ("suv-electric", 82.0, 5.25, 0, 5.05),
+            ("luxury-sedan", -82.0, 5.25, 0, 5.10),
+            ("coupe", -104.0, 5.25, 0, 4.62),
+            ("sedan-sport", -122.0, 5.25, 0, 4.70),
+            ("supercar", 124.0, 5.25, 0, 4.70),
+            ("convertible", 156.0, 5.25, 0, 4.65),
+            ("taxi-suv", -168.0, 5.25, 0, 4.95),
+            ("coupe-classic", 124.0, 15.75, .pi, 4.60),
+            ("luxury-sedan", 156.0, 15.75, .pi, 5.10),
+            ("luxury-suv", -172.0, 15.75, .pi, 5.20)
         ]
         let parkedCap = min(spots.count, DeviceProfile.budget.maxParkedCars)
         while nextParkedIndex < parkedCap {
@@ -411,8 +413,7 @@ final class TrafficSystem {
     }
 
     /// Oriented-box push-out: the player cannot stand
-    /// inside a moving car. Player radius 0.38, car half
-    /// width 0.98, half length from the model spec.
+    /// inside any moving boulevard or cross-street car.
     func resolve(_ position: SIMD3<Float>) -> SIMD3<Float> {
         var result = position
         for car in cars {
@@ -432,6 +433,23 @@ final class TrafficSystem {
                     + (dx >= 0 ? halfLength : -halfLength)
             }
         }
+        for car in crossCars {
+            let dx = result.x - car.x
+            let dz = result.z - car.z
+            let halfWidth: Float = 0.98 + 0.38
+            let halfLength = car.length / 2 + 0.38
+            guard abs(dx) < halfWidth, abs(dz) < halfLength
+            else { continue }
+            let pushX = halfWidth - abs(dx)
+            let pushZ = halfLength - abs(dz)
+            if pushX <= pushZ {
+                result.x = car.x
+                    + (dx >= 0 ? halfWidth : -halfWidth)
+            } else {
+                result.z = car.z
+                    + (dz >= 0 ? halfLength : -halfLength)
+            }
+        }
         result.y = position.y
         return result
     }
@@ -440,12 +458,15 @@ final class TrafficSystem {
 
     /// Advances traffic. trafficGreen is the east-west
     /// phase from CityEnvironmentController. Audio hooks
-    /// fire honk and pass-by at the player.
+    /// fire honk and pass-by at the player. Every vehicle
+    /// yields and hard-stops for the player, all street
+    /// NPCs, the player's car, and intersecting vehicles.
     func update(dt: Float, venue: Venue,
                 playerPosition: SIMD3<Float>,
                 daylight: Float, trafficGreen: Bool,
                 audio: CityAudio?,
                 playerCarPosition: SIMD3<Float>? = nil,
+                npcPositions: [SIMD3<Float>] = [],
                 cameraYaw: Float = 0) {
         root.isEnabled = venue == .street
             && (!cars.isEmpty || !crossCars.isEmpty
@@ -453,71 +474,84 @@ final class TrafficSystem {
         guard venue == .street, !cars.isEmpty else { return }
         let night = 1 - daylight
 
+        // Build shared pedestrian + vehicle obstacle list once per frame.
+        var obstacles: [(x: Float, z: Float, halfLength: Float, lateral: Float, isPlayer: Bool)] = [
+            (playerPosition.x, playerPosition.z, 0.55, 1.85, true)
+        ]
+        if let pc = playerCarPosition {
+            obstacles.append((pc.x, pc.z, 2.75, 2.25, true))
+        }
+        for npc in npcPositions {
+            obstacles.append((npc.x, npc.z, 0.55, 1.85, false))
+        }
+        for cross in crossCars where cross.z > 2.0 && cross.z < 19.0 {
+            obstacles.append((cross.x, cross.z, 1.35, 2.4, false))
+        }
+
         for index in cars.indices {
             var car = cars[index]
             car.honkCooldown = max(0, car.honkCooldown - dt)
 
             // Target speed: cruise, limited by the car
             // ahead in this lane, the intersection stop
-            // line on red, and the player in the road.
+            // line on red, and any pedestrian or car ahead.
             var target = car.cruiseSpeed
+            var emergencyStop = false
             var brakingForPlayer = false
             for other in cars where other.direction == car.direction
                 && other.x != car.x {
                 let gap = (other.x - car.x) * car.direction
                     - (other.length + car.length) / 2
-                if gap > -0.5 && gap < 9 {
+                if gap > -0.5 && gap < 10 {
                     target = min(target,
-                                 max(0, other.speed * gap / 9))
-                    if gap < 2.2 { target = 0 }
+                                 max(0, other.speed * gap / 10))
+                    if gap < 2.4 { target = 0 }
+                    if gap < 1.2 { emergencyStop = true }
                 }
             }
             let stopLines: [Float] = car.direction > 0 ? Self.eastboundStopXs : Self.westboundStopXs
             var toStop: Float = .infinity
             for stopX in stopLines {
                 let distance: Float = (stopX - car.x) * car.direction - car.length / 2
-                if distance > -1 && distance < toStop {
+                if distance > -0.6 && distance < toStop {
                     toStop = distance
                 }
             }
             if !trafficGreen && toStop < 14 {
                 target = min(target, max(0, toStop * 0.55))
-                if toStop < 0.35 { target = 0 }
+                if toStop < 0.45 { target = 0 }
             }
-            // Brake for the player on foot and for the
-            // owned car, parked or driven: traffic never
-            // drives through either. The car obstacle is
-            // longer, so its stop gap is measured from
-            // its bumper, not its centre.
-            let obstacles: [(x: Float, z: Float,
-                             halfLength: Float,
-                             lateral: Float)] = [
-                (playerPosition.x, playerPosition.z, 0.4, 1.7)
-            ] + (playerCarPosition.map {
-                [($0.x, $0.z, 2.55, 2.1)]
-            } ?? [])
+            // Brake firmly for the player, every NPC, the
+            // owned car, and any cross-street vehicle in
+            // the intersection: traffic never drives into anyone.
             for obstacle in obstacles {
                 let ahead = (obstacle.x - car.x)
                     * car.direction - car.length / 2
                     - obstacle.halfLength
                 let lateral = abs(obstacle.z - car.laneZ)
-                if ahead > -1 && ahead < 11
+                if ahead > -0.8 && ahead < 13
                     && lateral < obstacle.lateral {
-                    target = min(target, max(0, ahead * 0.5))
-                    if ahead < 1.2 { target = 0 }
-                    brakingForPlayer = car.speed > 2.5
-                        && target < car.speed - 1.5
+                    target = min(target, max(0, ahead * 0.45))
+                    if ahead < 2.2 { target = 0 }
+                    if ahead < 1.4 { emergencyStop = true }
+                    if obstacle.isPlayer && car.speed > 2.2
+                        && target < car.speed - 1.2 {
+                        brakingForPlayer = true
+                    }
                 }
             }
 
-            // Smooth accel and brake, brake lights follow
-            // actual deceleration.
-            let rate: Float = target < car.speed ? 5.5 : 2.2
+            // Responsive braking and smooth acceleration; brake lights follow deceleration.
+            let rate: Float = emergencyStop ? 24.0 : (target < car.speed ? 11.5 : 2.4)
             let oldSpeed = car.speed
-            car.speed += max(-rate * dt,
-                             min(rate * dt, target - car.speed))
-            car.speed = max(0, car.speed)
-            let braking = car.speed < oldSpeed - 0.02
+            if emergencyStop {
+                car.speed = 0
+            } else {
+                car.speed += max(-rate * dt,
+                                 min(rate * dt, target - car.speed))
+                car.speed = max(0, car.speed)
+            }
+            let braking = car.speed < oldSpeed - 0.02 || emergencyStop
             if car.lastBraking != braking {
                 car.lastBraking = braking
                 for brake in car.brakeLights {
@@ -600,6 +634,8 @@ final class TrafficSystem {
             cars[index] = car
         }
         updateCrossTraffic(dt: dt, playerPosition: playerPosition,
+                           playerCarPosition: playerCarPosition,
+                           npcPositions: npcPositions,
                            trafficGreen: trafficGreen,
                            audio: audio, cameraYaw: cameraYaw)
     }
@@ -616,14 +652,14 @@ final class TrafficSystem {
         var passedPlayer = false
     }
 
-    /// North-south traffic on Dining Row and Stadium
-    /// cross streets so the expanded avenues stay live.
+    /// North-south traffic on Dining Row (x = -60) and Stadium (x = 22)
+    /// avenues using true right-hand lanes: south (+z) on west lane, north (-z) on east lane.
     private func spawnCrossTraffic() {
         let specs: [(x: Float, z: Float, dir: Float, cruise: Float, kind: String)] = [
-            (Self.northboundLaneX, -40, 1, 7.2, "sedan"),
-            (Self.southboundLaneX, 48, -1, 6.8, "coupe"),
-            (Self.stadiumNorthLaneX, -70, 1, 7.0, "suv"),
-            (Self.stadiumSouthLaneX, 60, -1, 6.6, "luxury-sedan")
+            (Self.southboundLaneX, -48, 1, 7.0, "sedan"),
+            (Self.northboundLaneX, 54, -1, 6.8, "coupe"),
+            (Self.stadiumSouthLaneX, -70, 1, 6.8, "suv"),
+            (Self.stadiumNorthLaneX, 62, -1, 6.6, "luxury-sedan")
         ]
         let generation = loadGeneration
         Task { @MainActor in
@@ -653,26 +689,66 @@ final class TrafficSystem {
 
     private func updateCrossTraffic(dt: Float,
                                     playerPosition: SIMD3<Float>,
+                                    playerCarPosition: SIMD3<Float>?,
+                                    npcPositions: [SIMD3<Float>],
                                     trafficGreen: Bool,
                                     audio: CityAudio?,
                                     cameraYaw: Float) {
         let nsGreen = !trafficGreen
+        var obstacles: [(x: Float, z: Float, halfLength: Float, lateral: Float, isPlayer: Bool)] = [
+            (playerPosition.x, playerPosition.z, 0.55, 1.9, true)
+        ]
+        if let pc = playerCarPosition {
+            obstacles.append((pc.x, pc.z, 2.5, 2.3, true))
+        }
+        for npc in npcPositions {
+            obstacles.append((npc.x, npc.z, 0.55, 1.9, false))
+        }
+        for bCar in cars {
+            obstacles.append((bCar.x, bCar.laneZ, 1.35, bCar.length * 0.5 + 1.2, false))
+        }
+
         for index in crossCars.indices {
             var car = crossCars[index]
             car.honkCooldown = max(0, car.honkCooldown - dt)
             var target = car.cruise
+            var emergencyStop = false
             var brakingForPlayer = false
+
+            // Stop cleanly BEFORE Velvet Strip (never mid-intersection!) when light is red.
             if !nsGreen {
-                let boulevard = abs(car.z - 7) < 18
-                if boulevard { target = 0 }
+                let stopZ: Float = car.direction > 0
+                    ? CityMap.boulevard.minZ - 3.2
+                    : CityMap.boulevard.maxZ + 3.2
+                let toStop = (stopZ - car.z) * car.direction - car.length / 2
+                if toStop > -0.5 && toStop < 14 {
+                    target = min(target, max(0, toStop * 0.5))
+                    if toStop < 0.6 { target = 0 }
+                }
             }
-            let ahead = (playerPosition.z - car.z) * car.direction
-            if ahead > 0 && ahead < 10
-                && abs(playerPosition.x - car.x) < 1.8 {
-                target = 0
-                brakingForPlayer = car.speed > 2.5
+
+            // Brake and hard-stop for player, every NPC, owned car, and boulevard traffic.
+            for obstacle in obstacles {
+                let ahead = (obstacle.z - car.z) * car.direction
+                    - car.length / 2 - obstacle.halfLength
+                let lateral = abs(obstacle.x - car.x)
+                if ahead > -0.8 && ahead < 12 && lateral < obstacle.lateral {
+                    target = min(target, max(0, ahead * 0.45))
+                    if ahead < 2.2 { target = 0 }
+                    if ahead < 1.4 { emergencyStop = true }
+                    if obstacle.isPlayer && car.speed > 2.2 {
+                        brakingForPlayer = true
+                    }
+                }
             }
-            car.speed += (target - car.speed) * min(1, dt * 3)
+
+            if emergencyStop {
+                car.speed = 0
+            } else {
+                let rate: Float = target < car.speed ? 11.0 : 2.6
+                car.speed += max(-rate * dt, min(rate * dt, target - car.speed))
+                car.speed = max(0, car.speed)
+            }
             car.z += car.direction * car.speed * dt
             if car.z > maxZ { car.z = minZ }
             if car.z < minZ { car.z = maxZ }

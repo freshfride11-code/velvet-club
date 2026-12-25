@@ -16,15 +16,15 @@ import simd
 
 enum CityCamera {
 
-    static let streetDistance: Float = 7.2
-    static let streetHeight: Float = 1.95
+    static let streetDistance: Float = 6.2
+    static let streetHeight: Float = 2.05
     static let driveDistance: Float = 8.4
-    static let previewDistance: Float = 7.2
-    static let minPitch: Float = 0.03
+    static let previewDistance: Float = 6.2
+    static let minPitch: Float = 0.08
     static let maxPitch: Float = 0.22
-    static let defaultPitch: Float = 0.07
+    static let defaultPitch: Float = 0.12
     static let clearance: Float = 0.55
-    static let minBoom: Float = 5.8
+    static let minBoom: Float = 5.4
 
     struct Pose {
         var position: SIMD3<Float>

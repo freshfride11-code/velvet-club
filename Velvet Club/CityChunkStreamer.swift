@@ -52,6 +52,7 @@ final class CityMeshBank {
     let lotPad: PhysicallyBasedMaterial
     let curb: PhysicallyBasedMaterial
     let lanePaint: PhysicallyBasedMaterial
+    let yellowPaint: PhysicallyBasedMaterial
     let facadePastel: PhysicallyBasedMaterial
     let facadeGlass: PhysicallyBasedMaterial
     let storefront: PhysicallyBasedMaterial
@@ -63,14 +64,16 @@ final class CityMeshBank {
         asphalt = Self.texturedPBR(
             colorName: "tex-asphalt-color",
             roughnessName: "tex-asphalt-rough",
+            normalName: "tex-asphalt-normal",
             fallbackColor: UIColor(red: 0.13, green: 0.13, blue: 0.14, alpha: 1),
-            fallbackRoughness: 0.52,
-            metallic: 0.04)
+            fallbackRoughness: 0.66,
+            metallic: 0.02)
         sidewalk = Self.texturedPBR(
             colorName: "tex-sidewalk-color",
             roughnessName: "tex-sidewalk-rough",
+            normalName: "tex-sidewalk-normal",
             fallbackColor: UIColor(red: 0.62, green: 0.58, blue: 0.54, alpha: 1),
-            fallbackRoughness: 0.50,
+            fallbackRoughness: 0.64,
             metallic: 0.0)
         facadeWarm = Self.pbr(
             UIColor(red: 0.78, green: 0.58, blue: 0.50, alpha: 1),
@@ -96,6 +99,7 @@ final class CityMeshBank {
         grass = Self.texturedPBR(
             colorName: "tex-grass-color",
             roughnessName: nil,
+            normalName: nil,
             fallbackColor: UIColor(red: 0.24, green: 0.42, blue: 0.20, alpha: 1),
             fallbackRoughness: 0.88,
             metallic: 0.0)
@@ -103,11 +107,14 @@ final class CityMeshBank {
             UIColor(red: 0.46, green: 0.44, blue: 0.40, alpha: 1),
             roughness: 0.84, metallic: 0)
         curb = Self.pbr(
-            UIColor(red: 0.72, green: 0.70, blue: 0.66, alpha: 1),
-            roughness: 0.7, metallic: 0)
+            UIColor(red: 0.66, green: 0.64, blue: 0.60, alpha: 1),
+            roughness: 0.78, metallic: 0)
         lanePaint = Self.pbr(
-            UIColor(red: 0.92, green: 0.90, blue: 0.82, alpha: 1),
-            roughness: 0.45, metallic: 0)
+            UIColor(red: 0.90, green: 0.89, blue: 0.84, alpha: 1),
+            roughness: 0.58, metallic: 0)
+        yellowPaint = Self.pbr(
+            UIColor(red: 0.92, green: 0.72, blue: 0.18, alpha: 1),
+            roughness: 0.56, metallic: 0)
         redCarpet = Self.pbr(
             UIColor(red: 0.62, green: 0.08, blue: 0.16, alpha: 1),
             roughness: 0.78, metallic: 0)
@@ -203,6 +210,7 @@ final class CityMeshBank {
     private static func texturedPBR(
         colorName: String,
         roughnessName: String?,
+        normalName: String? = nil,
         fallbackColor: UIColor,
         fallbackRoughness: Float,
         metallic: Float
@@ -226,6 +234,14 @@ final class CityMeshBank {
             material.roughness = .init(scale: 1.0, texture: .init(roughTex))
         } else {
             material.roughness = .init(floatLiteral: fallbackRoughness)
+        }
+        if let normalName,
+           let url = textureURL(named: normalName),
+           let normalTex = try? TextureResource.load(
+               contentsOf: url,
+               withName: normalName,
+               options: .init(semantic: .normal)) {
+            material.normal = .init(texture: .init(normalTex))
         }
         material.metallic = .init(floatLiteral: metallic)
         return material
@@ -950,34 +966,35 @@ final class CityChunkStreamer {
         holder.name = "citySkyline"
         let catalog = CityAssetCatalog.shared
         // Cap the permanent horizon ring to 8 distinct skyscraper prototypes
-        // (plus iconic landmarks) so the skyline looks richly varied without
-        // consuming the iPhone's GPU texture budget needed for nearby blocks.
+        // placed strictly OUTSIDE the playable road grid (|x| >= 274 or z <= -204)
+        // so the downtown skyline towers dramatically down Velvet Strip and
+        // NO car or pedestrian can ever collide with a skyline tower.
         let skylinePool = Array(catalog.skyscrapers.prefix(8))
         let towers: [(x: Float, z: Float, yaw: Float, scale: Float, seed: Int, special: String?)] = [
-            // East avenue hero skyline (visible looking down Velvet Strip)
-            (156, -26, 0, 1.12, 101, nil),
-            (176, -12, Float.pi * 0.5, 1.25, 102, "landmark-observation-tower"),
-            (198, 6, Float.pi, 1.35, 103, nil),
-            (174, 28, -Float.pi * 0.5, 1.15, 104, nil),
-            (212, -22, 0, 1.20, 105, "prop-tower-crane"),
-            (218, 26, Float.pi, 1.18, 106, nil),
-            // West avenue hero skyline (visible looking opposite down Velvet Strip)
-            (-156, -26, 0, 1.15, 201, nil),
-            (-178, -8, Float.pi * 0.5, 1.32, 202, nil),
-            (-198, 12, Float.pi, 1.24, 203, nil),
-            (-174, 30, -Float.pi * 0.5, 1.14, 204, nil),
-            (-216, -24, 0, 1.28, 205, nil),
-            (-218, 24, Float.pi, 1.12, 206, nil),
+            // East avenue hero skyline (just past the east end of Velvet Strip)
+            (278, -28, 0, 1.35, 101, nil),
+            (286, -4, Float.pi * 0.5, 1.55, 102, "landmark-observation-tower"),
+            (296, 14, Float.pi, 1.65, 103, nil),
+            (282, 34, -Float.pi * 0.5, 1.38, 104, nil),
+            (312, -16, 0, 1.48, 105, "prop-tower-crane"),
+            (316, 22, Float.pi, 1.45, 106, nil),
+            // West avenue hero skyline (just past the west end of Velvet Strip)
+            (-278, -28, 0, 1.38, 201, nil),
+            (-288, -4, Float.pi * 0.5, 1.60, 202, nil),
+            (-298, 14, Float.pi, 1.50, 203, nil),
+            (-282, 34, -Float.pi * 0.5, 1.34, 204, nil),
+            (-314, -18, 0, 1.52, 205, nil),
+            (-316, 24, Float.pi, 1.36, 206, nil),
             // North distant downtown skyline behind Velvet Club & Dining Row
-            (-130, -198, 0, 1.18, 301, nil),
-            (-68, -204, 0, 1.30, 302, nil),
-            (-12, -206, 0, 1.40, 303, "landmark-hollywood-sign"),
-            (42, -202, 0, 1.24, 304, nil),
-            (102, -198, 0, 1.32, 305, nil),
-            (168, -194, 0, 1.20, 306, nil),
-            // South flank towers (clear of the ocean/beachfront view)
-            (-188, 124, Float.pi, 1.10, 401, nil),
-            (188, 124, Float.pi, 1.12, 402, nil),
+            (-140, -214, 0, 1.35, 301, nil),
+            (-72, -220, 0, 1.50, 302, nil),
+            (-12, -224, 0, 1.58, 303, "landmark-hollywood-sign"),
+            (46, -218, 0, 1.42, 304, nil),
+            (110, -214, 0, 1.50, 305, nil),
+            (178, -210, 0, 1.36, 306, nil),
+            // South outer flank towers (outside roads, clear of ocean view)
+            (-278, 118, Float.pi, 1.28, 401, nil),
+            (278, 118, Float.pi, 1.28, 402, nil),
         ]
         if !skylinePool.isEmpty {
             for t in towers {

@@ -48,6 +48,12 @@ enum VenueBuilder {
         bank: CityMeshBank,
         detailed: Bool
     ) {
+        let chunkMinX = origin.x
+        let chunkMaxX = origin.x + CityMap.chunkSize
+        let chunkMinZ = origin.z
+        let chunkMaxZ = origin.z + CityMap.chunkSize
+
+        // 1. Base terrain tiles (park grass, beach sand, ocean water, concrete lots — zero muddy gaps)
         let tile: Float = 8
         var z: Float = 0
         while z < CityMap.chunkSize {
@@ -55,79 +61,215 @@ enum VenueBuilder {
             while x < CityMap.chunkSize {
                 let wx = origin.x + x + tile * 0.5
                 let wz = origin.z + z + tile * 0.5
-                let local = SIMD3<Float>(
-                    x + tile * 0.5, 0, z + tile * 0.5)
+                let local = SIMD3<Float>(x + tile * 0.5, 0, z + tile * 0.5)
                 if CityMap.isOcean(x: wx, z: wz) {
                     holder.addChild(bank.entity(
                         mesh: bank.plane(width: tile, depth: tile),
                         material: bank.water,
-                        at: SIMD3<Float>(local.x, 0.01, local.z),
+                        at: SIMD3<Float>(local.x, 0.008, local.z),
                         name: "oceanTile"))
                 } else if CityMap.isBeach(x: wx, z: wz) {
                     holder.addChild(bank.entity(
                         mesh: bank.plane(width: tile, depth: tile),
                         material: bank.sand,
-                        at: SIMD3<Float>(local.x, 0.012, local.z),
+                        at: SIMD3<Float>(local.x, 0.010, local.z),
                         name: "sandTile"))
-                } else if CityMap.isRoad(x: wx, z: wz) {
-                    holder.addChild(bank.entity(
-                        mesh: bank.plane(width: tile, depth: tile),
-                        material: bank.asphalt,
-                        at: SIMD3<Float>(local.x, 0.018, local.z),
-                        name: "asphaltTile"))
-                    if detailed {
-                        addLanePaint(
-                            to: holder, bank: bank,
-                            local: local, worldX: wx, worldZ: wz)
-                    }
                 } else if CityMap.isPark(x: wx, z: wz) {
                     holder.addChild(bank.entity(
                         mesh: bank.plane(width: tile, depth: tile),
                         material: bank.grass,
-                        at: SIMD3<Float>(local.x, 0.014, local.z),
+                        at: SIMD3<Float>(local.x, 0.012, local.z),
                         name: "parkTile"))
-                } else if CityMap.isSidewalk(x: wx, z: wz) {
-                    holder.addChild(bank.entity(
-                        mesh: bank.plane(width: tile, depth: tile),
-                        material: bank.sidewalk,
-                        at: SIMD3<Float>(local.x, 0.028, local.z),
-                        name: "sidewalkTile"))
                 } else {
                     holder.addChild(bank.entity(
                         mesh: bank.plane(width: tile, depth: tile),
-                        material: bank.lotPad,
-                        at: SIMD3<Float>(local.x, 0.01, local.z),
-                        name: "lotTile"))
+                        material: bank.sidewalk,
+                        at: SIMD3<Float>(local.x, 0.006, local.z),
+                        name: "urbanBaseTile"))
                 }
                 x += tile
             }
             z += tile
         }
+
+        // 2. Exact North-South cross-street asphalt strips (y = 0.016)
+        let nsMinZ: Float = -172
+        let nsMaxZ: Float = 154
+        let nsHalf = CityMap.northSouthHalfWidth
+        for centre in CityMap.northSouthCentres {
+            let rx1 = max(chunkMinX, centre - nsHalf)
+            let rx2 = min(chunkMaxX, centre + nsHalf)
+            let rz1 = max(chunkMinZ, nsMinZ)
+            let rz2 = min(chunkMaxZ, nsMaxZ)
+            guard rx2 - rx1 > 0.2, rz2 - rz1 > 0.2 else { continue }
+            var segZ = rz1
+            while segZ < rz2 {
+                let nextZ = min(rz2, segZ + 8.0)
+                let segDepth = nextZ - segZ
+                let segWidth = rx2 - rx1
+                let lx = (rx1 + rx2) * 0.5 - origin.x
+                let lz = (segZ + nextZ) * 0.5 - origin.z
+                holder.addChild(bank.entity(
+                    mesh: bank.plane(width: segWidth, depth: segDepth),
+                    material: bank.asphalt,
+                    at: SIMD3<Float>(lx, 0.016, lz),
+                    name: "nsAsphalt"))
+                if detailed {
+                    let midZ = (segZ + nextZ) * 0.5
+                    let inEW = CityMap.eastWestRoads.contains {
+                        midZ >= $0.minZ - 0.5 && midZ <= $0.maxZ + 0.5
+                    }
+                    if !inEW && centre >= rx1 + 0.5 && centre <= rx2 - 0.5 {
+                        for dx: Float in [-0.14, 0.14] {
+                            holder.addChild(bank.entity(
+                                mesh: bank.box(SIMD3<Float>(0.10, 0.014, segDepth - 0.1)),
+                                material: bank.yellowPaint,
+                                at: SIMD3<Float>(centre + dx - origin.x, 0.023, lz),
+                                name: "nsCenterLine"))
+                        }
+                    }
+                }
+                segZ = nextZ
+            }
+        }
+
+        // 3. Exact East-West asphalt avenues (y = 0.018 — flush with curbs!)
+        for road in CityMap.eastWestRoads {
+            let rx1 = max(chunkMinX, road.minX)
+            let rx2 = min(chunkMaxX, road.maxX)
+            let rz1 = max(chunkMinZ, road.minZ)
+            let rz2 = min(chunkMaxZ, road.maxZ)
+            guard rx2 - rx1 > 0.2, rz2 - rz1 > 0.2 else { continue }
+            let segDepth = rz2 - rz1
+            let lz = (rz1 + rz2) * 0.5 - origin.z
+            var segX = rx1
+            while segX < rx2 {
+                let nextX = min(rx2, segX + 8.0)
+                let segWidth = nextX - segX
+                let lx = (segX + nextX) * 0.5 - origin.x
+                holder.addChild(bank.entity(
+                    mesh: bank.plane(width: segWidth, depth: segDepth),
+                    material: bank.asphalt,
+                    at: SIMD3<Float>(lx, 0.018, lz),
+                    name: "ewAsphalt"))
+                segX = nextX
+            }
+        }
+
+        // 4. Crisp 4m-slab raised concrete sidewalks along Velvet Strip (exact curb-to-building fit, cut at intersections)
+        let sidewalkBands: [(minZ: Float, maxZ: Float)] = [
+            (-10.0, CityMap.boulevard.minZ),
+            (CityMap.boulevard.maxZ, 32.0)
+        ]
+        for band in sidewalkBands {
+            let bz1 = max(chunkMinZ, band.minZ)
+            let bz2 = min(chunkMaxZ, band.maxZ)
+            guard bz2 - bz1 > 0.2 else { continue }
+            let spans = clearSpans(from: max(chunkMinX, -256), to: min(chunkMaxX, 256), margin: nsHalf)
+            for (sx1, sx2) in spans {
+                var cx = sx1
+                while cx < sx2 {
+                    let nx = min(sx2, cx + 4.0)
+                    var cz = bz1
+                    while cz < bz2 {
+                        let nz = min(bz2, cz + 4.0)
+                        holder.addChild(bank.entity(
+                            mesh: bank.plane(width: nx - cx, depth: nz - cz),
+                            material: bank.sidewalk,
+                            at: SIMD3<Float>((cx + nx) * 0.5 - origin.x, 0.036, (cz + nz) * 0.5 - origin.z),
+                            name: "boulevardSidewalk"))
+                        cz = nz
+                    }
+                    cx = nx
+                }
+            }
+        }
+
         if detailed {
+            addBoulevardMarkings(to: holder, origin: origin, bank: bank)
             addCurbs(to: holder, origin: origin, bank: bank)
             addCrosswalks(to: holder, origin: origin, bank: bank)
         }
     }
 
-    private static func addLanePaint(
+    /// Splits `[minX, maxX]` around every North-South road opening (`centre ± margin`).
+    private static func clearSpans(
+        from minX: Float, to maxX: Float, margin: Float
+    ) -> [(Float, Float)] {
+        guard maxX > minX else { return [] }
+        var spans: [(Float, Float)] = [(minX, maxX)]
+        for centre in CityMap.northSouthCentres {
+            let cutA = centre - margin
+            let cutB = centre + margin
+            var next: [(Float, Float)] = []
+            for (a, b) in spans {
+                if cutB <= a || cutA >= b {
+                    next.append((a, b))
+                } else {
+                    if cutA > a + 0.15 { next.append((a, cutA)) }
+                    if cutB < b - 0.15 { next.append((cutB, b)) }
+                }
+            }
+            spans = next
+        }
+        return spans
+    }
+
+    private static func addBoulevardMarkings(
         to holder: Entity,
-        bank: CityMeshBank,
-        local: SIMD3<Float>,
-        worldX: Float,
-        worldZ: Float
+        origin: SIMD3<Float>,
+        bank: CityMeshBank
     ) {
-        if CityMap.boulevard.contains(x: worldX, z: worldZ) {
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(3.2, 0.02, 0.16)),
-                material: bank.lanePaint,
-                at: SIMD3<Float>(local.x, 0.03, local.z),
-                name: "laneDash"))
-            if abs(worldZ - 10.5) < 0.6 {
-                holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(7.6, 0.018, 0.12)),
-                    material: bank.lanePaint,
-                    at: SIMD3<Float>(local.x, 0.03, local.z),
-                    name: "medianLine"))
+        let b = CityMap.boulevard
+        guard origin.z < b.maxZ && origin.z + CityMap.chunkSize > b.minZ else { return }
+        let spans = clearSpans(
+            from: max(origin.x, b.minX),
+            to: min(origin.x + CityMap.chunkSize, b.maxX),
+            margin: CityMap.northSouthHalfWidth + 1.2)
+
+        for (sx1, sx2) in spans {
+            let len = sx2 - sx1
+            guard len > 0.5 else { continue }
+            let midLocalX = (sx1 + sx2) * 0.5 - origin.x
+
+            // Double yellow solid center median lines at z = 10.34 & 10.66
+            for mz: Float in [b.centreZ - 0.16, b.centreZ + 0.16] {
+                if mz >= origin.z && mz < origin.z + CityMap.chunkSize {
+                    holder.addChild(bank.entity(
+                        mesh: bank.box(SIMD3<Float>(len, 0.014, 0.12)),
+                        material: bank.yellowPaint,
+                        at: SIMD3<Float>(midLocalX, 0.025, mz - origin.z),
+                        name: "doubleYellowMedian"))
+                }
+            }
+
+            // Solid crisp white curb-edge shoulder lines
+            for edgeZ: Float in [b.minZ + 0.35, b.maxZ - 0.35] {
+                if edgeZ >= origin.z && edgeZ < origin.z + CityMap.chunkSize {
+                    holder.addChild(bank.entity(
+                        mesh: bank.box(SIMD3<Float>(len, 0.014, 0.12)),
+                        material: bank.lanePaint,
+                        at: SIMD3<Float>(midLocalX, 0.025, edgeZ - origin.z),
+                        name: "shoulderLine"))
+                }
+            }
+
+            // Clean dashed white lane dividers separating curb parking (5.25/15.75) from driving lanes (8.3/12.7)
+            let firstDash = ceil(sx1 / 8.0) * 8.0 + 2.0
+            var dx = firstDash
+            while dx + 1.6 < sx2 {
+                if dx - 1.6 > sx1 {
+                    for laneZ: Float in [b.minZ + 2.6, b.maxZ - 2.6] {
+                        if laneZ >= origin.z && laneZ < origin.z + CityMap.chunkSize {
+                            holder.addChild(bank.entity(
+                                mesh: bank.box(SIMD3<Float>(3.2, 0.014, 0.14)),
+                                material: bank.lanePaint,
+                                at: SIMD3<Float>(dx - origin.x, 0.025, laneZ - origin.z),
+                                name: "laneDash"))
+                        }
+                    }
+                }
+                dx += 8.0
             }
         }
     }
@@ -137,20 +279,23 @@ enum VenueBuilder {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        let curbZ: [Float] = [
-            CityMap.boulevard.minZ, CityMap.boulevard.maxZ
-        ]
+        let curbZ: [Float] = [CityMap.boulevard.minZ, CityMap.boulevard.maxZ]
+        let spans = clearSpans(
+            from: max(origin.x, CityMap.boulevard.minX),
+            to: min(origin.x + CityMap.chunkSize, CityMap.boulevard.maxX),
+            margin: CityMap.northSouthHalfWidth + 0.3)
         for z in curbZ {
-            guard z >= origin.z && z < origin.z + CityMap.chunkSize
-            else { continue }
+            guard z >= origin.z && z < origin.z + CityMap.chunkSize else { continue }
             let localZ = z - origin.z
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(
-                    CityMap.chunkSize, 0.14, 0.28)),
-                material: bank.curb,
-                at: SIMD3<Float>(
-                    CityMap.chunkSize * 0.5, 0.07, localZ),
-                name: "raisedCurb"))
+            for (sx1, sx2) in spans {
+                let len = sx2 - sx1
+                guard len > 0.3 else { continue }
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(len, 0.11, 0.24)),
+                    material: bank.curb,
+                    at: SIMD3<Float>((sx1 + sx2) * 0.5 - origin.x, 0.055, localZ),
+                    name: "raisedCurb"))
+            }
         }
     }
 
@@ -159,22 +304,22 @@ enum VenueBuilder {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
+        let b = CityMap.boulevard
         for centre in CityMap.northSouthCentres {
-            let z = CityMap.boulevard.centreZ
-            guard centre >= origin.x
-                    && centre < origin.x + CityMap.chunkSize,
-                  z >= origin.z
-                    && z < origin.z + CityMap.chunkSize
-            else { continue }
-            for stripe in -3...3 {
-                holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(0.42, 0.016, 3.4)),
-                    material: bank.lanePaint,
-                    at: SIMD3<Float>(
-                        centre - origin.x + Float(stripe) * 0.72,
-                        0.032,
-                        z - origin.z),
-                    name: "crosswalkStripe"))
+            for side: Float in [-1, 1] {
+                let cx = centre + side * (CityMap.northSouthHalfWidth + 1.8)
+                guard cx >= origin.x && cx < origin.x + CityMap.chunkSize else { continue }
+                var sz = b.minZ + 0.9
+                while sz < b.maxZ - 0.7 {
+                    if sz >= origin.z && sz < origin.z + CityMap.chunkSize {
+                        holder.addChild(bank.entity(
+                            mesh: bank.box(SIMD3<Float>(2.4, 0.014, 0.48)),
+                            material: bank.lanePaint,
+                            at: SIMD3<Float>(cx - origin.x, 0.025, sz - origin.z),
+                            name: "crosswalkStripe"))
+                    }
+                    sz += 1.05
+                }
             }
         }
     }
@@ -211,6 +356,7 @@ enum VenueBuilder {
         let catalog = CityAssetCatalog.shared
         if !catalog.buildings.isEmpty || !catalog.shops.isEmpty {
             let yaw: Float = (lot.minZ + lot.maxZ) * 0.5 < 0 ? 0 : Float.pi
+            let safeFootprint = SIMD2<Float>(max(8, width - 1.2), max(8, depth - 1.2))
             if lot.style == .club {
                 if catalog.exists("landmark-velvet-club") {
                     upgradeWithUSDZ(
@@ -218,6 +364,7 @@ enum VenueBuilder {
                         into: holder,
                         at: SIMD3<Float>(cx, 0, cz),
                         yaw: yaw,
+                        fitFootprint: safeFootprint,
                         replacing: [])
                 } else {
                     let leftPick = catalog.buildings.first ?? "city-building-d"
@@ -232,31 +379,32 @@ enum VenueBuilder {
                             into: holder,
                             at: pos,
                             yaw: yaw,
+                            fitFootprint: SIMD2<Float>(max(6, spacing - 0.8), safeFootprint.y),
                             replacing: [])
                     }
                 }
                 return
             }
 
-            // Hero enterable & signature landmarks positioned along Velvet Strip & districts
+            // Hero enterable & signature landmarks centered on road-clear CityMap blocks
             let worldCX = (lot.minX + lot.maxX) * 0.5
             let worldCZ = (lot.minZ + lot.maxZ) * 0.5
             let heroLandmark: String?
-            if abs(worldCX - 48) < 12 && abs(worldCZ + 20) < 12 {
+            if abs(worldCX - 62) < 10 && abs(worldCZ + 20) < 10 {
                 heroLandmark = "landmark-mall"
-            } else if abs(worldCX + 49) < 12 && abs(worldCZ + 20) < 12 {
+            } else if abs(worldCX + 34) < 10 && abs(worldCZ + 20) < 10 {
                 heroLandmark = "landmark-hotel"
-            } else if abs(worldCX - 97) < 12 && abs(worldCZ + 20) < 12 {
+            } else if abs(worldCX - 142) < 10 && abs(worldCZ + 20) < 10 {
                 heroLandmark = "landmark-cinema"
-            } else if abs(worldCX + 98) < 12 && abs(worldCZ + 20) < 12 {
+            } else if abs(worldCX + 100) < 10 && abs(worldCZ + 20) < 10 {
                 heroLandmark = "landmark-dealership"
-            } else if abs(worldCX - 97) < 12 && abs(worldCZ - 43) < 12 {
+            } else if abs(worldCX - 142) < 10 && abs(worldCZ - 44) < 10 {
                 heroLandmark = "landmark-casino-resort"
-            } else if abs(worldCX + 98) < 12 && abs(worldCZ - 43) < 12 {
+            } else if abs(worldCX + 100) < 10 && abs(worldCZ - 44) < 10 {
                 heroLandmark = "landmark-museum"
-            } else if abs(worldCX + 179) < 14 && abs(worldCZ + 20) < 12 {
+            } else if abs(worldCX + 180) < 10 && abs(worldCZ + 20) < 10 {
                 heroLandmark = "landmark-luxury-gym"
-            } else if abs(worldCX - 179) < 14 && abs(worldCZ + 20) < 12 {
+            } else if abs(worldCX - 209) < 10 && abs(worldCZ + 20) < 10 {
                 heroLandmark = "landmark-spa-bathhouse"
             } else {
                 heroLandmark = nil
@@ -267,6 +415,7 @@ enum VenueBuilder {
                     into: holder,
                     at: SIMD3<Float>(cx, 0, cz),
                     yaw: yaw,
+                    fitFootprint: safeFootprint,
                     replacing: [])
                 return
             }
@@ -290,10 +439,11 @@ enum VenueBuilder {
             }
 
             let maxCount = full ? 3 : 2
-            let count = max(1, min(maxCount, Int((width / 13.0).rounded(.down))))
+            let count = max(1, min(maxCount, Int((width / 14.0).rounded(.down))))
             let spacing = width / Float(count)
             let startX = (lot.minX - origin.x) + spacing * 0.5
             let lotSeed = Int(worldCX * 31) ^ Int(worldCZ * 131)
+            let slotBox = SIMD2<Float>(max(8, spacing - 1.2), safeFootprint.y)
             for i in 0..<count {
                 guard let pick = catalog.pick(from: pool, seed: lotSeed &+ i * 977) else { continue }
                 let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
@@ -302,6 +452,7 @@ enum VenueBuilder {
                     into: holder,
                     at: pos,
                     yaw: yaw,
+                    fitFootprint: slotBox,
                     replacing: [])
             }
             return
@@ -374,7 +525,7 @@ enum VenueBuilder {
         var x = origin.x + 10
         while x < origin.x + CityMap.chunkSize {
             if !isNearCrossStreet(x, margin: 10.5) {
-                for zOff: Float in [3.4, 17.6, -93, 95, 147] {
+                for zOff: Float in [3.4, 17.6, -101.2, 86.8, 138.8] {
                     let world = SIMD3<Float>(x, 0, zOff)
                     guard contains(origin: origin, x: world.x, z: world.z)
                     else { continue }
@@ -418,20 +569,31 @@ enum VenueBuilder {
             x += 18
         }
 
-        // Place hedge planter walls flush against building frontage (never floating in sidewalk).
+        // Place hedge planter walls flush against building frontage, leaving every landmark doorway and Palms Park wide open.
         if hasHedge {
+            let northDoorXs: [Float] = [-180, -100, -34, -3, 62, 142, 209]
+            let southDoorXs: [Float] = [-100, 142]
             var hx = origin.x + 4
             while hx < origin.x + CityMap.chunkSize {
                 if abs(hx) > 18 && !isNearCrossStreet(hx, margin: 12.0) {
-                    for (hz, yaw): (Float, Float) in [(-9.1, 0), (24.4, Float.pi)] {
-                        if contains(origin: origin, x: hx, z: hz) {
-                            upgradeWithUSDZ(
-                                named: "city-hedge-wall",
-                                into: holder,
-                                at: SIMD3<Float>(hx - origin.x, 0, hz - origin.z),
-                                yaw: yaw,
-                                replacing: [])
-                        }
+                    let nearNorthDoor = northDoorXs.contains { abs(hx - $0) < 8.5 }
+                    if !nearNorthDoor && contains(origin: origin, x: hx, z: -9.3) {
+                        upgradeWithUSDZ(
+                            named: "city-hedge-wall",
+                            into: holder,
+                            at: SIMD3<Float>(hx - origin.x, 0, -9.3 - origin.z),
+                            yaw: 0,
+                            replacing: [])
+                    }
+                    let inParkOpening = hx > -56 && hx < 60
+                    let nearSouthDoor = southDoorXs.contains { abs(hx - $0) < 8.5 }
+                    if !inParkOpening && !nearSouthDoor && contains(origin: origin, x: hx, z: 31.1) {
+                        upgradeWithUSDZ(
+                            named: "city-hedge-wall",
+                            into: holder,
+                            at: SIMD3<Float>(hx - origin.x, 0, 31.1 - origin.z),
+                            yaw: Float.pi,
+                            replacing: [])
                     }
                 }
                 hx += 8
@@ -457,11 +619,11 @@ enum VenueBuilder {
             }
         }
 
-        // Bus shelters along Velvet Strip (when bundled).
+        // Bus shelters neatly along the curb strip (clear of showroom signs and pedestrian paths).
         if hasBusStop {
             for (bsx, bsz, yaw): (Float, Float, Float) in [
-                (38, 19.2, Float.pi), (-38, 19.2, Float.pi),
-                (86, 2.2, 0), (-86, 2.2, 0),
+                (134, 18.4, Float.pi), (-162, 18.4, Float.pi),
+                (86, 2.4, 0), (-86, 2.4, 0),
             ] {
                 if contains(origin: origin, x: bsx, z: bsz) {
                     upgradeWithUSDZ(
@@ -476,10 +638,10 @@ enum VenueBuilder {
 
         if hasBillboard {
             for (bx, bz, yaw): (Float, Float, Float) in [
-                (44, 24.5, -Float.pi * 0.72),
-                (-44, 24.5, Float.pi * 0.72),
-                (118, -3.5, -Float.pi * 0.28),
-                (-118, -3.5, Float.pi * 0.28),
+                (76, 30.8, -Float.pi * 0.72),
+                (-78, 30.8, Float.pi * 0.72),
+                (120, -9.5, -Float.pi * 0.28),
+                (-120, -9.5, Float.pi * 0.28),
             ] {
                 if contains(origin: origin, x: bx, z: bz) {
                     upgradeWithUSDZ(
@@ -804,15 +966,15 @@ enum VenueBuilder {
         bank: CityMeshBank
     ) {
         let signs: [(title: String, pos: SIMD3<Float>, yaw: Float, pink: Bool)] = [
-            ("VELVET CLUB", SIMD3<Float>(0, 4.9, -8.2), 0, true),
-            ("VELVET MALL", SIMD3<Float>(48, 5.2, -9.6), 0, false),
-            ("ROYAL HOTEL", SIMD3<Float>(-49, 5.2, -9.6), 0, false),
-            ("VELVET CINEMA", SIMD3<Float>(97, 5.2, -9.6), 0, true),
-            ("AUTO LUXE", SIMD3<Float>(-98, 5.2, -9.6), 0, false),
-            ("VELVET CASINO", SIMD3<Float>(97, 5.2, 31.6), Float.pi, true),
-            ("VELVET MUSEUM", SIMD3<Float>(-98, 5.2, 31.6), Float.pi, false),
-            ("VELVET GYM", SIMD3<Float>(-179, 5.2, -9.6), 0, false),
-            ("VELVET SPA", SIMD3<Float>(179, 5.2, -9.6), 0, true),
+            ("VELVET CLUB", SIMD3<Float>(-3, 4.9, -9.6), 0, true),
+            ("VELVET MALL", SIMD3<Float>(62, 5.2, -9.6), 0, false),
+            ("ROYAL HOTEL", SIMD3<Float>(-34, 5.2, -9.6), 0, false),
+            ("VELVET CINEMA", SIMD3<Float>(142, 5.2, -9.6), 0, true),
+            ("AUTO LUXE", SIMD3<Float>(-100, 5.2, -9.6), 0, false),
+            ("VELVET CASINO", SIMD3<Float>(142, 5.2, 31.6), Float.pi, true),
+            ("VELVET MUSEUM", SIMD3<Float>(-100, 5.2, 31.6), Float.pi, false),
+            ("VELVET GYM", SIMD3<Float>(-180, 5.2, -9.6), 0, false),
+            ("VELVET SPA", SIMD3<Float>(209, 5.2, -9.6), 0, true),
             ("PALMS PLAZA", SIMD3<Float>(4, 4.4, 36.2), Float.pi, false),
             ("SUNSET CAFE", SIMD3<Float>(-52, 4.4, -124.0), 0, false),
             ("VELVET BISTRO", SIMD3<Float>(4, 4.4, -131.5), 0, true),
@@ -958,6 +1120,7 @@ enum VenueBuilder {
         into holder: Entity,
         at local: SIMD3<Float>,
         yaw: Float = 0,
+        fitFootprint: SIMD2<Float>? = nil,
         replacing fallbacks: [Entity]
     ) {
         guard CityAssetCatalog.shared.exists(assetName) else {
@@ -967,7 +1130,22 @@ enum VenueBuilder {
             guard holder.parent != nil,
                   let clone = await AssetLoader.loadRigidClone(named: assetName),
                   holder.parent != nil else { return }
-            clone.position = local
+            var placed = local
+            if let limit = fitFootprint {
+                let b = clone.visualBounds(relativeTo: nil)
+                let ex = b.extents.x
+                let ez = b.extents.z
+                if ex.isFinite && ez.isFinite && ex > 0.05 && ez > 0.05 {
+                    if ex > limit.x || ez > limit.y {
+                        let s = max(0.35, min(1.0, min(limit.x / ex, limit.y / ez)))
+                        clone.scale *= s
+                        if b.min.y.isFinite { placed.y -= b.min.y * s }
+                    } else if b.min.y.isFinite && abs(b.min.y) > 0.02 {
+                        placed.y -= b.min.y
+                    }
+                }
+            }
+            clone.position = placed
             clone.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
             holder.addChild(clone)
             for item in fallbacks {
