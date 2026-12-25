@@ -37,7 +37,11 @@ final class CitySkyLife {
     private var mainRotor: Entity?
     private var tailRotor: Entity?
     private var navLight: ModelEntity?
+    private var blimpHolder: Entity?
+    private var jetHolder: Entity?
     private var heliAngle: Float = 0.4
+    private var blimpAngle: Float = 2.1
+    private var jetProgress: Float = 0
     private var elapsed: Float = 0
     private var built = false
 
@@ -54,6 +58,7 @@ final class CitySkyLife {
             built = true
             buildBirdFlocks()
             buildHelicopter()
+            buildBlimpAndJet()
         }
         root.isEnabled = true
     }
@@ -115,6 +120,25 @@ final class CitySkyLife {
                 let blinkOn = (elapsed.truncatingRemainder(dividingBy: 1.1)) < 0.22
                 light.isEnabled = blinkOn
             }
+        }
+
+        // Slow-drifting neon blimp high over downtown
+        if let blimp = blimpHolder {
+            blimpAngle += dt * 0.022
+            let bx = cos(blimpAngle) * 145
+            let bz = -45 + sin(blimpAngle) * 95
+            blimp.position = SIMD3<Float>(bx, 74 + sin(elapsed * 0.35) * 1.8, bz)
+            let dx = -sin(blimpAngle) * 145
+            let dz = cos(blimpAngle) * 95
+            blimp.orientation = simd_quatf(angle: atan2(dx, dz), axis: SIMD3<Float>(0, 1, 0))
+        }
+
+        // High-altitude executive jet flyover along the sunset horizon
+        if let jet = jetHolder {
+            jetProgress = (jetProgress + dt * 22).truncatingRemainder(dividingBy: 560)
+            let jx = -280 + jetProgress
+            jet.position = SIMD3<Float>(jx, 96, -120)
+            jet.orientation = simd_quatf(angle: Float.pi * 0.5, axis: SIMD3<Float>(0, 1, 0))
         }
     }
 
@@ -277,14 +301,49 @@ final class CitySkyLife {
         holder.addChild(beacon)
         navLight = beacon
 
-        // Auto-upgrade to real 3D USDZ helicopter if bundled later
-        if Bundle.main.url(forResource: "city-helicopter", withExtension: "usdz") != nil {
+        // Auto-upgrade to real 3D USDZ helicopter if bundled
+        let heliName = CityAssetCatalog.shared.exists("sky-vip-heli")
+            ? "sky-vip-heli" : "city-helicopter"
+        if CityAssetCatalog.shared.exists(heliName) {
             Task { @MainActor in
                 guard holder.parent != nil,
-                      let clone = await AssetLoader.loadRigidClone(named: "city-helicopter"),
+                      let clone = await AssetLoader.loadRigidClone(named: heliName),
                       holder.parent != nil else { return }
                 holder.addChild(clone)
                 for item in fallbacks { item.removeFromParent() }
+            }
+        }
+    }
+
+    private func buildBlimpAndJet() {
+        let catalog = CityAssetCatalog.shared
+        let blimpAsset = catalog.exists("sky-blimp-neon") ? "sky-blimp-neon"
+            : (catalog.exists("sky-blimp") ? "sky-blimp" : nil)
+        if let blimpAsset {
+            let holder = Entity()
+            holder.name = "citySkyBlimp"
+            root.addChild(holder)
+            blimpHolder = holder
+            Task { @MainActor in
+                guard holder.parent != nil,
+                      let clone = await AssetLoader.loadRigidClone(named: blimpAsset),
+                      holder.parent != nil else { return }
+                holder.addChild(clone)
+            }
+        }
+
+        let jetAsset = catalog.exists("sky-bizjet-g650") ? "sky-bizjet-g650"
+            : (catalog.exists("city-airplane") ? "city-airplane" : nil)
+        if let jetAsset {
+            let holder = Entity()
+            holder.name = "citySkyJet"
+            root.addChild(holder)
+            jetHolder = holder
+            Task { @MainActor in
+                guard holder.parent != nil,
+                      let clone = await AssetLoader.loadRigidClone(named: jetAsset),
+                      holder.parent != nil else { return }
+                holder.addChild(clone)
             }
         }
     }

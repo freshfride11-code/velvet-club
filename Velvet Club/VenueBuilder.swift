@@ -208,32 +208,11 @@ enum VenueBuilder {
         let cx = (lot.minX + lot.maxX) * 0.5 - origin.x
         let cz = (lot.minZ + lot.maxZ) * 0.5 - origin.z
 
-        let has3DBuildings =
-            Bundle.main.url(forResource: "city-building-a", withExtension: "usdz") != nil
-            && Bundle.main.url(forResource: "city-building-b", withExtension: "usdz") != nil
-            && Bundle.main.url(forResource: "city-building-c", withExtension: "usdz") != nil
-
-        if has3DBuildings {
+        let catalog = CityAssetCatalog.shared
+        if !catalog.buildings.isEmpty || !catalog.shops.isEmpty {
             let yaw: Float = (lot.minZ + lot.maxZ) * 0.5 < 0 ? 0 : Float.pi
-            let photorealBuildings: [String] = [
-                "city-building-d", "city-building-e",
-                "city-building-f", "city-building-g", "city-building-h",
-                "city-building-i", "city-building-j", "city-building-k",
-                "city-building-l", "city-building-m", "city-building-n", "city-building-o",
-                "shop-boutique", "shop-jewelry", "shop-lounge", "shop-bakery",
-                "shop-gym", "shop-music", "shop-mart", "shop-salon", "shop-bank"
-            ].filter {
-                Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
-            }
-            let skyscrapers: [String] = [
-                "city-skyscraper-a", "city-skyscraper-b", "city-skyscraper-c",
-                "city-skyscraper-d", "city-skyscraper-e", "city-skyscraper-f",
-                "city-skyscraper-g", "city-skyscraper-h", "city-skyscraper-i"
-            ].filter {
-                Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
-            }
             if lot.style == .club {
-                if Bundle.main.url(forResource: "landmark-velvet-club", withExtension: "usdz") != nil {
+                if catalog.exists("landmark-velvet-club") {
                     upgradeWithUSDZ(
                         named: "landmark-velvet-club",
                         into: holder,
@@ -241,8 +220,8 @@ enum VenueBuilder {
                         yaw: yaw,
                         replacing: [])
                 } else {
-                    let leftPick = photorealBuildings.first ?? "city-building-a"
-                    let rightPick = photorealBuildings.last ?? "city-building-b"
+                    let leftPick = catalog.buildings.first ?? "city-building-d"
+                    let rightPick = catalog.buildings.last ?? "city-building-e"
                     let picks = [leftPick, "city-building-c", rightPick]
                     let spacing = width / Float(picks.count)
                     let startX = (lot.minX - origin.x) + spacing * 0.5
@@ -259,7 +238,7 @@ enum VenueBuilder {
                 return
             }
 
-            // Hero landmark overrides by district lot position (auto-activate when pushed).
+            // Hero enterable & signature landmarks positioned along Velvet Strip & districts
             let worldCX = (lot.minX + lot.maxX) * 0.5
             let worldCZ = (lot.minZ + lot.maxZ) * 0.5
             let heroLandmark: String?
@@ -272,12 +251,17 @@ enum VenueBuilder {
             } else if abs(worldCX + 98) < 12 && abs(worldCZ + 20) < 12 {
                 heroLandmark = "landmark-dealership"
             } else if abs(worldCX - 97) < 12 && abs(worldCZ - 43) < 12 {
-                heroLandmark = "landmark-gas-station"
+                heroLandmark = "landmark-casino-resort"
+            } else if abs(worldCX + 98) < 12 && abs(worldCZ - 43) < 12 {
+                heroLandmark = "landmark-museum"
+            } else if abs(worldCX + 179) < 14 && abs(worldCZ + 20) < 12 {
+                heroLandmark = "landmark-luxury-gym"
+            } else if abs(worldCX - 179) < 14 && abs(worldCZ + 20) < 12 {
+                heroLandmark = "landmark-spa-bathhouse"
             } else {
                 heroLandmark = nil
             }
-            if let heroLandmark,
-               Bundle.main.url(forResource: heroLandmark, withExtension: "usdz") != nil {
+            if let heroLandmark, catalog.exists(heroLandmark) {
                 upgradeWithUSDZ(
                     named: heroLandmark,
                     into: holder,
@@ -287,32 +271,31 @@ enum VenueBuilder {
                 return
             }
 
-            let variants: [String]
+            // Zero-repetition district pools drawn dynamically from all 700+ bundled USDZs
+            let pool: [String]
             switch lot.style {
             case .downtown:
-                variants = skyscrapers.isEmpty
-                    ? ["city-building-c", "city-building-b"]
-                    : skyscrapers
+                pool = catalog.skyscrapers.isEmpty ? catalog.buildings : catalog.skyscrapers
             case .brick, .venue:
-                variants = photorealBuildings.isEmpty
-                    ? ["city-building-b", "city-building-a"]
-                    : photorealBuildings
+                let combined = catalog.shops + catalog.buildings
+                pool = combined.isEmpty ? catalog.buildings : combined
             default:
-                if !photorealBuildings.isEmpty {
-                    let condo: [String] = Bundle.main.url(forResource: "city-skyscraper-c", withExtension: "usdz") != nil
-                        ? ["city-skyscraper-c"] : []
-                    variants = photorealBuildings + condo
+                if worldCZ > 105 && !catalog.villas.isEmpty {
+                    pool = catalog.villas + catalog.buildings
+                } else if worldCX < -150 && worldCZ < -40 && !catalog.campuses.isEmpty {
+                    pool = catalog.campuses + catalog.buildings
                 } else {
-                    variants = ["city-building-a", "city-building-b", "city-building-c"]
+                    pool = catalog.shops + catalog.buildings
                 }
             }
+
             let maxCount = full ? 3 : 2
             let count = max(1, min(maxCount, Int((width / 13.0).rounded(.down))))
             let spacing = width / Float(count)
             let startX = (lot.minX - origin.x) + spacing * 0.5
-            let baseIndex = abs(Int(lot.minX) + Int(lot.minZ))
+            let lotSeed = Int(worldCX * 31) ^ Int(worldCZ * 131)
             for i in 0..<count {
-                let pick = variants[(baseIndex + i) % variants.count]
+                guard let pick = catalog.pick(from: pool, seed: lotSeed &+ i * 977) else { continue }
                 let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
                 upgradeWithUSDZ(
                     named: pick,
@@ -527,30 +510,56 @@ enum VenueBuilder {
         else { return }
         let local = SIMD3<Float>(
             centre.x - origin.x, 0, centre.z - origin.z)
+        let catalog = CityAssetCatalog.shared
+
         holder.addChild(bank.entity(
             mesh: bank.plane(width: 18, depth: 4.2),
             material: bank.sidewalk,
             at: SIMD3<Float>(local.x, 0.03, local.z - 18),
             name: "parkPath"))
-        holder.addChild(bank.entity(
-            mesh: bank.cylinder(height: 0.5, radius: 3.1),
-            material: bank.plazaStone,
-            at: SIMD3<Float>(local.x, 0.25, local.z),
-            name: "fountainBasin"))
-        holder.addChild(bank.entity(
-            mesh: bank.cylinder(height: 0.16, radius: 2.4),
-            material: bank.water,
-            at: SIMD3<Float>(local.x, 0.52, local.z),
-            name: "fountainWater"))
-        holder.addChild(bank.entity(
-            mesh: bank.cylinder(height: 1.5, radius: 0.2),
-            material: bank.metal,
-            at: SIMD3<Float>(local.x, 1.15, local.z),
-            name: "fountainSpout"))
+
+        if catalog.exists("landmark-fountain") {
+            upgradeWithUSDZ(
+                named: "landmark-fountain",
+                into: holder,
+                at: local,
+                replacing: [])
+        } else {
+            holder.addChild(bank.entity(
+                mesh: bank.cylinder(height: 0.5, radius: 3.1),
+                material: bank.plazaStone,
+                at: SIMD3<Float>(local.x, 0.25, local.z),
+                name: "fountainBasin"))
+            holder.addChild(bank.entity(
+                mesh: bank.cylinder(height: 0.16, radius: 2.4),
+                material: bank.water,
+                at: SIMD3<Float>(local.x, 0.52, local.z),
+                name: "fountainWater"))
+        }
+
+        // Real 3D park landmarks: gazebo, statue, pergola, streetball court
+        for (asset, dx, dz, yaw): (String, Float, Float, Float) in [
+            ("landmark-gazebo", -22, 14, 0),
+            ("landmark-statue", 0, -18, 0),
+            ("park-pergola", 20, -12, Float.pi * 0.5),
+            ("park-basketball-court", 22, 18, 0),
+            ("park-tree-banyan", -24, -14, 0.7),
+            ("park-tree-jacaranda", 16, -20, 1.2),
+            ("park-tree-jacaranda", -16, 22, 2.5),
+        ] {
+            if catalog.exists(asset) {
+                upgradeWithUSDZ(
+                    named: asset,
+                    into: holder,
+                    at: SIMD3<Float>(local.x + dx, 0, local.z + dz),
+                    yaw: yaw,
+                    replacing: [])
+            }
+        }
+
         for offset: SIMD2<Float> in [
             SIMD2<Float>(-16, -16), SIMD2<Float>(16, -16),
             SIMD2<Float>(-16, 16), SIMD2<Float>(16, 16),
-            SIMD2<Float>(-22, 0), SIMD2<Float>(22, 0)
         ] {
             addPalm(
                 to: holder, origin: origin,
@@ -578,6 +587,7 @@ enum VenueBuilder {
         let court = CityMap.diningCourt
         guard contains(origin: origin, x: court.centreX, z: court.centreZ)
         else { return }
+        let catalog = CityAssetCatalog.shared
         holder.addChild(bank.entity(
             mesh: bank.plane(width: court.width - 4, depth: court.depth - 4),
             material: bank.plazaStone,
@@ -585,20 +595,21 @@ enum VenueBuilder {
                 court.centreX - origin.x, 0.03,
                 court.centreZ - origin.z),
             name: "diningCourtPad"))
+
+        let tableAsset = catalog.exists("prop-umbrella-table") ? "prop-umbrella-table"
+            : (catalog.exists("city-cafe-table") ? "city-cafe-table" : nil)
         let tables: [SIMD2<Float>] = [
             SIMD2<Float>(-18, -118), SIMD2<Float>(-8, -118),
             SIMD2<Float>(18, -118), SIMD2<Float>(28, -118),
             SIMD2<Float>(4, -122)
         ]
-        let hasCafeTable =
-            Bundle.main.url(forResource: "city-cafe-table", withExtension: "usdz") != nil
         for table in tables {
             guard contains(origin: origin, x: table.x, z: table.y)
             else { continue }
             let local = SIMD3<Float>(table.x - origin.x, 0, table.y - origin.z)
-            if hasCafeTable {
+            if let tableAsset {
                 upgradeWithUSDZ(
-                    named: "city-cafe-table",
+                    named: tableAsset,
                     into: holder,
                     at: local,
                     replacing: [])
@@ -610,13 +621,25 @@ enum VenueBuilder {
                     name: "patioTable"))
             }
         }
-        holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(22, 0.12, 8)),
-            material: bank.pergola,
-            at: SIMD3<Float>(
-                court.centreX - origin.x, 3.1,
-                court.centreZ - origin.z),
-            name: "shadePergola"))
+        if catalog.exists("prop-food-truck") {
+            let fx: Float = -32
+            let fz: Float = -114
+            if contains(origin: origin, x: fx, z: fz) {
+                upgradeWithUSDZ(
+                    named: "prop-food-truck",
+                    into: holder,
+                    at: SIMD3<Float>(fx - origin.x, 0, fz - origin.z),
+                    yaw: 0.35,
+                    replacing: [])
+            }
+        }
+        if catalog.exists("park-pergola") {
+            upgradeWithUSDZ(
+                named: "park-pergola",
+                into: holder,
+                at: SIMD3<Float>(court.centreX - origin.x, 0, court.centreZ - origin.z),
+                replacing: [])
+        }
     }
 
     private static func addVenues(
@@ -624,10 +647,22 @@ enum VenueBuilder {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
+        let catalog = CityAssetCatalog.shared
         for venue in CityMap.venues where venue.id != "arena" {
             guard contains(origin: origin,
                            x: venue.counter.x,
                            z: venue.counter.z) else { continue }
+            let shopAsset = "shop-\(venue.id)"
+            if catalog.exists(shopAsset) {
+                upgradeWithUSDZ(
+                    named: shopAsset,
+                    into: holder,
+                    at: SIMD3<Float>(
+                        venue.buildingCentre.x - origin.x, 0,
+                        venue.buildingCentre.z - origin.z),
+                    yaw: venue.yaw,
+                    replacing: [])
+            }
             let glow = venue.id == "bistro" ? bank.neonPink : bank.neonGold
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(4.6, 1.05, 1.1)),
@@ -656,26 +691,19 @@ enum VenueBuilder {
         else { return }
         let local = SIMD3<Float>(
             centre.x - origin.x, 0, centre.z - origin.z)
-        holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(54, 1.2, 8)),
-            material: bank.neonPink,
-            at: SIMD3<Float>(local.x, 18.2, local.z + 22),
-            name: "arenaMarquee"))
-        for tower: SIMD2<Float> in [
-            SIMD2<Float>(-38, -22), SIMD2<Float>(32, -22),
-            SIMD2<Float>(-38, 20), SIMD2<Float>(32, 20)
-        ] {
+        if CityAssetCatalog.shared.exists("landmark-stadium") {
+            upgradeWithUSDZ(
+                named: "landmark-stadium",
+                into: holder,
+                at: local,
+                yaw: Float.pi,
+                replacing: [])
+        } else {
             holder.addChild(bank.entity(
-                mesh: bank.cylinder(height: 18, radius: 0.32),
-                material: bank.metal,
-                at: SIMD3<Float>(local.x + tower.x, 9, local.z + tower.y),
-                name: "floodTower"))
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(2.2, 0.45, 1.0)),
-                material: bank.lampGlow,
-                at: SIMD3<Float>(
-                    local.x + tower.x, 18.1, local.z + tower.y),
-                name: "floodHead"))
+                mesh: bank.box(SIMD3<Float>(54, 1.2, 8)),
+                material: bank.neonPink,
+                at: SIMD3<Float>(local.x, 18.2, local.z + 22),
+                name: "arenaMarquee"))
         }
         holder.addChild(bank.entity(
             mesh: bank.plane(width: 72, depth: 38),
@@ -690,11 +718,30 @@ enum VenueBuilder {
         bank: CityMeshBank
     ) {
         guard contains(origin: origin, x: 0, z: -4) else { return }
+        let catalog = CityAssetCatalog.shared
         holder.addChild(bank.entity(
             mesh: bank.plane(width: 10, depth: 8),
             material: bank.redCarpet,
             at: SIMD3<Float>(-origin.x, 0.034, -4 - origin.z),
             name: "clubRedCarpet"))
+        if catalog.exists("prop-valet") {
+            upgradeWithUSDZ(
+                named: "prop-valet",
+                into: holder,
+                at: SIMD3<Float>(6.4 - origin.x, 0, -2.6 - origin.z),
+                yaw: 0,
+                replacing: [])
+        }
+        if catalog.exists("prop-velvet-ropes") {
+            for sx: Float in [-4.6, 4.6] {
+                upgradeWithUSDZ(
+                    named: "prop-velvet-ropes",
+                    into: holder,
+                    at: SIMD3<Float>(sx - origin.x, 0, -4.8 - origin.z),
+                    yaw: Float.pi * 0.5,
+                    replacing: [])
+            }
+        }
     }
 
     private static func addBeachfront(
@@ -705,12 +752,49 @@ enum VenueBuilder {
         let promenade = CityMap.promenade
         guard origin.z + CityMap.chunkSize > promenade.minZ
                 && origin.z < CityMap.ocean.maxZ else { return }
+        let catalog = CityAssetCatalog.shared
         var x = origin.x + 12
         while x < origin.x + CityMap.chunkSize {
             addPalm(
                 to: holder, origin: origin,
                 world: SIMD3<Float>(x, 0, 160), bank: bank)
-            x += 16
+            // Beach cabanas & umbrella sets along the sand
+            if catalog.exists("beach-umbrella-set") && contains(origin: origin, x: x, z: 175) {
+                upgradeWithUSDZ(
+                    named: "beach-umbrella-set",
+                    into: holder,
+                    at: SIMD3<Float>(x - origin.x, 0, 175 - origin.z),
+                    yaw: Float(abs(Int(x)) % 4) * 0.4,
+                    replacing: [])
+            }
+            x += 18
+        }
+
+        // Signature beachfront, boardwalk, harbor & ocean landmarks
+        let coastalItems: [(String, Float, Float, Float)] = [
+            ("landmark-pier", 0, 182, 0),
+            ("landmark-ferris-wheel", 38, 166, 0),
+            ("beach-lifeguard-tower", -36, 174, 0),
+            ("beach-lifeguard-tower", 78, 174, 0),
+            ("beach-tiki-bar", -18, 166, 0),
+            ("beach-cabana", -58, 174, 0),
+            ("beach-volleyball", 58, 176, 0),
+            ("harbor-lighthouse", -148, 184, 0),
+            ("harbor-clubhouse", -118, 166, 0),
+            ("landmark-yacht", -48, 202, Float.pi * 0.5),
+            ("sea-superyacht", 64, 208, -Float.pi * 0.5),
+            ("sea-sailboat", 18, 198, 0.8),
+            ("sea-ferry-boat", -104, 204, Float.pi * 0.4),
+            ("sea-cruise-ship", 150, 214, Float.pi * 0.5),
+        ]
+        for (asset, wx, wz, yaw) in coastalItems {
+            guard catalog.exists(asset), contains(origin: origin, x: wx, z: wz) else { continue }
+            upgradeWithUSDZ(
+                named: asset,
+                into: holder,
+                at: SIMD3<Float>(wx - origin.x, 0, wz - origin.z),
+                yaw: yaw,
+                replacing: [])
         }
     }
 
@@ -725,6 +809,10 @@ enum VenueBuilder {
             ("ROYAL HOTEL", SIMD3<Float>(-49, 5.2, -9.6), 0, false),
             ("VELVET CINEMA", SIMD3<Float>(97, 5.2, -9.6), 0, true),
             ("AUTO LUXE", SIMD3<Float>(-98, 5.2, -9.6), 0, false),
+            ("VELVET CASINO", SIMD3<Float>(97, 5.2, 31.6), Float.pi, true),
+            ("VELVET MUSEUM", SIMD3<Float>(-98, 5.2, 31.6), Float.pi, false),
+            ("VELVET GYM", SIMD3<Float>(-179, 5.2, -9.6), 0, false),
+            ("VELVET SPA", SIMD3<Float>(179, 5.2, -9.6), 0, true),
             ("PALMS PLAZA", SIMD3<Float>(4, 4.4, 36.2), Float.pi, false),
             ("SUNSET CAFE", SIMD3<Float>(-52, 4.4, -124.0), 0, false),
             ("VELVET BISTRO", SIMD3<Float>(4, 4.4, -131.5), 0, true),
@@ -751,7 +839,6 @@ enum VenueBuilder {
             let bounds = textMesh.bounds
             let width = max(4.2, bounds.extents.x + 1.4)
 
-            // Sleek dark obsidian backing board with gold/pink glowing 3D text
             let board = bank.entity(
                 mesh: bank.box(SIMD3<Float>(width, 1.18, 0.16)),
                 material: bank.railing,
@@ -779,10 +866,9 @@ enum VenueBuilder {
     ) {
         let local = SIMD3<Float>(
             world.x - origin.x, 0, world.z - origin.z)
-        let lampAsset = Bundle.main.url(forResource: "city-lamp-banner", withExtension: "usdz") != nil
-            ? "city-lamp-banner"
-            : "city-lamp"
-        if Bundle.main.url(forResource: lampAsset, withExtension: "usdz") != nil {
+        let catalog = CityAssetCatalog.shared
+        let lampAsset = catalog.exists("city-lamp-banner") ? "city-lamp-banner" : "city-lamp"
+        if catalog.exists(lampAsset) {
             upgradeWithUSDZ(
                 named: lampAsset,
                 into: holder,
@@ -814,10 +900,11 @@ enum VenueBuilder {
         guard contains(origin: origin, x: world.x, z: world.z) else { return }
         let localX = world.x - origin.x
         let localZ = world.z - origin.z
-        let palmAsset = Bundle.main.url(forResource: "city-palm-tall", withExtension: "usdz") != nil
-            ? "city-palm-tall"
-            : "city-palm"
-        if Bundle.main.url(forResource: palmAsset, withExtension: "usdz") != nil {
+        let catalog = CityAssetCatalog.shared
+        let seed = Int(world.x * 19) ^ Int(world.z * 37)
+        let palmAsset = catalog.pick(from: catalog.parkPalms, seed: seed)
+            ?? (catalog.exists("city-palm-tall") ? "city-palm-tall" : "city-palm")
+        if catalog.exists(palmAsset) {
             upgradeWithUSDZ(
                 named: palmAsset,
                 into: holder,
@@ -848,17 +935,22 @@ enum VenueBuilder {
     ) {
         guard contains(origin: origin, x: world.x, z: world.z) else { return }
         let local = SIMD3<Float>(world.x - origin.x, 0, world.z - origin.z)
+        let catalog = CityAssetCatalog.shared
+        let benchAsset = catalog.exists("prop-bench-modern") ? "prop-bench-modern" : "city-bench"
+        if catalog.exists(benchAsset) {
+            upgradeWithUSDZ(
+                named: benchAsset,
+                into: holder,
+                at: local,
+                replacing: [])
+            return
+        }
         let fallback = bank.entity(
             mesh: bank.box(SIMD3<Float>(1.8, 0.38, 0.48)),
             material: bank.bark,
             at: SIMD3<Float>(local.x, 0.22, local.z),
             name: "plazaBench")
         holder.addChild(fallback)
-        upgradeWithUSDZ(
-            named: "city-bench",
-            into: holder,
-            at: local,
-            replacing: [fallback])
     }
 
     private static func upgradeWithUSDZ(
@@ -868,7 +960,7 @@ enum VenueBuilder {
         yaw: Float = 0,
         replacing fallbacks: [Entity]
     ) {
-        guard Bundle.main.url(forResource: assetName, withExtension: "usdz") != nil else {
+        guard CityAssetCatalog.shared.exists(assetName) else {
             return
         }
         Task { @MainActor in

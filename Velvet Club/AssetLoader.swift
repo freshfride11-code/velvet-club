@@ -96,29 +96,56 @@ enum AssetLoader {
     private static var venueCacheOrder: [String] = []
     private static let maxCachedVenues = 3
 
-    /// Rigid car prototypes, parsed once per street visit.
-    /// RealityKit can clone non-skinned meshes, so traffic,
-    /// parked, showroom and owned cars share one parse per
-    /// kind instead of decoding the same USDZ up to six times.
+    /// LRU-bounded rigid building/prop prototypes so streaming
+    /// across 700+ unique USDZ assets stays flat in RAM on iPhone.
+    private static var rigidCacheOrder: [String] = []
+    private static let maxCachedRigids = 42
+    private static var inFlightRigidLoads: [String: Task<Entity?, Never>] = [:]
+    private static var activeRigidParses = 0
+    private static let maxConcurrentRigidParses = 3
+    private static var rigidWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Rigid car prototypes, parsed once per street visit, LRU-capped.
     private static var carPrototypes: [String: Entity] = [:]
+    private static var carCacheOrder: [String] = []
+    private static let maxCachedCars = 18
 
     static var cachedPrototypeCount: Int {
         rigPrototypes.count + rigidPrototypes.count
             + venuePrototypes.count + carPrototypes.count
     }
 
-    /// Loads one USDZ from the bundle root. Entity loading is
-    /// asynchronous in RealityKit. Returns nil when the file is
-    /// absent or RealityKit cannot parse it.
+    private static func acquireRigidParseSlot() async {
+        if activeRigidParses < maxConcurrentRigidParses {
+            activeRigidParses += 1
+            return
+        }
+        await withCheckedContinuation { continuation in
+            rigidWaiters.append(continuation)
+        }
+    }
+
+    private static func releaseRigidParseSlot() {
+        if !rigidWaiters.isEmpty {
+            let next = rigidWaiters.removeFirst()
+            next.resume()
+        } else {
+            activeRigidParses = max(0, activeRigidParses - 1)
+        }
+    }
+
+    /// Loads one USDZ from the bundle root or Assets3D folder.
+    /// Entity loading is asynchronous in RealityKit. Returns nil
+    /// when the file is absent or RealityKit cannot parse it.
     static func load(named name: String) async -> Entity? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "usdz") else {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "usdz")
+                ?? Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "Assets3D") else {
             return nil
         }
         do {
             let entity = try await Entity(contentsOf: url)
-            // Yield after every USDZ parse so the render
-            // loop and Metal reclaim keep up.
-            try? await Task.sleep(nanoseconds: 48_000_000)
+            // Brief yield so the render loop and Metal reclaim keep up.
+            try? await Task.sleep(nanoseconds: 24_000_000)
             return entity
         } catch {
             return nil
@@ -165,30 +192,71 @@ enum AssetLoader {
 
     /// Walk, dance, sit and signwalk: parse once per file,
     /// clone a self-contained skinned entity per character.
-    /// The clone keeps the mesh, skeleton and clip that
-    /// shipped together, which is the playback path iOS
-    /// RealityKit actually animates.
     static func loadClipClone(named name: String) async -> Entity? {
         await loadRigClone(named: name)
     }
 
-    /// Rigid props and signs: parse once, clone per instance.
+    /// Rigid props, buildings, and landmarks: deduplicated,
+    /// concurrency-throttled (max 3 parses at once), and LRU-capped
+    /// so streaming 700+ unique USDZ assets stays crash-free at 60 FPS.
     static func loadRigidClone(named name: String) async -> Entity? {
         if let prototype = rigidPrototypes[name] {
+            rigidCacheOrder.removeAll { $0 == name }
+            rigidCacheOrder.append(name)
             return prototype.clone(recursive: true)
         }
-        guard let loaded = await load(named: name) else { return nil }
-        rigidPrototypes[name] = loaded
-        return loaded.clone(recursive: true)
+        if let existing = inFlightRigidLoads[name] {
+            guard let proto = await existing.value else { return nil }
+            return proto.clone(recursive: true)
+        }
+        let task = Task<Entity?, Never> { @MainActor in
+            await acquireRigidParseSlot()
+            defer { releaseRigidParseSlot() }
+            if let cached = rigidPrototypes[name] {
+                return cached
+            }
+            let available = MemoryBudget.availableMemoryMB()
+            if available > 0 && available < Double(MemoryBudget.availableFloorMB + 60) {
+                // Shed oldest cached rigid prototypes before parsing a new one under memory pressure.
+                while rigidCacheOrder.count > 12 {
+                    let oldest = rigidCacheOrder.removeFirst()
+                    rigidPrototypes[oldest] = nil
+                }
+            }
+            guard let loaded = await load(named: name) else { return nil }
+            rigidPrototypes[name] = loaded
+            rigidCacheOrder.removeAll { $0 == name }
+            rigidCacheOrder.append(name)
+            while rigidCacheOrder.count > maxCachedRigids {
+                let oldest = rigidCacheOrder.removeFirst()
+                rigidPrototypes[oldest] = nil
+            }
+            return loaded
+        }
+        inFlightRigidLoads[name] = task
+        let result = await task.value
+        inFlightRigidLoads[name] = nil
+        return result?.clone(recursive: true)
     }
 
     static func loadCarInstance(named name: String) async -> Entity? {
         if let prototype = carPrototypes[name] {
+            carCacheOrder.removeAll { $0 == name }
+            carCacheOrder.append(name)
             return prototype.clone(recursive: true)
         }
-        guard let loaded = await load(named: name) else { return nil }
+        await acquireRigidParseSlot()
+        let loaded = await load(named: name)
+        releaseRigidParseSlot()
+        guard let loaded else { return nil }
         groundCar(loaded, assetName: name)
         carPrototypes[name] = loaded
+        carCacheOrder.removeAll { $0 == name }
+        carCacheOrder.append(name)
+        while carCacheOrder.count > maxCachedCars {
+            let oldest = carCacheOrder.removeFirst()
+            carPrototypes[oldest] = nil
+        }
         return loaded.clone(recursive: true)
     }
 
@@ -212,10 +280,16 @@ enum AssetLoader {
         entity.position.y -= bounds.min.y
     }
 
-    /// Drops rigid car prototypes. Isolated to the main
-    /// actor because the cache stores RealityKit entities.
+    /// Drops rigid car prototypes.
     static func purgeCarCache() {
         carPrototypes.removeAll()
+        carCacheOrder.removeAll()
+    }
+
+    /// Drops rigid city building/prop prototypes when leaving the street.
+    static func purgeRigidCache() {
+        rigidPrototypes.removeAll()
+        rigidCacheOrder.removeAll()
     }
 
     /// Drops optional clip, venue and prop prototypes after a
@@ -235,16 +309,20 @@ enum AssetLoader {
         venuePrototypes.removeAll()
         venueCacheOrder.removeAll()
         rigidPrototypes.removeAll()
+        rigidCacheOrder.removeAll()
         carPrototypes.removeAll()
+        carCacheOrder.removeAll()
     }
 
     /// Clears every in-memory prototype cache (used by Clear Cache).
     static func purgeAllCaches() {
         rigPrototypes.removeAll()
         rigidPrototypes.removeAll()
+        rigidCacheOrder.removeAll()
         venuePrototypes.removeAll()
         venueCacheOrder.removeAll()
         carPrototypes.removeAll()
+        carCacheOrder.removeAll()
     }
 
     /// Plays the animation that shipped inside this entity, on

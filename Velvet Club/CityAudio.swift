@@ -280,9 +280,24 @@ final class CityAudio: @unchecked Sendable {
         case .club:
             cityBase = 0.04
             clubTarget = 0.55
-        case .boutique, .apartment:
-            cityBase = 0.10
+        case .boutique, .apartment, .dealership, .museum, .spa:
+            cityBase = 0.08
             clubTarget = 0
+        case .mall, .hotel, .gym:
+            cityBase = 0.08
+            murmurTarget = 0.22
+        case .cafe, .bistro, .burger:
+            cityBase = 0.08
+            diningTarget = 0.26
+            murmurTarget = 0.14
+        case .cinema, .casino:
+            cityBase = 0.04
+            clubTarget = 0.12
+            murmurTarget = 0.16
+        case .arena:
+            cityBase = 0.06
+            stadiumTarget = 0.34
+            clubTarget = 0.22
         case .chapel:
             cityBase = 0.07
             clubTarget = 0

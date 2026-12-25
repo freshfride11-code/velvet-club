@@ -335,6 +335,7 @@ final class CityChunkStreamer {
         lastGlowBucket = -1
         root.isEnabled = false
         attached = false
+        AssetLoader.purgeRigidCache()
     }
 
     /// Call once per frame on the street. Loads or
@@ -947,30 +948,44 @@ final class CityChunkStreamer {
     private func makeSkyline() -> Entity {
         let holder = Entity()
         holder.name = "citySkyline"
-        let skyscrapers: [String] = ["city-skyscraper-a", "city-skyscraper-b", "city-skyscraper-c"].filter {
-            Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
-        }
+        let catalog = CityAssetCatalog.shared
+        let skyscrapers = catalog.skyscrapers
         // Hero downtown clusters visible right down Velvet Strip (East & West)
-        // plus North/South horizon towers for 360-degree LA/Miami city depth.
-        let towers: [(x: Float, z: Float, yaw: Float, scale: Float, idx: Int)] = [
+        // plus North/South horizon towers — every tower picks a unique skyscraper USDZ.
+        let towers: [(x: Float, z: Float, yaw: Float, scale: Float, seed: Int, special: String?)] = [
             // East avenue hero skyline (visible looking down Velvet Strip)
-            (156, -26, 0, 1.15, 0), (176, -12, Float.pi * 0.5, 1.30, 1),
-            (198, 6, Float.pi, 1.45, 0), (174, 28, -Float.pi * 0.5, 1.18, 2),
-            (212, -22, 0, 1.25, 2), (218, 26, Float.pi, 1.20, 1),
+            (156, -26, 0, 1.12, 101, nil),
+            (176, -12, Float.pi * 0.5, 1.25, 102, "landmark-observation-tower"),
+            (198, 6, Float.pi, 1.35, 103, nil),
+            (174, 28, -Float.pi * 0.5, 1.15, 104, nil),
+            (212, -22, 0, 1.20, 105, "prop-tower-crane"),
+            (218, 26, Float.pi, 1.18, 106, nil),
             // West avenue hero skyline (visible looking opposite down Velvet Strip)
-            (-156, -26, 0, 1.18, 1), (-178, -8, Float.pi * 0.5, 1.38, 0),
-            (-198, 12, Float.pi, 1.28, 2), (-174, 30, -Float.pi * 0.5, 1.15, 1),
-            (-216, -24, 0, 1.32, 0), (-218, 24, Float.pi, 1.12, 2),
+            (-156, -26, 0, 1.15, 201, nil),
+            (-178, -8, Float.pi * 0.5, 1.32, 202, nil),
+            (-198, 12, Float.pi, 1.24, 203, nil),
+            (-174, 30, -Float.pi * 0.5, 1.14, 204, nil),
+            (-216, -24, 0, 1.28, 205, nil),
+            (-218, 24, Float.pi, 1.12, 206, nil),
             // North distant downtown skyline behind Velvet Club & Dining Row
-            (-130, -198, 0, 1.20, 1), (-68, -204, 0, 1.35, 0),
-            (-12, -206, 0, 1.48, 0), (42, -202, 0, 1.28, 2),
-            (102, -198, 0, 1.36, 1), (168, -194, 0, 1.22, 2),
+            (-130, -198, 0, 1.18, 301, nil),
+            (-68, -204, 0, 1.30, 302, nil),
+            (-12, -206, 0, 1.40, 303, "landmark-hollywood-sign"),
+            (42, -202, 0, 1.24, 304, nil),
+            (102, -198, 0, 1.32, 305, nil),
+            (168, -194, 0, 1.20, 306, nil),
             // South flank towers (clear of the ocean/beachfront view)
-            (-188, 124, Float.pi, 1.10, 2), (188, 124, Float.pi, 1.12, 1),
+            (-188, 124, Float.pi, 1.10, 401, nil),
+            (188, 124, Float.pi, 1.12, 402, nil),
         ]
         if !skyscrapers.isEmpty {
             for t in towers {
-                let pick = skyscrapers[t.idx % skyscrapers.count]
+                let pick: String
+                if let special = t.special, catalog.exists(special) {
+                    pick = special
+                } else {
+                    pick = catalog.pick(from: skyscrapers, seed: t.seed) ?? skyscrapers[0]
+                }
                 Task { @MainActor in
                     guard holder.parent != nil,
                           let clone = await AssetLoader.loadRigidClone(named: pick),
@@ -983,7 +998,6 @@ final class CityChunkStreamer {
             }
             return holder
         }
-        // Fallback only if skyscraper USDZs are absent from the bundle.
         for t in towers {
             let h: Float = 30 * t.scale
             holder.addChild(bank.entity(
