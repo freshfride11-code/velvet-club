@@ -46,7 +46,7 @@ enum RenderPolish {
             }
         }
         var ibl = ImageBasedLightComponent(source: .single(environment))
-        ibl.intensityExponent = 0.35
+        ibl.intensityExponent = 0.60
         root.components.set(ibl)
         root.components.set(
             ImageBasedLightReceiverComponent(imageBasedLight: root))

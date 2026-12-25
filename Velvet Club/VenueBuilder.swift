@@ -215,10 +215,18 @@ enum VenueBuilder {
 
         if has3DBuildings {
             let yaw: Float = (lot.minZ + lot.maxZ) * 0.5 < 0 ? 0 : Float.pi
+            let photorealBuildings = ["city-building-d", "city-building-e"].filter {
+                Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
+            }
+            let skyscrapers = ["city-skyscraper-a", "city-skyscraper-b", "city-skyscraper-c"].filter {
+                Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
+            }
             if lot.style == .club {
-                // Hero Velvet Club tower dead-center behind the red carpet,
-                // flanked by matching Art Deco boutiques.
-                let picks = ["city-building-a", "city-building-c", "city-building-b"]
+                // Hero Velvet Club marquee dead-center behind the red carpet,
+                // flanked by photoreal modern concrete/glass blocks.
+                let leftPick = photorealBuildings.first ?? "city-building-a"
+                let rightPick = photorealBuildings.last ?? "city-building-b"
+                let picks = [leftPick, "city-building-c", rightPick]
                 let spacing = width / Float(picks.count)
                 let startX = (lot.minX - origin.x) + spacing * 0.5
                 for (i, pick) in picks.enumerated() {
@@ -231,25 +239,28 @@ enum VenueBuilder {
                         replacing: [])
                 }
             } else {
-                let extraBuildings = ["city-building-d", "city-building-e"].filter {
-                    Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
-                }
-                let skyscrapers = ["city-skyscraper-a", "city-skyscraper-b", "city-skyscraper-c"].filter {
-                    Bundle.main.url(forResource: $0, withExtension: "usdz") != nil
-                }
                 let variants: [String]
                 switch lot.style {
                 case .downtown:
                     variants = skyscrapers.isEmpty
-                        ? ["city-building-c", "city-building-b"] + extraBuildings
+                        ? ["city-building-c", "city-building-b"]
                         : skyscrapers
                 case .brick, .venue:
-                    variants = ["city-building-b", "city-building-a"] + extraBuildings
+                    variants = photorealBuildings.isEmpty
+                        ? ["city-building-b", "city-building-a"]
+                        : photorealBuildings
                 default:
-                    variants = ["city-building-a", "city-building-b", "city-building-c"] + extraBuildings
+                    if !photorealBuildings.isEmpty {
+                        // Photoreal mid-rises + occasional condo tower along Velvet Strip.
+                        let condo = Bundle.main.url(forResource: "city-skyscraper-c", withExtension: "usdz") != nil
+                            ? ["city-skyscraper-c"] : []
+                        variants = photorealBuildings + condo
+                    } else {
+                        variants = ["city-building-a", "city-building-b", "city-building-c"]
+                    }
                 }
                 let maxCount = full ? 3 : 2
-                let count = max(1, min(maxCount, Int((width / 12.0).rounded(.down))))
+                let count = max(1, min(maxCount, Int((width / 13.0).rounded(.down))))
                 let spacing = width / Float(count)
                 let startX = (lot.minX - origin.x) + spacing * 0.5
                 let baseIndex = abs(Int(lot.minX) + Int(lot.minZ))
@@ -312,6 +323,13 @@ enum VenueBuilder {
 
     // MARK: - Furniture and districts
 
+    private static func isNearCrossStreet(_ x: Float, margin: Float = 11.0) -> Bool {
+        for centre in CityMap.northSouthCentres {
+            if abs(x - centre) < margin { return true }
+        }
+        return false
+    }
+
     private static func addFurniture(
         to holder: Entity,
         origin: SIMD3<Float>,
@@ -323,24 +341,23 @@ enum VenueBuilder {
 
         var x = origin.x + 10
         while x < origin.x + CityMap.chunkSize {
-            for zOff: Float in [1.1, 20.6, -93, 95, 147] {
-                let world = SIMD3<Float>(x, 0, zOff)
-                guard contains(origin: origin, x: world.x, z: world.z)
-                else { continue }
-                addLamp(to: holder, origin: origin, world: world, bank: bank)
+            if !isNearCrossStreet(x, margin: 10.5) {
+                for zOff: Float in [3.4, 17.6, -93, 95, 147] {
+                    let world = SIMD3<Float>(x, 0, zOff)
+                    guard contains(origin: origin, x: world.x, z: world.z)
+                    else { continue }
+                    addLamp(to: holder, origin: origin, world: world, bank: bank)
+                }
             }
             if CityMap.boulevard.contains(
-                x: x, z: CityMap.boulevard.centreZ) {
-                addPalm(
-                    to: holder, origin: origin,
-                    world: SIMD3<Float>(x, 0, 10.5), bank: bank)
-                // Frame the boulevard sidewalks with palms / street trees (keeping club forecourt clear).
+                x: x, z: CityMap.boulevard.centreZ) && !isNearCrossStreet(x, margin: 11.5) {
+                // Tall palms framing both boulevard sidewalks (leaving club red carpet clear).
                 if abs(x) > 14 {
                     addPalm(
                         to: holder, origin: origin,
                         world: SIMD3<Float>(x + 5, 0, 2.8), bank: bank)
                     if hasStreetTree && (abs(Int(x)) % 36 < 18) {
-                        let treeWorld = SIMD3<Float>(x + 5, 0, 18.6)
+                        let treeWorld = SIMD3<Float>(x + 5, 0, 18.8)
                         if contains(origin: origin, x: treeWorld.x, z: treeWorld.z) {
                             upgradeWithUSDZ(
                                 named: "city-tree-street",
@@ -352,7 +369,7 @@ enum VenueBuilder {
                     } else {
                         addPalm(
                             to: holder, origin: origin,
-                            world: SIMD3<Float>(x + 5, 0, 18.6), bank: bank)
+                            world: SIMD3<Float>(x + 5, 0, 18.8), bank: bank)
                     }
                 }
             }
@@ -362,7 +379,7 @@ enum VenueBuilder {
         if hasHedge {
             var hx = origin.x + 4
             while hx < origin.x + CityMap.chunkSize {
-                if abs(hx) > 18 {
+                if abs(hx) > 18 && !isNearCrossStreet(hx, margin: 12.0) {
                     for (hz, yaw): (Float, Float) in [(-1.3, 0), (23.1, Float.pi)] {
                         if contains(origin: origin, x: hx, z: hz) {
                             upgradeWithUSDZ(
@@ -379,15 +396,20 @@ enum VenueBuilder {
         }
 
         if hasBillboard {
-            let bx = origin.x + 28
-            let bz: Float = 24.5
-            if abs(bx) > 24 && contains(origin: origin, x: bx, z: bz) {
-                upgradeWithUSDZ(
-                    named: "city-billboard",
-                    into: holder,
-                    at: SIMD3<Float>(bx - origin.x, 0, bz - origin.z),
-                    yaw: Float.pi * 0.85,
-                    replacing: [])
+            for (bx, bz, yaw): (Float, Float, Float) in [
+                (44, 24.5, -Float.pi * 0.72),
+                (-44, 24.5, Float.pi * 0.72),
+                (118, -3.5, -Float.pi * 0.28),
+                (-118, -3.5, Float.pi * 0.28),
+            ] {
+                if contains(origin: origin, x: bx, z: bz) {
+                    upgradeWithUSDZ(
+                        named: "city-billboard",
+                        into: holder,
+                        at: SIMD3<Float>(bx - origin.x, 0, bz - origin.z),
+                        yaw: yaw,
+                        replacing: [])
+                }
             }
         }
 
@@ -621,6 +643,7 @@ enum VenueBuilder {
                 named: lampAsset,
                 into: holder,
                 at: local,
+                yaw: world.z < 10.5 ? 0 : Float.pi,
                 replacing: [])
             return
         }
