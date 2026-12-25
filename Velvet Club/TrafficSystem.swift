@@ -363,19 +363,6 @@ final class TrafficSystem {
             intensity: 0, attenuationRadius: 10))
         car.entity.addChild(head)
         car.headlight = head
-        for side in [-0.55, 0.55] as [Float] {
-            let brake = ModelEntity(
-                mesh: .generateBox(size: SIMD3<Float>(0.06, 0.12, 0.42)),
-                materials: [UnlitMaterial(color: UIColor(
-                    red: 0.55, green: 0.03, blue: 0.03, alpha: 1))])
-            brake.name = "trafficBrakeLight"
-            // Behind the authored taillight unit, which
-            // sits at -length/2 - 0.045 in the USDZ.
-            brake.position = SIMD3<Float>(
-                -car.length / 2 - 0.11, 0.82, side)
-            car.entity.addChild(brake)
-            car.brakeLights.append(brake)
-        }
     }
 
     private func place(_ car: Car) {
@@ -632,28 +619,35 @@ final class TrafficSystem {
     /// North-south traffic on Dining Row and Stadium
     /// cross streets so the expanded avenues stay live.
     private func spawnCrossTraffic() {
-        let specs: [(x: Float, z: Float, dir: Float, cruise: Float)] = [
-            (Self.northboundLaneX, -40, 1, 7.2),
-            (Self.southboundLaneX, 48, -1, 6.8),
-            (Self.stadiumNorthLaneX, -70, 1, 7.0),
-            (Self.stadiumSouthLaneX, 60, -1, 6.6)
+        let specs: [(x: Float, z: Float, dir: Float, cruise: Float, kind: String)] = [
+            (Self.northboundLaneX, -40, 1, 7.2, "sedan"),
+            (Self.southboundLaneX, 48, -1, 6.8, "coupe"),
+            (Self.stadiumNorthLaneX, -70, 1, 7.0, "suv"),
+            (Self.stadiumSouthLaneX, 60, -1, 6.6, "luxury-sedan")
         ]
-        for (index, spec) in specs.enumerated() {
-            let holder = Entity()
-            holder.name = "crossTraffic_\(index)"
-            holder.addChild(Self.makeFallbackCar(
-                kind: "sedan", length: 4.6, wheelRadius: 0.34))
-            holder.position = SIMD3<Float>(spec.x, 0, spec.z)
-            holder.orientation = simd_quatf(
-                angle: spec.dir > 0 ? -.pi / 2 : .pi / 2,
-                axis: SIMD3<Float>(0, 1, 0))
-            root.addChild(holder)
-            crossCars.append(CrossCar(
-                entity: holder, x: spec.x, z: spec.z,
-                direction: spec.dir, speed: spec.cruise,
-                cruise: spec.cruise, length: 4.6,
-                honkCooldown: Float(index) * 0.4,
-                passedPlayer: false))
+        let generation = loadGeneration
+        Task { @MainActor in
+            for (index, spec) in specs.enumerated() {
+                guard generation == self.loadGeneration else { return }
+                guard let model = await AssetLoader.loadCarInstance(
+                    named: "traffic-\(spec.kind)"),
+                      generation == self.loadGeneration else { continue }
+                RenderPolish.preserveCarPaint(model)
+                let holder = Entity()
+                holder.name = "crossTraffic_\(index)"
+                holder.addChild(model)
+                holder.position = SIMD3<Float>(spec.x, 0, spec.z)
+                holder.orientation = simd_quatf(
+                    angle: spec.dir > 0 ? -.pi / 2 : .pi / 2,
+                    axis: SIMD3<Float>(0, 1, 0))
+                self.root.addChild(holder)
+                self.crossCars.append(CrossCar(
+                    entity: holder, x: spec.x, z: spec.z,
+                    direction: spec.dir, speed: spec.cruise,
+                    cruise: spec.cruise, length: 4.6,
+                    honkCooldown: Float(index) * 0.4,
+                    passedPlayer: false))
+            }
         }
     }
 

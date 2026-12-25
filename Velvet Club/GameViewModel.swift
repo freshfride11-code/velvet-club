@@ -2705,7 +2705,7 @@ final class GameViewModel: NSObject, ObservableObject {
             lookAhead = playerCar.forward * 2.4
         } else if currentVenue == .street {
             lookAhead = SIMD3<Float>(
-                -sin(cameraYaw), 0, -cos(cameraYaw)) * 1.6
+                -sin(cameraYaw), 0, -cos(cameraYaw)) * 0.6
         }
         let pose = CityCamera.desiredPose(
             player: playerPosition,
