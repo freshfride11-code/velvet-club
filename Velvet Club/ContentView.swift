@@ -74,7 +74,7 @@ struct ContentView: View {
                 }
             }
         }
-        .background(Color.black)
+        .background(Color(red: 0.42, green: 0.70, blue: 0.94))
         .sheet(item: $activeSheet, onDismiss: {
             viewModel.showChat = false
         }) { sheet in

@@ -126,8 +126,18 @@ enum AssetLoader {
             return prototype.clone(recursive: true)
         }
         guard let loaded = await load(named: name) else { return nil }
+        groundCar(loaded)
         carPrototypes[name] = loaded
         return loaded.clone(recursive: true)
+    }
+
+    /// Drops a car so every tyre sits on y = 0. Some USDZ
+    /// pivots sit at the body centre, which left pickups
+    /// hovering a storey above the intersection.
+    static func groundCar(_ entity: Entity) {
+        let bounds = entity.visualBounds(relativeTo: nil)
+        guard bounds.min.y.isFinite else { return }
+        entity.position.y -= bounds.min.y
     }
 
     /// Drops rigid car prototypes. Isolated to the main

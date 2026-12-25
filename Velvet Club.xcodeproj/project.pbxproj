@@ -15,6 +15,8 @@
 		0C0000000000000000000007 /* CityHUDViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000000000000000000008 /* CityHUDViews.swift */; };
 		0C0000000000000000000009 /* CityClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C000000000000000000000A /* CityClock.swift */; };
 		0C000000000000000000000B /* CityAtmosphere.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C000000000000000000000C /* CityAtmosphere.swift */; };
+		0C000000000000000000000D /* CityCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C000000000000000000000E /* CityCamera.swift */; };
+		0C000000000000000000000F /* VenueBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000000000000000000010 /* VenueBuilder.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -27,6 +29,8 @@
 		0C0000000000000000000008 /* CityHUDViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityHUDViews.swift; path = "Velvet Club/CityHUDViews.swift"; sourceTree = SOURCE_ROOT; };
 		0C000000000000000000000A /* CityClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityClock.swift; path = "Velvet Club/CityClock.swift"; sourceTree = SOURCE_ROOT; };
 		0C000000000000000000000C /* CityAtmosphere.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityAtmosphere.swift; path = "Velvet Club/CityAtmosphere.swift"; sourceTree = SOURCE_ROOT; };
+		0C000000000000000000000E /* CityCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CityCamera.swift; path = "Velvet Club/CityCamera.swift"; sourceTree = SOURCE_ROOT; };
+		0C0000000000000000000010 /* VenueBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VenueBuilder.swift; path = "Velvet Club/VenueBuilder.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -34,6 +38,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				CityAtmosphere.swift,
+				CityCamera.swift,
 				CityChunkStreamer.swift,
 				CityClock.swift,
 				CityHUDViews.swift,
@@ -42,6 +47,7 @@
 				DeviceProfile.swift,
 				Info.plist,
 				MemoryBudget.swift,
+				VenueBuilder.swift,
 			);
 			target = 0B0000000000000000000006 /* Velvet Club */;
 		};
@@ -81,6 +87,8 @@
 				0C0000000000000000000008 /* CityHUDViews.swift */,
 				0C000000000000000000000A /* CityClock.swift */,
 				0C000000000000000000000C /* CityAtmosphere.swift */,
+				0C000000000000000000000E /* CityCamera.swift */,
+				0C0000000000000000000010 /* VenueBuilder.swift */,
 				0B0000000000000000000004 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -175,6 +183,8 @@
 				0C0000000000000000000007 /* CityHUDViews.swift in Sources */,
 				0C0000000000000000000009 /* CityClock.swift in Sources */,
 				0C000000000000000000000B /* CityAtmosphere.swift in Sources */,
+				0C000000000000000000000D /* CityCamera.swift in Sources */,
+				0C000000000000000000000F /* VenueBuilder.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

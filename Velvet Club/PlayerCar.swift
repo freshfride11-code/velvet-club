@@ -197,7 +197,7 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
     }
     var displayPosition: SIMD3<Float> {
         let index = Self.allCases.firstIndex(of: self) ?? 0
-        return SIMD3<Float>(-72 + Float(index) * 15.5, 0, 9.95)
+        return SIMD3<Float>(-72 + Float(index) * 15.5, 0, 19.2)
     }
     var accentColor: UIColor {
         switch self {
@@ -254,7 +254,7 @@ final class PlayerCarSystem {
     /// facing east with a clear pull-out into the
     /// eastbound lane. The north curb gaps are parallel
     /// parking slots a car cannot turn out of.
-    nonisolated static let deliveryBay = SIMD3<Float>(30, 0, 9.95)
+    nonisolated static let deliveryBay = SIMD3<Float>(30, 0, 19.2)
 
     private(set) var state: OwnedCarState
     private(set) var speed: Float = 0
@@ -573,7 +573,7 @@ final class PlayerCarSystem {
         stripe.position = SIMD3<Float>(0, 1.90, 0)
         sign.addChild(stripe)
         sign.position = SIMD3<Float>(
-            kind.displayPosition.x, 0, 11.45)
+            kind.displayPosition.x, 0, 21.4)
         return sign
     }
 
@@ -607,7 +607,7 @@ final class PlayerCarSystem {
         stripe.position = SIMD3<Float>(0, 2.86, 0)
         sign.addChild(stripe)
         sign.position = SIMD3<Float>(
-            Self.deliveryBay.x, 0, 11.45)
+            Self.deliveryBay.x, 0, 21.4)
         return sign
     }
 
@@ -727,13 +727,13 @@ final class PlayerCarSystem {
             for side in [-0.7, 0.7] as [Float] {
                 result.append(.circle(
                     x: kind.displayPosition.x + side,
-                    z: 11.45, radius: 0.12))
+                    z: 21.4, radius: 0.12))
             }
         }
         for side in [-2.6, 2.6] as [Float] {
             result.append(.circle(
                 x: Self.deliveryBay.x + side,
-                z: 11.45, radius: 0.14))
+                z: 21.4, radius: 0.14))
         }
         if includeOwned, let kind = activeKind {
             result += bodyColliders(

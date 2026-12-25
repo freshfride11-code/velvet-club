@@ -68,8 +68,8 @@ final class TrafficSystem {
 
     // Lane and intersection contract, app coordinates.
     // Road z 3 to 11, cross street x 34 to 42.
-    static let eastboundLaneZ: Float = 8.1
-    static let westboundLaneZ: Float = 5.9
+    static let eastboundLaneZ: Float = 13.4
+    static let westboundLaneZ: Float = 7.6
     // Cross streets centred x -218, -138, -58, 38, 76,
     // 118, 156, 198 and 236. Stop lines sit just before
     // each cross-street walk area.
@@ -86,10 +86,10 @@ final class TrafficSystem {
     private let maxX: Float = 262
     private let minZ: Float = -176
     private let maxZ: Float = 172
-    static let northboundLaneX: Float = -56.2
-    static let southboundLaneX: Float = -59.8
-    static let stadiumNorthLaneX: Float = 39.8
-    static let stadiumSouthLaneX: Float = 36.2
+    static let northboundLaneX: Float = -57.4
+    static let southboundLaneX: Float = -62.6
+    static let stadiumNorthLaneX: Float = 24.6
+    static let stadiumSouthLaneX: Float = 19.4
 
     init() {
         root.name = "trafficSystem"
@@ -277,20 +277,20 @@ final class TrafficSystem {
         let generation = loadGeneration
         // kind, x, z, yaw, length
         let spots: [(String, Float, Float, Float, Float)] = [
-            ("luxury-suv", -76.0, 4.05, 0, 5.20),
-            ("luxury-sedan", -66.0, 4.05, 0, 5.10),
-            ("coupe", -64.25, 9.95, .pi, 4.62),
-            ("supercar", 60.0, 4.05, 0, 4.70),
-            ("suv", 86.0, 4.05, 0, 5.05),
-            ("sedan", 95.0, 4.05, 0, 4.95),
-            ("convertible", 59.75, 9.95, .pi, 4.65),
-            ("coupe", 88.0, 9.95, .pi, 4.62),
-            ("luxury-suv", -37.5, 4.05, 0, 5.20),
-            ("luxury-sedan", -33.25, 9.95, .pi, 5.10),
-            ("supercar", 13.2, 4.05, 0, 4.70),
-            ("taxi", 28.75, 9.95, .pi, 4.90),
-            ("van", 48.4, 4.05, 0, 5.15),
-            ("hatchback", -17.75, 9.95, .pi, 4.25)
+            ("luxury-suv", -76.0, 3.35, 0, 5.20),
+            ("luxury-sedan", -66.0, 3.35, 0, 5.10),
+            ("coupe", -64.25, 17.55, .pi, 4.62),
+            ("supercar", 60.0, 3.35, 0, 4.70),
+            ("suv", 86.0, 3.35, 0, 5.05),
+            ("sedan", 95.0, 3.35, 0, 4.95),
+            ("convertible", 59.75, 17.55, .pi, 4.65),
+            ("coupe", 88.0, 17.55, .pi, 4.62),
+            ("luxury-suv", -37.5, 3.35, 0, 5.20),
+            ("luxury-sedan", -33.25, 17.55, .pi, 5.10),
+            ("supercar", 13.2, 3.35, 0, 4.70),
+            ("taxi", 28.75, 17.55, .pi, 4.90),
+            ("van", 48.4, 3.35, 0, 5.15),
+            ("hatchback", -17.75, 17.55, .pi, 4.25)
         ]
         let parkedCap = min(spots.count, DeviceProfile.budget.maxParkedCars)
         while nextParkedIndex < parkedCap {

@@ -47,24 +47,64 @@ final class CityMeshBank {
     let water: PhysicallyBasedMaterial
     let railing: PhysicallyBasedMaterial
     let plazaStone: PhysicallyBasedMaterial
+    let sand: PhysicallyBasedMaterial
+    let grass: PhysicallyBasedMaterial
+    let lotPad: PhysicallyBasedMaterial
+    let curb: PhysicallyBasedMaterial
+    let lanePaint: PhysicallyBasedMaterial
+    let facadePastel: PhysicallyBasedMaterial
+    let facadeGlass: PhysicallyBasedMaterial
+    let storefront: PhysicallyBasedMaterial
+    let redCarpet: PhysicallyBasedMaterial
+    let pergola: PhysicallyBasedMaterial
     let haze: UnlitMaterial
 
     init() {
         asphalt = Self.pbr(
-            UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1),
+            UIColor(red: 0.13, green: 0.13, blue: 0.14, alpha: 1),
             roughness: 0.62, metallic: 0.02)
         sidewalk = Self.pbr(
-            UIColor(red: 0.28, green: 0.26, blue: 0.27, alpha: 1),
+            UIColor(red: 0.62, green: 0.58, blue: 0.54, alpha: 1),
             roughness: 0.78, metallic: 0)
         facadeWarm = Self.pbr(
-            UIColor(red: 0.42, green: 0.28, blue: 0.26, alpha: 1),
+            UIColor(red: 0.78, green: 0.58, blue: 0.50, alpha: 1),
             roughness: 0.7, metallic: 0)
         facadeCool = Self.pbr(
-            UIColor(red: 0.24, green: 0.27, blue: 0.34, alpha: 1),
+            UIColor(red: 0.62, green: 0.68, blue: 0.74, alpha: 1),
             roughness: 0.66, metallic: 0.04)
         facadeBrick = Self.pbr(
-            UIColor(red: 0.38, green: 0.22, blue: 0.20, alpha: 1),
+            UIColor(red: 0.70, green: 0.46, blue: 0.40, alpha: 1),
             roughness: 0.74, metallic: 0)
+        facadePastel = Self.pbr(
+            UIColor(red: 0.86, green: 0.72, blue: 0.74, alpha: 1),
+            roughness: 0.62, metallic: 0)
+        facadeGlass = Self.pbr(
+            UIColor(red: 0.42, green: 0.58, blue: 0.70, alpha: 1),
+            roughness: 0.18, metallic: 0.22)
+        storefront = Self.pbr(
+            UIColor(red: 0.22, green: 0.28, blue: 0.34, alpha: 1),
+            roughness: 0.24, metallic: 0.08)
+        sand = Self.pbr(
+            UIColor(red: 0.86, green: 0.78, blue: 0.58, alpha: 1),
+            roughness: 0.92, metallic: 0)
+        grass = Self.pbr(
+            UIColor(red: 0.28, green: 0.48, blue: 0.26, alpha: 1),
+            roughness: 0.9, metallic: 0)
+        lotPad = Self.pbr(
+            UIColor(red: 0.46, green: 0.44, blue: 0.40, alpha: 1),
+            roughness: 0.84, metallic: 0)
+        curb = Self.pbr(
+            UIColor(red: 0.72, green: 0.70, blue: 0.66, alpha: 1),
+            roughness: 0.7, metallic: 0)
+        lanePaint = Self.pbr(
+            UIColor(red: 0.92, green: 0.90, blue: 0.82, alpha: 1),
+            roughness: 0.45, metallic: 0)
+        redCarpet = Self.pbr(
+            UIColor(red: 0.62, green: 0.08, blue: 0.16, alpha: 1),
+            roughness: 0.78, metallic: 0)
+        pergola = Self.pbr(
+            UIColor(red: 0.55, green: 0.42, blue: 0.30, alpha: 1),
+            roughness: 0.7, metallic: 0)
         windowGlow = Self.emissive(
             UIColor(red: 1.0, green: 0.78, blue: 0.42, alpha: 1),
             glow: 1.6)
@@ -87,8 +127,8 @@ final class CityMeshBank {
             UIColor(red: 0.55, green: 0.56, blue: 0.58, alpha: 1),
             roughness: 0.38, metallic: 0.7)
         water = Self.pbr(
-            UIColor(red: 0.18, green: 0.32, blue: 0.42, alpha: 1),
-            roughness: 0.18, metallic: 0.05)
+            UIColor(red: 0.12, green: 0.42, blue: 0.58, alpha: 1),
+            roughness: 0.12, metallic: 0.08)
         railing = Self.pbr(
             UIColor(red: 0.18, green: 0.16, blue: 0.20, alpha: 1),
             roughness: 0.45, metallic: 0.55)
@@ -382,8 +422,8 @@ final class CityChunkStreamer {
         holder.name = "cityChunkShell_\(ix)_\(iz)"
         let origin = CityMap.chunkOrigin(ix: ix, iz: iz)
         holder.position = origin
-        addRoadTiles(to: holder, origin: origin, detailed: false)
-        addBuildingShells(to: holder, origin: origin, full: false)
+        VenueBuilder.buildChunk(
+            holder: holder, origin: origin, bank: bank, full: false)
         return holder
     }
 
@@ -392,13 +432,8 @@ final class CityChunkStreamer {
         holder.name = "cityChunkFull_\(ix)_\(iz)"
         let origin = CityMap.chunkOrigin(ix: ix, iz: iz)
         holder.position = origin
-        addRoadTiles(to: holder, origin: origin, detailed: true)
-        addBuildingShells(to: holder, origin: origin, full: true)
-        addStreetFurniture(to: holder, origin: origin)
-        addVenuesIfPresent(to: holder, origin: origin)
-        addPlazaIfPresent(to: holder, origin: origin)
-        addStadiumIfPresent(to: holder, origin: origin)
-        addSignposts(to: holder, origin: origin)
+        VenueBuilder.buildChunk(
+            holder: holder, origin: origin, bank: bank, full: true)
         return holder
     }
 
@@ -755,8 +790,7 @@ final class CityChunkStreamer {
             (-240, -210, 28), (-160, -214, 34), (-80, -212, 30),
             (0, -214, 36), (80, -212, 32), (160, -210, 38),
             (230, -200, 26), (250, -80, 24), (252, 40, 22),
-            (248, 160, 26), (160, 210, 30), (40, 214, 28),
-            (-80, 212, 32), (-180, 208, 26), (-250, 120, 22),
+            (248, 120, 18), (-250, 120, 22),
             (-252, -40, 24)
         ]
         for item in ring {
@@ -826,28 +860,11 @@ final class CityChunkStreamer {
     }
 
     private func isBoulevardCore(_ world: SIMD3<Float>) -> Bool {
-        world.z > -4 && world.z < 14
-            && world.x > -246 && world.x < 260
+        CityMap.boulevard.contains(x: world.x, z: world.z)
     }
 
     private func isRoad(_ world: SIMD3<Float>) -> Bool {
-        if isBoulevardCore(world) { return false }
-        if world.z > -108 && world.z < -84
-            && abs(world.x) < 236 { return true }
-        if world.z > -180 && world.z < -156
-            && abs(world.x) < 252 { return true }
-        if world.z > 80 && world.z < 104
-            && abs(world.x) < 236 { return true }
-        if world.z > 152 && world.z < 176
-            && abs(world.x) < 252 { return true }
-        let ns: [Float] = [-218, -200, -138, -120, -58, -38,
-                           38, 76, 118, 156, 200, 236]
-        for x in ns where abs(world.x - x) < 8
-            && world.z > -180 && world.z < 176 {
-            if isBoulevardCore(world) { return false }
-            return true
-        }
-        return false
+        CityMap.isRoad(x: world.x, z: world.z)
     }
 
     private func isWalkPad(_ world: SIMD3<Float>) -> Bool {
