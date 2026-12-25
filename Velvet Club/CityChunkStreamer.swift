@@ -1,0 +1,805 @@
+//
+//  CityChunkStreamer.swift
+//  Velvet City
+//
+//  Sims-mobile 80 m chunk streaming for the expanded
+//  districts. RealityKit occlusion culling needs iOS 27
+//  and this game targets iOS 26, so chunks attach and
+//  detach explicitly. Active chunk plus neighbours keep
+//  full detail, the next ring is cheap shells, far
+//  distance is skyline plus dusk haze. At most one
+//  chunk loads per frame, gated by MemoryBudget and
+//  thermal state. Mesh and material instances are
+//  shared so Medium stays inside the RAM budget.
+//
+
+import Foundation
+import RealityKit
+import UIKit
+import simd
+
+enum CityChunkLOD: Int, Sendable {
+    case unloaded = 0
+    case skyline = 1
+    case shell = 2
+    case full = 3
+}
+
+@MainActor
+final class CityMeshBank {
+
+    private var boxes: [String: MeshResource] = [:]
+    private var planes: [String: MeshResource] = [:]
+    private var cylinders: [String: MeshResource] = [:]
+
+    let asphalt: PhysicallyBasedMaterial
+    let sidewalk: PhysicallyBasedMaterial
+    let facadeWarm: PhysicallyBasedMaterial
+    let facadeCool: PhysicallyBasedMaterial
+    let facadeBrick: PhysicallyBasedMaterial
+    let windowGlow: PhysicallyBasedMaterial
+    let neonPink: PhysicallyBasedMaterial
+    let neonGold: PhysicallyBasedMaterial
+    let lampGlow: PhysicallyBasedMaterial
+    let foliage: PhysicallyBasedMaterial
+    let bark: PhysicallyBasedMaterial
+    let metal: PhysicallyBasedMaterial
+    let water: PhysicallyBasedMaterial
+    let railing: PhysicallyBasedMaterial
+    let plazaStone: PhysicallyBasedMaterial
+    let haze: UnlitMaterial
+
+    init() {
+        asphalt = Self.pbr(
+            UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1),
+            roughness: 0.62, metallic: 0.02)
+        sidewalk = Self.pbr(
+            UIColor(red: 0.28, green: 0.26, blue: 0.27, alpha: 1),
+            roughness: 0.78, metallic: 0)
+        facadeWarm = Self.pbr(
+            UIColor(red: 0.42, green: 0.28, blue: 0.26, alpha: 1),
+            roughness: 0.7, metallic: 0)
+        facadeCool = Self.pbr(
+            UIColor(red: 0.24, green: 0.27, blue: 0.34, alpha: 1),
+            roughness: 0.66, metallic: 0.04)
+        facadeBrick = Self.pbr(
+            UIColor(red: 0.38, green: 0.22, blue: 0.20, alpha: 1),
+            roughness: 0.74, metallic: 0)
+        windowGlow = Self.emissive(
+            UIColor(red: 1.0, green: 0.78, blue: 0.42, alpha: 1),
+            glow: 1.6)
+        neonPink = Self.emissive(
+            UIColor(red: 1.0, green: 0.32, blue: 0.62, alpha: 1),
+            glow: 2.2)
+        neonGold = Self.emissive(
+            UIColor(red: 1.0, green: 0.82, blue: 0.28, alpha: 1),
+            glow: 2.0)
+        lampGlow = Self.emissive(
+            UIColor(red: 1.0, green: 0.84, blue: 0.52, alpha: 1),
+            glow: 2.4)
+        foliage = Self.pbr(
+            UIColor(red: 0.16, green: 0.32, blue: 0.18, alpha: 1),
+            roughness: 0.86, metallic: 0)
+        bark = Self.pbr(
+            UIColor(red: 0.22, green: 0.14, blue: 0.10, alpha: 1),
+            roughness: 0.9, metallic: 0)
+        metal = Self.pbr(
+            UIColor(red: 0.55, green: 0.56, blue: 0.58, alpha: 1),
+            roughness: 0.38, metallic: 0.7)
+        water = Self.pbr(
+            UIColor(red: 0.18, green: 0.32, blue: 0.42, alpha: 1),
+            roughness: 0.18, metallic: 0.05)
+        railing = Self.pbr(
+            UIColor(red: 0.18, green: 0.16, blue: 0.20, alpha: 1),
+            roughness: 0.45, metallic: 0.55)
+        plazaStone = Self.pbr(
+            UIColor(red: 0.36, green: 0.32, blue: 0.30, alpha: 1),
+            roughness: 0.7, metallic: 0)
+        var hazeMaterial = UnlitMaterial(
+            color: UIColor(red: 0.42, green: 0.24, blue: 0.32, alpha: 1))
+        hazeMaterial.blending = .transparent(
+            opacity: .init(floatLiteral: 0.28))
+        hazeMaterial.opacityThreshold = 0
+        hazeMaterial.faceCulling = .none
+        hazeMaterial.readsDepth = true
+        hazeMaterial.writesDepth = false
+        haze = hazeMaterial
+    }
+
+    func box(_ size: SIMD3<Float>) -> MeshResource {
+        let key = String(format: "b%.2f_%.2f_%.2f", size.x, size.y, size.z)
+        if let cached = boxes[key] { return cached }
+        let mesh = MeshResource.generateBox(size: size)
+        boxes[key] = mesh
+        return mesh
+    }
+
+    func plane(width: Float, depth: Float) -> MeshResource {
+        let key = String(format: "p%.2f_%.2f", width, depth)
+        if let cached = planes[key] { return cached }
+        let mesh = MeshResource.generatePlane(width: width, depth: depth)
+        planes[key] = mesh
+        return mesh
+    }
+
+    func cylinder(height: Float, radius: Float) -> MeshResource {
+        let key = String(format: "c%.2f_%.2f", height, radius)
+        if let cached = cylinders[key] { return cached }
+        let mesh = MeshResource.generateCylinder(
+            height: height, radius: radius)
+        cylinders[key] = mesh
+        return mesh
+    }
+
+    func entity(mesh: MeshResource,
+                material: RealityKit.Material,
+                at position: SIMD3<Float>,
+                name: String) -> ModelEntity {
+        let entity = ModelEntity(mesh: mesh, materials: [material])
+        entity.position = position
+        entity.name = name
+        return entity
+    }
+
+    private static func pbr(_ color: UIColor,
+                            roughness: Float,
+                            metallic: Float) -> PhysicallyBasedMaterial {
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: color)
+        material.roughness = .init(floatLiteral: roughness)
+        material.metallic = .init(floatLiteral: metallic)
+        return material
+    }
+
+    private static func emissive(_ color: UIColor,
+                                 glow: Float) -> PhysicallyBasedMaterial {
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: color)
+        material.roughness = .init(floatLiteral: 0.35)
+        material.metallic = .init(floatLiteral: 0.0)
+        material.emissiveColor = .init(color: color)
+        material.emissiveIntensity = glow
+        return material
+    }
+}
+
+@MainActor
+final class CityChunkStreamer {
+
+    let root = Entity()
+
+    private struct Record {
+        var lod: CityChunkLOD
+        var entity: Entity?
+    }
+
+    private var records: [Int: Record] = [:]
+    private var pending: [(key: Int, lod: CityChunkLOD)] = []
+    private let bank = CityMeshBank()
+    private var skylineRoot: Entity?
+    private var hazeRoot: Entity?
+    private var railRoot: Entity?
+    private var attached = false
+    private var lastPlayerChunk = -1
+
+    init() {
+        root.name = "cityChunkStreamer"
+        root.isEnabled = false
+    }
+
+    func attach(to parent: Entity) {
+        if root.parent == nil {
+            parent.addChild(root)
+        }
+        attached = true
+        root.isEnabled = true
+        if skylineRoot == nil {
+            skylineRoot = makeSkyline()
+            if let skylineRoot { root.addChild(skylineRoot) }
+        }
+        if hazeRoot == nil {
+            hazeRoot = makeHaze()
+            if let hazeRoot { root.addChild(hazeRoot) }
+        }
+        if railRoot == nil {
+            railRoot = makePerimeterRailings()
+            if let railRoot { root.addChild(railRoot) }
+        }
+    }
+
+    func unload() {
+        pending.removeAll()
+        for child in Array(root.children) {
+            child.removeFromParent()
+        }
+        records.removeAll()
+        skylineRoot = nil
+        hazeRoot = nil
+        railRoot = nil
+        lastPlayerChunk = -1
+        root.isEnabled = false
+        attached = false
+    }
+
+    /// Call once per frame on the street. Loads or
+    /// upgrades at most one chunk, then culls chunks
+    /// that fell outside the skyline ring.
+    func update(playerPosition: SIMD3<Float>,
+                venue: Venue,
+                footprintMB: Double,
+                dt: Float) {
+        guard venue == .street, attached else {
+            root.isEnabled = false
+            return
+        }
+        root.isEnabled = true
+        updateHaze()
+
+        let coord = CityMap.chunkCoord(for: playerPosition)
+        let playerKey = pack(coord.ix, coord.iz)
+        if playerKey != lastPlayerChunk {
+            lastPlayerChunk = playerKey
+            rebuildPending(around: coord)
+        } else if pending.isEmpty {
+            rebuildPending(around: coord)
+        }
+
+        streamOneChunk(footprintMB: footprintMB)
+        _ = dt
+    }
+
+    // MARK: - Streaming
+
+    private func rebuildPending(around coord: (ix: Int, iz: Int)) {
+        pending.removeAll(keepingCapacity: true)
+        let fullR = DeviceProfile.budget.chunkFullRadius
+        let shellR = DeviceProfile.budget.chunkShellRadius
+        let thermal = PerformanceGovernor.shared.appliedThermal
+        let fullLimit = thermal == .serious || thermal == .critical
+            ? CityMap.chunkSize * 0.6 : fullR
+        let shellLimit = thermal == .critical
+            ? fullLimit : shellR
+
+        for iz in 0..<CityMap.chunkCountZ {
+            for ix in 0..<CityMap.chunkCountX {
+                let centre = CityMap.chunkCentre(ix: ix, iz: iz)
+                let player = CityMap.chunkCentre(
+                    ix: coord.ix, iz: coord.iz)
+                let dx = centre.x - player.x
+                let dz = centre.z - player.z
+                let distance = sqrt(dx * dx + dz * dz)
+                let wanted: CityChunkLOD
+                if distance <= fullLimit {
+                    wanted = .full
+                } else if distance <= shellLimit {
+                    wanted = .shell
+                } else {
+                    wanted = .skyline
+                }
+                let key = pack(ix, iz)
+                let current = records[key]?.lod ?? .unloaded
+                if current != wanted {
+                    pending.append((key, wanted))
+                }
+            }
+        }
+        pending.sort { lhs, rhs in
+            lhs.lod.rawValue > rhs.lod.rawValue
+        }
+    }
+
+    private func streamOneChunk(footprintMB: Double) {
+        guard !pending.isEmpty else { return }
+        if PerformanceGovernor.shared.pauseBackgroundStreaming {
+            return
+        }
+        let next = pending.removeFirst()
+        if next.lod == .full || next.lod == .shell {
+            if !MemoryBudget.allows(.cityChunks, footprintMB: footprintMB) {
+                if next.lod == .full {
+                    pending.insert((next.key, .shell), at: 0)
+                }
+                return
+            }
+        }
+        apply(key: next.key, lod: next.lod)
+    }
+
+    private func apply(key: Int, lod: CityChunkLOD) {
+        let ix = key / 1000
+        let iz = key % 1000
+        records[key]?.entity?.removeFromParent()
+        if lod == .skyline || lod == .unloaded {
+            records[key] = Record(lod: .skyline, entity: nil)
+            return
+        }
+        let entity = lod == .full
+            ? makeFullChunk(ix: ix, iz: iz)
+            : makeShellChunk(ix: ix, iz: iz)
+        root.addChild(entity)
+        records[key] = Record(lod: lod, entity: entity)
+    }
+
+    // MARK: - Chunk builders
+
+    private func makeShellChunk(ix: Int, iz: Int) -> Entity {
+        let holder = Entity()
+        holder.name = "cityChunkShell_\(ix)_\(iz)"
+        let origin = CityMap.chunkOrigin(ix: ix, iz: iz)
+        holder.position = origin
+        addRoadTiles(to: holder, origin: origin, detailed: false)
+        addBuildingShells(to: holder, origin: origin, full: false)
+        return holder
+    }
+
+    private func makeFullChunk(ix: Int, iz: Int) -> Entity {
+        let holder = Entity()
+        holder.name = "cityChunkFull_\(ix)_\(iz)"
+        let origin = CityMap.chunkOrigin(ix: ix, iz: iz)
+        holder.position = origin
+        addRoadTiles(to: holder, origin: origin, detailed: true)
+        addBuildingShells(to: holder, origin: origin, full: true)
+        addStreetFurniture(to: holder, origin: origin)
+        addVenuesIfPresent(to: holder, origin: origin)
+        addPlazaIfPresent(to: holder, origin: origin)
+        addStadiumIfPresent(to: holder, origin: origin)
+        addSignposts(to: holder, origin: origin)
+        return holder
+    }
+
+    /// Long roads split every 6 m so evening asphalt
+    /// reflects softly without stretched-quad streaks.
+    private func addRoadTiles(to holder: Entity,
+                              origin: SIMD3<Float>,
+                              detailed: Bool) {
+        let tile: Float = 6
+        var z: Float = 0
+        while z < CityMap.chunkSize {
+            var x: Float = 0
+            while x < CityMap.chunkSize {
+                let world = SIMD3<Float>(
+                    origin.x + x + tile * 0.5, 0,
+                    origin.z + z + tile * 0.5)
+                if isRoad(world) {
+                    let roughnessJitter = 0.58
+                        + 0.10 * abs(sin(world.x * 0.17 + world.z * 0.11))
+                    var material = bank.asphalt
+                    material.roughness = .init(
+                        floatLiteral: min(0.68, roughnessJitter))
+                    let road = bank.entity(
+                        mesh: bank.plane(width: tile, depth: tile),
+                        material: material,
+                        at: SIMD3<Float>(x + tile * 0.5, 0.015,
+                                         z + tile * 0.5),
+                        name: "asphaltTile")
+                    holder.addChild(road)
+                } else if detailed && isWalkPad(world)
+                            && !isBoulevardCore(world) {
+                    let pad = bank.entity(
+                        mesh: bank.plane(width: tile, depth: tile),
+                        material: bank.sidewalk,
+                        at: SIMD3<Float>(x + tile * 0.5, 0.012,
+                                         z + tile * 0.5),
+                        name: "sidewalkTile")
+                    holder.addChild(pad)
+                }
+                x += tile
+            }
+            z += tile
+        }
+    }
+
+    private func addBuildingShells(to holder: Entity,
+                                   origin: SIMD3<Float>,
+                                   full: Bool) {
+        let lots: [(Float, Float, Float, Float, Float)] = [
+            (-196, -156, -148, -124, 14),
+            (-100, -72, -148, -124, 12),
+            (88, 128, -148, -124, 13),
+            (-196, -156, -204, -184, 16),
+            (88, 128, -204, -184, 15),
+            (-196, -148, 40, 68, 11),
+            (88, 136, 40, 68, 12),
+            (-196, -156, 124, 148, 10),
+            (-148, -108, 124, 148, 11),
+            (-196, -156, 180, 200, 9),
+            (-100, -60, 180, 200, 10),
+            (64, 104, 124, 148, 12),
+            (116, 156, 124, 148, 13),
+            (64, 104, 180, 200, 11),
+            (164, 200, 180, 200, 12)
+        ]
+        for lot in lots {
+            let cx = (lot.0 + lot.1) * 0.5
+            let cz = (lot.2 + lot.3) * 0.5
+            guard contains(origin: origin, x: cx, z: cz) else { continue }
+            let width = lot.1 - lot.0
+            let depth = lot.3 - lot.2
+            let height = lot.4
+            let local = SIMD3<Float>(cx - origin.x, height * 0.5, cz - origin.z)
+            let material = abs(Int(cx + cz)) % 2 == 0
+                ? bank.facadeWarm : bank.facadeCool
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(width, height, depth)),
+                material: material,
+                at: local,
+                name: "districtShell"))
+            if full {
+                addWindows(to: holder, local: local,
+                           width: width, height: height, depth: depth)
+            }
+        }
+    }
+
+    private func addWindows(to holder: Entity,
+                            local: SIMD3<Float>,
+                            width: Float, height: Float, depth: Float) {
+        let rows = max(1, Int(height / 3.2))
+        for row in 0..<rows {
+            let y = 1.6 + Float(row) * 3.0
+            let window = bank.entity(
+                mesh: bank.box(SIMD3<Float>(width * 0.62, 0.7, 0.08)),
+                material: bank.windowGlow,
+                at: SIMD3<Float>(local.x, y, local.z + depth * 0.5 + 0.05),
+                name: "litWindow")
+            holder.addChild(window)
+        }
+    }
+
+    private func addStreetFurniture(to holder: Entity,
+                                    origin: SIMD3<Float>) {
+        var x = origin.x + 8
+        while x < origin.x + CityMap.chunkSize {
+            for zOff: Float in [-96, 92, 4.4] {
+                let world = SIMD3<Float>(x, 0, zOff)
+                guard contains(origin: origin, x: world.x, z: world.z)
+                else { continue }
+                addLamp(to: holder, origin: origin, world: world)
+            }
+            x += 16
+        }
+        if origin.z > 20 && origin.z < 100 {
+            addTree(to: holder, origin: origin,
+                    world: SIMD3<Float>(origin.x + 18, 0, origin.z + 22))
+        }
+    }
+
+    private func addLamp(to holder: Entity,
+                         origin: SIMD3<Float>,
+                         world: SIMD3<Float>) {
+        let local = SIMD3<Float>(
+            world.x - origin.x, 0, world.z - origin.z)
+        holder.addChild(bank.entity(
+            mesh: bank.cylinder(height: 5.2, radius: 0.08),
+            material: bank.metal,
+            at: SIMD3<Float>(local.x, 2.6, local.z),
+            name: "lampPole"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(0.38, 0.18, 0.38)),
+            material: bank.lampGlow,
+            at: SIMD3<Float>(local.x, 5.3, local.z),
+            name: "StreetLampHeads"))
+    }
+
+    private func addTree(to holder: Entity,
+                         origin: SIMD3<Float>,
+                         world: SIMD3<Float>) {
+        guard contains(origin: origin, x: world.x, z: world.z) else { return }
+        let localX = world.x - origin.x
+        let localZ = world.z - origin.z
+        holder.addChild(bank.entity(
+            mesh: bank.cylinder(height: 2.4, radius: 0.16),
+            material: bank.bark,
+            at: SIMD3<Float>(localX, 1.2, localZ),
+            name: "treeTrunk"))
+        holder.addChild(bank.entity(
+            mesh: bank.cylinder(height: 2.2, radius: 1.15),
+            material: bank.foliage,
+            at: SIMD3<Float>(localX, 3.1, localZ),
+            name: "treeCrown"))
+    }
+
+    private func addVenuesIfPresent(to holder: Entity,
+                                    origin: SIMD3<Float>) {
+        for venue in CityMap.venues {
+            guard contains(origin: origin,
+                           x: venue.buildingCentre.x,
+                           z: venue.buildingCentre.z) else { continue }
+            addVenueBuilding(to: holder, origin: origin, venue: venue)
+        }
+    }
+
+    private func addVenueBuilding(to holder: Entity,
+                                  origin: SIMD3<Float>,
+                                  venue: CityVenueSpot) {
+        let local = SIMD3<Float>(
+            venue.buildingCentre.x - origin.x, 0,
+            venue.buildingCentre.z - origin.z)
+        let size: SIMD3<Float>
+        let glow: PhysicallyBasedMaterial
+        switch venue.id {
+        case "cafe":
+            size = SIMD3<Float>(32, 8, 20)
+            glow = bank.neonGold
+        case "bistro":
+            size = SIMD3<Float>(28, 10, 22)
+            glow = bank.neonPink
+        case "burger":
+            size = SIMD3<Float>(32, 7.5, 20)
+            glow = bank.neonGold
+        default:
+            size = SIMD3<Float>(50, 18, 52)
+            glow = bank.neonPink
+        }
+        holder.addChild(bank.entity(
+            mesh: bank.box(size),
+            material: bank.facadeBrick,
+            at: SIMD3<Float>(local.x, size.y * 0.5, local.z),
+            name: "venueBody_\(venue.id)"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(size.x * 0.7, 1.1, 0.18)),
+            material: glow,
+            at: SIMD3<Float>(local.x, size.y - 0.8, local.z + size.z * 0.5 + 0.12),
+            name: "venueSign_\(venue.id)"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(size.x * 0.55, 1.6, 0.1)),
+            material: bank.windowGlow,
+            at: SIMD3<Float>(local.x, 2.2, local.z + size.z * 0.5 + 0.08),
+            name: "venueWindow_\(venue.id)"))
+        let counterLocal = SIMD3<Float>(
+            venue.counter.x - origin.x, 0.55,
+            venue.counter.z - origin.z)
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(4.8, 1.1, 1.2)),
+            material: bank.metal,
+            at: counterLocal,
+            name: "venueCounter_\(venue.id)"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(4.8, 0.08, 1.2)),
+            material: glow,
+            at: SIMD3<Float>(counterLocal.x, 1.14, counterLocal.z),
+            name: "venueCounterGlow_\(venue.id)"))
+    }
+
+    private func addPlazaIfPresent(to holder: Entity,
+                                   origin: SIMD3<Float>) {
+        let centre = CityMap.plazaDanceCentre
+        guard contains(origin: origin, x: centre.x, z: centre.z)
+        else { return }
+        let local = SIMD3<Float>(
+            centre.x - origin.x, 0, centre.z - origin.z)
+        holder.addChild(bank.entity(
+            mesh: bank.plane(width: 48, depth: 48),
+            material: bank.plazaStone,
+            at: SIMD3<Float>(local.x, 0.02, local.z),
+            name: "plazaPad"))
+        holder.addChild(bank.entity(
+            mesh: bank.cylinder(height: 0.55, radius: 3.0),
+            material: bank.plazaStone,
+            at: SIMD3<Float>(local.x, 0.28, local.z),
+            name: "fountainBasin"))
+        holder.addChild(bank.entity(
+            mesh: bank.cylinder(height: 0.18, radius: 2.3),
+            material: bank.water,
+            at: SIMD3<Float>(local.x, 0.58, local.z),
+            name: "fountainWater"))
+        holder.addChild(bank.entity(
+            mesh: bank.cylinder(height: 1.6, radius: 0.22),
+            material: bank.metal,
+            at: SIMD3<Float>(local.x, 1.2, local.z),
+            name: "fountainSpout"))
+        for offset: SIMD2<Float> in [
+            SIMD2<Float>(-12, -12), SIMD2<Float>(12, -12),
+            SIMD2<Float>(-12, 12), SIMD2<Float>(12, 12)
+        ] {
+            addTree(to: holder, origin: origin,
+                    world: SIMD3<Float>(centre.x + offset.x, 0,
+                                        centre.z + offset.y))
+            addLamp(to: holder, origin: origin,
+                    world: SIMD3<Float>(centre.x + offset.x * 0.6, 0,
+                                        centre.z + offset.y * 0.6))
+        }
+        for bench: SIMD2<Float> in [
+            SIMD2<Float>(-7, -11.4), SIMD2<Float>(15, -11.4),
+            SIMD2<Float>(-7, 11.2), SIMD2<Float>(15, 11.2)
+        ] {
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(2.2, 0.42, 0.55)),
+                material: bank.bark,
+                at: SIMD3<Float>(local.x + bench.x, 0.28,
+                                 local.z + bench.y),
+                name: "plazaBench"))
+        }
+    }
+
+    private func addStadiumIfPresent(to holder: Entity,
+                                     origin: SIMD3<Float>) {
+        let centre = SIMD3<Float>(206, 0, -128)
+        guard contains(origin: origin, x: centre.x, z: centre.z)
+        else { return }
+        let local = SIMD3<Float>(
+            centre.x - origin.x, 0, centre.z - origin.z)
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(50, 16, 52)),
+            material: bank.facadeCool,
+            at: SIMD3<Float>(local.x, 8, local.z),
+            name: "arenaBowl"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(54, 1.2, 8)),
+            material: bank.neonPink,
+            at: SIMD3<Float>(local.x, 16.4, local.z + 22),
+            name: "arenaMarquee"))
+        for tower: SIMD2<Float> in [
+            SIMD2<Float>(-38, -22), SIMD2<Float>(32, -22),
+            SIMD2<Float>(-38, 20), SIMD2<Float>(32, 20)
+        ] {
+            holder.addChild(bank.entity(
+                mesh: bank.cylinder(height: 18, radius: 0.35),
+                material: bank.metal,
+                at: SIMD3<Float>(local.x + tower.x, 9,
+                                 local.z + tower.y),
+                name: "floodTower"))
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(2.4, 0.5, 1.1)),
+                material: bank.lampGlow,
+                at: SIMD3<Float>(local.x + tower.x, 18.2,
+                                 local.z + tower.y),
+                name: "floodHead"))
+        }
+        holder.addChild(bank.entity(
+            mesh: bank.plane(width: 70, depth: 36),
+            material: bank.plazaStone,
+            at: SIMD3<Float>(
+                176 - origin.x, 0.02, -82 - origin.z),
+            name: "concoursePlaza"))
+    }
+
+    private func addSignposts(to holder: Entity,
+                              origin: SIMD3<Float>) {
+        for post in CityMap.signposts {
+            guard contains(origin: origin,
+                           x: post.position.x,
+                           z: post.position.z) else { continue }
+            let local = SIMD3<Float>(
+                post.position.x - origin.x, 0,
+                post.position.z - origin.z)
+            holder.addChild(bank.entity(
+                mesh: bank.cylinder(height: 3.2, radius: 0.08),
+                material: bank.metal,
+                at: SIMD3<Float>(local.x, 1.6, local.z),
+                name: "signPole"))
+            let board = bank.entity(
+                mesh: bank.box(SIMD3<Float>(3.4, 0.7, 0.1)),
+                material: bank.neonGold,
+                at: SIMD3<Float>(local.x, 3.1, local.z),
+                name: "districtSign")
+            board.orientation = simd_quatf(
+                angle: post.yaw, axis: SIMD3<Float>(0, 1, 0))
+            holder.addChild(board)
+            if let textMesh = try? MeshResource.generateText(
+                post.title,
+                extrusionDepth: 0.04,
+                font: .systemFont(ofSize: 0.28, weight: .bold),
+                alignment: .center) {
+                let label = ModelEntity(
+                    mesh: textMesh,
+                    materials: [bank.neonPink])
+                label.position = SIMD3<Float>(
+                    local.x, 3.05, local.z + 0.08)
+                label.orientation = board.orientation
+                holder.addChild(label)
+            }
+        }
+    }
+
+    private func makeSkyline() -> Entity {
+        let holder = Entity()
+        holder.name = "citySkyline"
+        let ring: [(Float, Float, Float)] = [
+            (-240, -210, 28), (-160, -214, 34), (-80, -212, 30),
+            (0, -214, 36), (80, -212, 32), (160, -210, 38),
+            (230, -200, 26), (250, -80, 24), (252, 40, 22),
+            (248, 160, 26), (160, 210, 30), (40, 214, 28),
+            (-80, 212, 32), (-180, 208, 26), (-250, 120, 22),
+            (-252, -40, 24)
+        ]
+        for item in ring {
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(28, item.2, 10)),
+                material: bank.facadeCool,
+                at: SIMD3<Float>(item.0, item.2 * 0.5, item.1),
+                name: "skylineBlock"))
+        }
+        return holder
+    }
+
+    private func makeHaze() -> Entity {
+        let holder = Entity()
+        holder.name = "duskHorizonHaze"
+        let band = bank.entity(
+            mesh: bank.cylinder(height: 28, radius: 248),
+            material: bank.haze,
+            at: SIMD3<Float>(0, 10, 0),
+            name: "hazeBand")
+        holder.addChild(band)
+        return holder
+    }
+
+    private func updateHaze() {
+        hazeRoot?.isEnabled = true
+    }
+
+    private func makePerimeterRailings() -> Entity {
+        let holder = Entity()
+        holder.name = "cityPerimeterRailings"
+        let minX = CityMap.minX + CityMap.railingInset
+        let maxX = CityMap.maxX - CityMap.railingInset
+        let minZ = CityMap.minZ + CityMap.railingInset
+        let maxZ = CityMap.maxZ - CityMap.railingInset
+        let height: Float = 1.15
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(maxX - minX, height, 0.18)),
+            material: bank.railing,
+            at: SIMD3<Float>(0, height * 0.5, minZ),
+            name: "railNorth"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(maxX - minX, height, 0.18)),
+            material: bank.railing,
+            at: SIMD3<Float>(0, height * 0.5, maxZ),
+            name: "railSouth"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(0.18, height, maxZ - minZ)),
+            material: bank.railing,
+            at: SIMD3<Float>(minX, height * 0.5, 0),
+            name: "railWest"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(0.18, height, maxZ - minZ)),
+            material: bank.railing,
+            at: SIMD3<Float>(maxX, height * 0.5, 0),
+            name: "railEast"))
+        return holder
+    }
+
+    // MARK: - Spatial helpers
+
+    private func contains(origin: SIMD3<Float>,
+                          x: Float, z: Float) -> Bool {
+        x >= origin.x && x < origin.x + CityMap.chunkSize
+            && z >= origin.z && z < origin.z + CityMap.chunkSize
+    }
+
+    private func isBoulevardCore(_ world: SIMD3<Float>) -> Bool {
+        world.z > -4 && world.z < 14
+            && world.x > -246 && world.x < 260
+    }
+
+    private func isRoad(_ world: SIMD3<Float>) -> Bool {
+        if isBoulevardCore(world) { return false }
+        if world.z > -108 && world.z < -84
+            && abs(world.x) < 236 { return true }
+        if world.z > -180 && world.z < -156
+            && abs(world.x) < 252 { return true }
+        if world.z > 80 && world.z < 104
+            && abs(world.x) < 236 { return true }
+        if world.z > 152 && world.z < 176
+            && abs(world.x) < 252 { return true }
+        let ns: [Float] = [-218, -200, -138, -120, -58, -38,
+                           38, 76, 118, 156, 200, 236]
+        for x in ns where abs(world.x - x) < 8
+            && world.z > -180 && world.z < 176 {
+            if isBoulevardCore(world) { return false }
+            return true
+        }
+        return false
+    }
+
+    private func isWalkPad(_ world: SIMD3<Float>) -> Bool {
+        CityMap.walkAreas.contains {
+            $0.contains(SIMD2<Float>(world.x, world.z), radius: 0)
+        }
+    }
+
+    private func pack(_ ix: Int, _ iz: Int) -> Int {
+        ix * 1000 + iz
+    }
+}

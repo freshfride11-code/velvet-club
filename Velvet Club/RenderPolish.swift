@@ -91,6 +91,14 @@ enum RenderPolish {
                 pbr.roughness = .init(floatLiteral: 0.55)
                 return pbr
             }
+            if isAsphalt(label) {
+                // Wet evening asphalt sits in 0.58...0.68 so
+                // stretched road quads stop throwing harsh
+                // diagonal white streaks.
+                pbr.roughness = .init(floatLiteral: 0.62)
+                pbr.metallic = .init(floatLiteral: 0.02)
+                return pbr
+            }
             if isWetFloor(label) {
                 pbr.roughness = .init(floatLiteral: 0.12)
                 return pbr
@@ -118,8 +126,13 @@ enum RenderPolish {
         return keys.contains(where: { label.contains($0) })
     }
 
+    private static func isAsphalt(_ label: String) -> Bool {
+        label.contains("asphalt") || label.contains("road")
+            || label.contains("streetground")
+    }
+
     private static func isWetFloor(_ label: String) -> Bool {
-        label.contains("asphalt") || label.contains("floordark")
+        label.contains("floordark")
             || label.contains("marble") || label.contains("poolwater")
             || label.contains("deck")
     }

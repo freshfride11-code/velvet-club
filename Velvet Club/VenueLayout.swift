@@ -361,31 +361,14 @@ enum VenueLayout {
     // MARK: - Street, expanded block, PHASE2-STREET-ROOFTOP.md
 
     private static let street = Layout(
-        venue: .street, width: 520, depth: 68,
+        venue: .street, width: CityMap.width, depth: CityMap.depth,
         wallHeight: 24,
         spawn: SIMD3<Float>(0, 0, 1.5), spawnYaw: Float.pi,
-        cameraMinX: -252, cameraMaxX: 266,
-        cameraMinZ: -28, cameraMaxZ: 40,
-        cameraMinY: 0.9, cameraMaxY: 14,
+        cameraMinX: CityMap.cameraMinX, cameraMaxX: CityMap.cameraMaxX,
+        cameraMinZ: CityMap.cameraMinZ, cameraMaxZ: CityMap.cameraMaxZ,
+        cameraMinY: 0.9, cameraMaxY: 18,
         cameraDistance: 9.4,
-        areas: [
-            // Extended boulevard: main street x -245 to 259,
-            // original three cross streets plus copies tiled
-            // 80 m and 160 m down each end of the city.
-            WalkArea(minX: -245.4, maxX: 259.4, minZ: -3.4, maxZ: 12.4),
-            WalkArea(minX: -64, maxX: -52, minZ: -22.4, maxZ: 34.4),
-            WalkArea(minX: 32, maxX: 44, minZ: -22.4, maxZ: 34.4),
-            WalkArea(minX: 70, maxX: 82, minZ: -22.4, maxZ: 34.4),
-            WalkArea(minX: -144, maxX: -132, minZ: -22.4, maxZ: 34.4),
-            WalkArea(minX: -224, maxX: -212, minZ: -22.4, maxZ: 34.4),
-            WalkArea(minX: 112, maxX: 124, minZ: -22.4, maxZ: 34.4),
-            WalkArea(minX: 150, maxX: 162, minZ: -22.4, maxZ: 34.4),
-            WalkArea(minX: 192, maxX: 204, minZ: -22.4, maxZ: 34.4),
-            WalkArea(minX: 230, maxX: 242, minZ: -22.4, maxZ: 34.4),
-            WalkArea(minX: -69.4, maxX: -46.6, minZ: 22.4, maxZ: 33.4),
-            WalkArea(minX: -149.4, maxX: -126.6, minZ: 22.4, maxZ: 33.4),
-            WalkArea(minX: -229.4, maxX: -206.6, minZ: 22.4, maxZ: 33.4),
-        ],
+        areas: CityMap.walkAreas,
         colliders: [
             box(-39.45, -34.55, 3.05, 5.05), box(-26.95, -22.05, 3.05, 5.05),
             box(-17.25, -12.35, 3.05, 5.05), box(11.35, 16.25, 3.05, 5.05),
@@ -680,7 +663,7 @@ enum VenueLayout {
             disc(229.82, 11.08, 0.18),
             disc(253.18, 11.08, 0.18),
             disc(256.82, 11.08, 0.18),
-        ],
+        ] + CityMap.expansionColliders,
         groundZones: [],
         seats: [
             Seat(-36.55, -2.1, yaw: 0, seatHeight: 0.585, floorHeight: 0.12, label: "bench"),
@@ -832,6 +815,10 @@ enum VenueLayout {
             Seat(248.85, -0.6, yaw: -Float.pi / 2, seatHeight: 0.48, floorHeight: 0.12, label: "cafe chair"),
             Seat(235.15, 18, yaw: Float.pi / 2, seatHeight: 0.48, floorHeight: 0.12, label: "cafe chair"),
             Seat(236.85, 18, yaw: -Float.pi / 2, seatHeight: 0.48, floorHeight: 0.12, label: "cafe chair"),
+            Seat(-7.0, 46.6, yaw: 0, seatHeight: 0.51, floorHeight: 0.05, label: "plaza bench"),
+            Seat(15.0, 46.6, yaw: 0, seatHeight: 0.51, floorHeight: 0.05, label: "plaza bench"),
+            Seat(-7.0, 69.2, yaw: Float.pi, seatHeight: 0.51, floorHeight: 0.05, label: "plaza bench"),
+            Seat(15.0, 69.2, yaw: Float.pi, seatHeight: 0.51, floorHeight: 0.05, label: "plaza bench"),
         ],
         doors: [
             Door(id: "street-to-boutique", position: SIMD3<Float>(-19, 0, -3.0), destination: .boutique, spawn: SIMD3<Float>(0, 0, 6.7), spawnYaw: Float.pi),

@@ -17,12 +17,14 @@ struct ContentView: View {
     @StateObject private var viewModel = GameViewModel()
     @State private var lastDragLocation: CGPoint?
     @State private var activeSheet: ActiveSheet?
+    @State private var cityMapExpanded = false
 
     /// One sheet slot for chat, creator, shop, wallet and
     /// jobs, so sheets never fight over presentation.
     enum ActiveSheet: Identifiable {
-        case chat, creator, shop, wallet, dealership
+        case chat, creator, shop, wallet, dealership, bag
         case job(JobKind)
+        case venue(String)
 
         var id: String {
             switch self {
@@ -31,7 +33,9 @@ struct ContentView: View {
             case .shop: return "shop"
             case .wallet: return "wallet"
             case .dealership: return "dealership"
+            case .bag: return "bag"
             case .job(let kind): return "job-\(kind.rawValue)"
+            case .venue(let id): return "venue-\(id)"
             }
         }
     }
@@ -44,9 +48,16 @@ struct ContentView: View {
             hud
             topButtons
             jobBanner
+            cityToastBanner
+            minimapCorner
             controls
             emoteOverlay
             loadingOverlay
+            if cityMapExpanded {
+                CityMapOverlay(viewModel: viewModel) {
+                    cityMapExpanded = false
+                }
+            }
         }
         .background(Color.black)
         .sheet(item: $activeSheet, onDismiss: {
@@ -63,9 +74,17 @@ struct ContentView: View {
                 return AnyView(WalletSheetView(viewModel: viewModel))
             case .dealership:
                 return AnyView(CarDealershipView(viewModel: viewModel))
+            case .bag:
+                return AnyView(BagSheetView(viewModel: viewModel))
             case .job(let kind):
                 return AnyView(JobSheetView(
                     viewModel: viewModel, kind: kind))
+            case .venue:
+                if let venue = viewModel.activeVenueSpot {
+                    return AnyView(VenueOrderSheet(
+                        viewModel: viewModel, venue: venue))
+                }
+                return AnyView(BagSheetView(viewModel: viewModel))
             }
         }
         .onChange(of: viewModel.showChat) { _, showing in
@@ -148,6 +167,9 @@ struct ContentView: View {
                         .opacity(0.85)
                     Text("Wallet: \(viewModel.coins) coins")
                         .font(.subheadline.weight(.semibold))
+                    Text("Energy \(viewModel.energy)  Mood \(viewModel.mood)")
+                        .font(.caption.weight(.semibold))
+                        .opacity(0.85)
                     if !viewModel.ownedCarName.isEmpty {
                         Text(viewModel.isDriving
                              ? "Driving \(viewModel.ownedCarName)"
@@ -198,12 +220,8 @@ struct ContentView: View {
                 topButton(title: "Cars", symbol: "car.fill") {
                     activeSheet = .dealership
                 }
-                topButton(
-                    title: viewModel.isFirstPerson
-                        ? "1st Person" : "3rd Person",
-                    symbol: viewModel.isFirstPerson
-                        ? "eye.fill" : "camera.fill") {
-                    viewModel.toggleCameraView()
+                topButton(title: "Bag", symbol: "backpack.fill") {
+                    activeSheet = .bag
                 }
                 Menu {
                     ForEach(Venue.allCases) { venue in
@@ -282,11 +300,61 @@ struct ContentView: View {
                     .foregroundStyle(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             }
+            if viewModel.delivery.active {
+                Text(deliveryBannerText)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.black.opacity(0.55))
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
             Spacer()
         }
         .padding(.top, 126)
         .padding(.horizontal, 18)
         .allowsHitTesting(false)
+    }
+
+    private var deliveryBannerText: String {
+        if viewModel.delivery.carrying {
+            return "Deliver to \(viewModel.delivery.dropoffName)"
+        }
+        return "Pick up the order on Dining Row"
+    }
+
+    private var cityToastBanner: some View {
+        VStack {
+            Spacer()
+            if !viewModel.cityToast.isEmpty {
+                Text(viewModel.cityToast)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial)
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .padding(.bottom, 118)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var minimapCorner: some View {
+        VStack {
+            HStack {
+                Spacer()
+                CityMinimapView(
+                    viewModel: viewModel, expanded: false) {
+                    cityMapExpanded = true
+                }
+                .padding(.trailing, 18)
+                .padding(.top, 118)
+            }
+            Spacer()
+        }
+        .opacity(viewModel.currentVenue == .street ? 1 : 0)
+        .allowsHitTesting(viewModel.currentVenue == .street)
     }
 
     private var nearestText: String {
@@ -340,6 +408,28 @@ struct ContentView: View {
                                  symbol: "arrow.right.circle.fill",
                                  width: 170) {
                         viewModel.enterNearbyDoor()
+                    }
+                }
+                if !viewModel.nearbyVenuePrompt.isEmpty,
+                   let venue = viewModel.activeVenueSpot {
+                    actionButton(title: viewModel.nearbyVenuePrompt,
+                                 symbol: "fork.knife",
+                                 width: 170) {
+                        activeSheet = .venue(venue.id)
+                    }
+                }
+                if !viewModel.nearbyDeliveryLabel.isEmpty {
+                    actionButton(title: viewModel.nearbyDeliveryLabel,
+                                 symbol: "shippingbox.fill",
+                                 width: 180) {
+                        viewModel.handleDeliveryAction()
+                    }
+                }
+                if !viewModel.nearbyCheerLabel.isEmpty {
+                    actionButton(title: viewModel.nearbyCheerLabel,
+                                 symbol: "megaphone.fill",
+                                 width: 140) {
+                        viewModel.cheerAtArena()
                     }
                 }
                 if viewModel.bottleRouteActive {

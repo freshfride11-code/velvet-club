@@ -51,6 +51,7 @@ final class TrafficSystem {
     }
 
     private var cars: [Car] = []
+    private var crossCars: [CrossCar] = []
     private var parkedColliders: [Collider] = []
     // Staged streaming state. Cars load one file at a
     // time after the street is already playable: first
@@ -80,10 +81,15 @@ final class TrafficSystem {
         -210.6, -130.6, -50.6, 45.4, 83.4,
         125.4, 163.4, 205.4, 243.4
     ]
-    // Extended street runs x -245 to 259; wrap just past
-    // both ends so traffic covers the whole city.
-    private let minX: Float = -248
+    // Boulevard traffic wraps just past both city ends.
+    private let minX: Float = -258
     private let maxX: Float = 262
+    private let minZ: Float = -176
+    private let maxZ: Float = 172
+    static let northboundLaneX: Float = -56.2
+    static let southboundLaneX: Float = -59.8
+    static let stadiumNorthLaneX: Float = 39.8
+    static let stadiumSouthLaneX: Float = 36.2
 
     init() {
         root.name = "trafficSystem"
@@ -101,6 +107,7 @@ final class TrafficSystem {
             child.removeFromParent()
         }
         cars = []
+        crossCars = []
         parkedColliders = []
         nextMovingIndex = 0
         nextParkedIndex = 0
@@ -222,6 +229,9 @@ final class TrafficSystem {
             root.addChild(holder)
             cars.append(car)
             nextMovingIndex += 1
+            if crossCars.isEmpty {
+                spawnCrossTraffic()
+            }
             try? await Task.sleep(
                 nanoseconds: staggerMs * 1_000_000)
         }
@@ -404,6 +414,12 @@ final class TrafficSystem {
                 maxX: car.x + car.length / 2 + 0.22,
                 minZ: car.laneZ - 0.98,
                 maxZ: car.laneZ + 0.98)
+        } + crossCars.map { car in
+            Collider.box(
+                minX: car.x - 0.98,
+                maxX: car.x + 0.98,
+                minZ: car.z - car.length / 2 - 0.22,
+                maxZ: car.z + car.length / 2 + 0.22)
         } + parkedColliders
     }
 
@@ -444,7 +460,8 @@ final class TrafficSystem {
                 audio: CityAudio?,
                 playerCarPosition: SIMD3<Float>? = nil) {
         root.isEnabled = venue == .street
-            && (!cars.isEmpty || !parkedColliders.isEmpty)
+            && (!cars.isEmpty || !crossCars.isEmpty
+                || !parkedColliders.isEmpty)
         guard venue == .street, !cars.isEmpty else { return }
         let night = 1 - daylight
 
@@ -580,6 +597,69 @@ final class TrafficSystem {
             }
             place(car)
             cars[index] = car
+        }
+        updateCrossTraffic(dt: dt, playerPosition: playerPosition,
+                           trafficGreen: trafficGreen)
+    }
+
+    private struct CrossCar {
+        var entity: Entity
+        var x: Float
+        var z: Float
+        var direction: Float
+        var speed: Float
+        var cruise: Float
+        var length: Float
+    }
+
+    /// North-south traffic on Dining Row and Stadium
+    /// cross streets so the expanded avenues stay live.
+    private func spawnCrossTraffic() {
+        let specs: [(x: Float, z: Float, dir: Float, cruise: Float)] = [
+            (Self.northboundLaneX, -40, 1, 7.2),
+            (Self.southboundLaneX, 48, -1, 6.8),
+            (Self.stadiumNorthLaneX, -70, 1, 7.0),
+            (Self.stadiumSouthLaneX, 60, -1, 6.6)
+        ]
+        for (index, spec) in specs.enumerated() {
+            let holder = Entity()
+            holder.name = "crossTraffic_\(index)"
+            holder.addChild(Self.makeFallbackCar(
+                kind: "sedan", length: 4.6, wheelRadius: 0.34))
+            holder.position = SIMD3<Float>(spec.x, 0, spec.z)
+            holder.orientation = simd_quatf(
+                angle: spec.dir > 0 ? -.pi / 2 : .pi / 2,
+                axis: SIMD3<Float>(0, 1, 0))
+            root.addChild(holder)
+            crossCars.append(CrossCar(
+                entity: holder, x: spec.x, z: spec.z,
+                direction: spec.dir, speed: spec.cruise,
+                cruise: spec.cruise, length: 4.6))
+        }
+    }
+
+    private func updateCrossTraffic(dt: Float,
+                                    playerPosition: SIMD3<Float>,
+                                    trafficGreen: Bool) {
+        let nsGreen = !trafficGreen
+        for index in crossCars.indices {
+            var car = crossCars[index]
+            var target = car.cruise
+            if !nsGreen {
+                let boulevard = abs(car.z - 7) < 18
+                if boulevard { target = 0 }
+            }
+            let ahead = (playerPosition.z - car.z) * car.direction
+            if ahead > 0 && ahead < 10
+                && abs(playerPosition.x - car.x) < 1.8 {
+                target = 0
+            }
+            car.speed += (target - car.speed) * min(1, dt * 3)
+            car.z += car.direction * car.speed * dt
+            if car.z > maxZ { car.z = minZ }
+            if car.z < minZ { car.z = maxZ }
+            car.entity.position = SIMD3<Float>(car.x, 0, car.z)
+            crossCars[index] = car
         }
     }
 

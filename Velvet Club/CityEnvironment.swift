@@ -24,8 +24,8 @@
 //  USDZ has loaded so window, lamp head and traffic
 //  lens materials follow the cycle. update also keeps
 //  refreshing that holder afterwards. The camera far
-//  plane must reach past the sky panels (about 320m
-//  corner to corner), so set it to 400 or more.
+//  plane must reach past the sky dome around the
+//  535 x 440 m city, so set it to 780 or more.
 //
 
 import CoreGraphics
@@ -69,12 +69,12 @@ final class CityEnvironmentController {
     static let cycleDurationSeconds: Float = 360
 
     // City centre and sky extents. The dome sits well
-    // past the furthest buildings and inside the 450m
+    // past the 535 x 440 m district grid and inside the
     // camera far plane. Clouds stay inside the dome
     // ellipsoid so the dome depth never clips them.
-    private static let centre = SIMD3<Float>(2, 0, 2)
-    private static let skyRadius: Float = 205
-    private static let skySquash: Float = 0.68
+    private static let centre = SIMD3<Float>(0, 0, 0)
+    private static let skyRadius: Float = 430
+    private static let skySquash: Float = 0.62
 
     private var sunSin: Float = 0
     private var moonSin: Float = 0
@@ -485,9 +485,9 @@ final class CityEnvironmentController {
     private func placeBodies() {
         let sunAngle = (timeOfDayHours - 6) / 12 * Float.pi
         let sunPosition = SIMD3<Float>(
-            Self.centre.x + cos(sunAngle) * 132,
-            sin(sunAngle) * 108,
-            Self.centre.z - 32)
+            Self.centre.x + cos(sunAngle) * 310,
+            sin(sunAngle) * 160,
+            Self.centre.z - 48)
         sunGroup.position = sunPosition
         sunGroup.isEnabled = sunSin > -0.07
         sunGroup.look(at: Self.centre, from: sunPosition,
@@ -495,9 +495,9 @@ final class CityEnvironmentController {
 
         let moonAngle = sunAngle + Float.pi
         let moonPosition = SIMD3<Float>(
-            Self.centre.x + cos(moonAngle) * 126,
-            sin(moonAngle) * 100,
-            Self.centre.z + 34)
+            Self.centre.x + cos(moonAngle) * 300,
+            sin(moonAngle) * 148,
+            Self.centre.z + 52)
         moonGroup.position = moonPosition
         moonGroup.isEnabled = moonSin > -0.07
         moonGroup.look(at: Self.centre, from: moonPosition,
@@ -535,35 +535,63 @@ final class CityEnvironmentController {
         // and facades never go flat black at night or
         // washed out at noon. Clamped to the city.
         ambientLight.position = SIMD3<Float>(
-            Self.clamp(playerPosition.x, -60, 65), 16,
-            Self.clamp(playerPosition.z, -35, 40))
+            Self.clamp(playerPosition.x, CityMap.fillMinX, CityMap.fillMaxX),
+            16,
+            Self.clamp(playerPosition.z, CityMap.fillMinZ, CityMap.fillMaxZ))
         let ambientColour = Self.lerp(
             SIMD3<Float>(0.45, 0.55, 0.85),
             SIMD3<Float>(0.85, 0.90, 1.0), daylight)
         ambientLight.components.set(PointLightComponent(
             color: Self.uiColour(ambientColour),
             intensity: Self.lerp(2200, 8500, daylight),
-            attenuationRadius: 65))
+            attenuationRadius: 90))
 
-        // Street lamps: lit as dusk falls, faded out
-        // with distance so only the nearest few point
-        // lights are ever live at once. Street only,
-        // their positions mean nothing on the rooftop.
+        // Fixed pool of real street lights. Lamp heads,
+        // neon and windows stay emissive. The pool
+        // relocates to the nearest anchors as the player
+        // walks, staying inside RealityKit's light budget.
         let lampStrength = Self.smoothstep(0.45, 0.15, daylight)
-        for lamp in lampLights {
-            let dx = lamp.position.x - playerPosition.x
-            let dz = lamp.position.z - playerPosition.z
-            let distance = sqrt(dx * dx + dz * dz)
-            let near = Self.smoothstep(40, 26, distance)
-            let intensity = 2400 * lampStrength * near
-            lamp.entity.isEnabled = venue == .street
-                && intensity > 20
-            if lamp.entity.isEnabled {
-                lamp.entity.components.set(PointLightComponent(
-                    color: UIColor(red: 1.0, green: 0.72,
-                                   blue: 0.38, alpha: 1),
-                    intensity: intensity,
-                    attenuationRadius: 15))
+        relocateLightPool(playerPosition: playerPosition,
+                          venue: venue,
+                          lampStrength: lampStrength)
+    }
+
+    private func relocateLightPool(playerPosition: SIMD3<Float>,
+                                   venue: Venue,
+                                   lampStrength: Float) {
+        guard venue == .street, lampStrength > 0.02 else {
+            for lamp in lampLights {
+                lamp.entity.isEnabled = false
+            }
+            return
+        }
+        var ranked = CityMap.lightAnchors.map { anchor -> (SIMD3<Float>, Float) in
+            let dx = anchor.x - playerPosition.x
+            let dz = anchor.z - playerPosition.z
+            return (anchor, dx * dx + dz * dz)
+        }
+        ranked.sort { $0.1 < $1.1 }
+        for index in lampLights.indices {
+            let lamp = lampLights[index]
+            if index < ranked.count {
+                let target = ranked[index].0
+                var position = lamp.entity.position
+                position += (target - position) * 0.18
+                lamp.entity.position = position
+                lampLights[index].position = position
+                let distance = sqrt(ranked[index].1)
+                let near = Self.smoothstep(48, 18, distance)
+                let intensity = 2600 * lampStrength * max(near, 0.35)
+                lamp.entity.isEnabled = intensity > 20
+                if lamp.entity.isEnabled {
+                    lamp.entity.components.set(PointLightComponent(
+                        color: UIColor(red: 1.0, green: 0.72,
+                                       blue: 0.38, alpha: 1),
+                        intensity: intensity,
+                        attenuationRadius: 18))
+                }
+            } else {
+                lamp.entity.isEnabled = false
             }
         }
     }
@@ -1314,7 +1342,9 @@ final class CityEnvironmentController {
     private func buildLights() {
         sunLight.name = "sunLight"
         if DeviceProfile.budget.shadowLights > 0 {
-            RenderPolish.enableSunShadows(on: sunLight, maximumDistance: 56)
+            RenderPolish.enableSunShadows(
+                on: sunLight,
+                maximumDistance: DeviceProfile.budget.sunShadowDistance)
         }
         root.addChild(sunLight)
         moonLight.name = "moonLight"
@@ -1322,31 +1352,20 @@ final class CityEnvironmentController {
         ambientLight.name = "cityAmbientLight"
         root.addChild(ambientLight)
 
-        // Lamp heads over the road: poles on the south
-        // sidewalk at z 2.55 reach to z 4.25, poles on
-        // the far side at z 11.45 reach back to z 9.75.
-        // Both rows run the full extended boulevard every
-        // 12m, offset by 6m so the pools stagger down the
-        // road. Distance fade in updateLights keeps only
-        // the nearest few switched on at any moment.
+        // Fixed pool, not one entity per lamp. Medium
+        // uses four real lights that slide to the nearest
+        // anchors. Every lamp head stays emissive.
         let lamps = Entity()
         lamps.name = "streetLampLights"
-        var index = 0
-        for row in [(startX: Float(-243), headZ: Float(4.25)),
-                    (startX: Float(-237), headZ: Float(9.75))] {
-            var lampX = row.startX
-            while lampX <= 250 {
-                let position = SIMD3<Float>(
-                    lampX, 5.4, row.headZ)
-                let light = Entity()
-                light.name = "streetLampLight_\(index)"
-                light.position = position
-                light.isEnabled = false
-                lamps.addChild(light)
-                lampLights.append((light, position))
-                index += 1
-                lampX += 12
-            }
+        let pool = max(1, DeviceProfile.budget.streetLightPool)
+        for index in 0..<pool {
+            let position = SIMD3<Float>(0, 5.4, 4.25)
+            let light = Entity()
+            light.name = "streetLampLight_\(index)"
+            light.position = position
+            light.isEnabled = false
+            lamps.addChild(light)
+            lampLights.append((light, position))
         }
         root.addChild(lamps)
     }
