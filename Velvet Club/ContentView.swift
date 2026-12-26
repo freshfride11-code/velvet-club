@@ -21,6 +21,7 @@ struct ContentView: View {
     @State private var showCityMenu = false
     @State private var socialDockExpanded = false
     @State private var npcQuickExpanded = false
+    @AppStorage("vc.creator.done") private var creatorDone = false
 
     /// One sheet slot for chat, creator, shop, wallet,
     /// decor and jobs, so sheets never fight over presentation.
@@ -86,7 +87,9 @@ struct ContentView: View {
             case .chat:
                 return AnyView(ChatSheetView(viewModel: viewModel))
             case .creator:
-                return AnyView(CreatorSheetView(viewModel: viewModel))
+                return AnyView(CreatorSheetView(
+                    viewModel: viewModel,
+                    onApply: { creatorDone = true }))
             case .shop:
                 return AnyView(ShopSheetView(viewModel: viewModel))
             case .wallet:
@@ -106,6 +109,16 @@ struct ContentView: View {
                         viewModel: viewModel, venue: venue))
                 }
                 return AnyView(BagSheetView(viewModel: viewModel))
+            }
+        }
+        .onAppear {
+            // Pre-game creator: first launch opens the
+            // creator before free play. Apply marks it done.
+            if !creatorDone {
+                DispatchQueue.main.asyncAfter(
+                    deadline: .now() + 0.6) {
+                    activeSheet = .creator
+                }
             }
         }
         .onChange(of: viewModel.showChat) { _, showing in

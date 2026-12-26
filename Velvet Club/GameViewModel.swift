@@ -3628,6 +3628,7 @@ extension GameViewModel {
     /// appearance. Safe before assets load: the capsule is
     /// tinted, and the USDZ player is tinted on install.
     func applyAppearanceTint() {
+        playerRig.root.scale = appearance.bodyScale
         AppearanceTint.apply(
             appearance, to: playerRig.root,
             originalMaterials: &tintOriginalMaterials,

@@ -68,6 +68,56 @@ struct PlayerAppearance: Codable, Equatable {
     var outfitColourwayID: String = "midnight"
     var shoeColourID: String = "black"
     var hairstyleID: String = "natural"
+    // Body shape, 0.82 to 1.30, 1 is the base model.
+    // Applied as a root scale, so hourglass reads wider
+    // at hips and bust with a narrower waist blend.
+    var hips: Double = 1.0
+    var waist: Double = 1.0
+    var bust: Double = 1.0
+    var shoulders: Double = 1.0
+    var muscle: Double = 1.0
+    var height: Double = 1.0
+    var dressStyleID: String = "column"
+
+    var bodyScale: SIMD3<Float> {
+        let width = Float((hips * 0.45 + waist * 0.20
+            + bust * 0.20 + shoulders * 0.15) * muscle)
+        return SIMD3<Float>(width, Float(height), width)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case gender, skinToneID, hairColourID
+        case outfitColourwayID, shoeColourID, hairstyleID
+        case hips, waist, bust, shoulders, muscle, height
+        case dressStyleID
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        gender = try c.decodeIfPresent(
+            PlayerGender.self, forKey: .gender) ?? .female
+        skinToneID = try c.decodeIfPresent(
+            String.self, forKey: .skinToneID) ?? "medium"
+        hairColourID = try c.decodeIfPresent(
+            String.self, forKey: .hairColourID) ?? "black"
+        outfitColourwayID = try c.decodeIfPresent(
+            String.self, forKey: .outfitColourwayID) ?? "midnight"
+        shoeColourID = try c.decodeIfPresent(
+            String.self, forKey: .shoeColourID) ?? "black"
+        hairstyleID = try c.decodeIfPresent(
+            String.self, forKey: .hairstyleID) ?? "natural"
+        hips = try c.decodeIfPresent(Double.self, forKey: .hips) ?? 1
+        waist = try c.decodeIfPresent(Double.self, forKey: .waist) ?? 1
+        bust = try c.decodeIfPresent(Double.self, forKey: .bust) ?? 1
+        shoulders = try c.decodeIfPresent(
+            Double.self, forKey: .shoulders) ?? 1
+        muscle = try c.decodeIfPresent(Double.self, forKey: .muscle) ?? 1
+        height = try c.decodeIfPresent(Double.self, forKey: .height) ?? 1
+        dressStyleID = try c.decodeIfPresent(
+            String.self, forKey: .dressStyleID) ?? "column"
+    }
 
     var skinTone: ColourOption {
         AppearanceCatalog.skinTones.first { $0.id == skinToneID }
@@ -162,6 +212,17 @@ enum AppearanceCatalog {
                      red: 0.88, green: 0.68, blue: 0.22),
         ColourOption(id: "silver", label: "Silver",
                      red: 0.80, green: 0.82, blue: 0.86)
+    ]
+
+    static let dressStyles: [(id: String, label: String)] = [
+        ("column", "Short Black Column"),
+        ("aline", "Short Black A-Line"),
+        ("skater", "Short Black Skater"),
+        ("wrap", "Short Black Wrap"),
+        ("slip", "Short Black Slip"),
+        ("offshoulder", "Short Black Off-Shoulder"),
+        ("halter", "Short Black Halter"),
+        ("sequin", "Short Black Sequin")
     ]
 
     static let hairstyles: [HairstyleOption] = [
