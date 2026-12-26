@@ -30,8 +30,10 @@ struct CreatorSheetView: View {
     @State private var lockedMessage = ""
     var onApply: (() -> Void)? = nil
 
-    init(viewModel: GameViewModel) {
+    init(viewModel: GameViewModel,
+         onApply: (() -> Void)? = nil) {
         self.viewModel = viewModel
+        self.onApply = onApply
         _draft = State(initialValue: viewModel.appearance)
         _saved = State(initialValue: viewModel.appearance)
     }
