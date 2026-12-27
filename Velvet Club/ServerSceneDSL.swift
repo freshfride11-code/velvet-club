@@ -905,7 +905,7 @@ enum ServerSceneDSL {
         guard count > 1 else { return [base] }
         let spacing = op.spacing ?? 4
         let spacingZ = op.spacingZ ?? spacing
-        var rng = SeededRNG(seed: UInt64(
+        let rng = SeededRNG(seed: UInt64(
             bitPattern: Int64(op.seed ?? 12345)))
         return (0..<count).map { index in
             var position = base
@@ -936,9 +936,10 @@ enum ServerSceneDSL {
         }
     }
 
-    private struct SeededRNG {
+    private final class SeededRNG {
+        init(seed: UInt64) { state = seed }
         var state: UInt64
-        mutating func nextUnit() -> Float {
+        func nextUnit() -> Float {
             state = state &* 6364136223846793005
                 &+ 1442695040888963407
             return Float(state >> 40) / Float(1 << 24)
