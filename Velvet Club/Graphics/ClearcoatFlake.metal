@@ -15,6 +15,11 @@ using namespace metal;
 
 namespace {
 
+inline float3 safeNormalize(float3 v, float3 fallback) {
+    float lenSq = dot(v, v);
+    return lenSq > 1e-6f ? v * rsqrt(lenSq) : fallback;
+}
+
 inline float3 hash33(float3 p) {
     p = fract(p * float3(0.1031f, 0.1030f, 0.0973f));
     p += dot(p, p.yxz + 33.33f);
@@ -35,7 +40,7 @@ inline float3 evaluateDynamicHorizonReflection(float3 reflDir) {
     float3 skyZenith = float3(0.20f, 0.44f, 0.78f);
 
     float3 envColor = up >= 0.0f
-        ? mix(horizonGold, skyZenith, pow(up, 0.62f))
+        ? mix(horizonGold, skyZenith, pow(max(up, 0.0001f), 0.62f))
         : mix(horizonGold * 0.48f, groundDark, clamp(-up * 2.6f, 0.0f, 1.0f));
 
     // Subtle Miami boulevard magenta and cyan neon bands along the horizon
@@ -71,8 +76,8 @@ void clearcoatFlakeSurface(realitykit::surface_parameters params) {
     if (hasBaseTex) {
         float2 uv = params.geometry().uv0();
         uv.y = 1.0f - uv.y;
-        half4 sampled = params.textures().base_color().sample(colorSampler, uv);
-        baseColor = baseColor * sampled.rgb;
+        half3 sampledRGB = (half3)params.textures().base_color().sample(colorSampler, uv).rgb;
+        baseColor = baseColor * sampledRGB;
     }
 
     float baseRoughness = clamp(float(params.material_constants().roughness_scale()), 0.12f, 0.48f);
@@ -83,13 +88,13 @@ void clearcoatFlakeSurface(realitykit::surface_parameters params) {
     float2 coarseTilt = sampleFlakeLayer(modelPos + float3(0.37f, 0.71f, 0.19f), flakeScale * 0.52f, 0.74f);
     float2 flakeNormalXY = (fineTilt * 0.65f + coarseTilt * 0.35f) * (0.28f * flakeStrength);
 
-    float3 N = normalize(params.geometry().normal());
-    float3 V = normalize(params.geometry().view_direction());
+    float3 N = safeNormalize(params.geometry().normal(), float3(0.0f, 1.0f, 0.0f));
+    float3 V = safeNormalize(params.geometry().view_direction(), float3(0.0f, 0.0f, 1.0f));
     float ndotv = saturate(dot(N, V));
 
     float flakeEnergy = clamp(length(flakeNormalXY) * 4.5f, 0.0f, 1.0f);
-    float glint = pow(ndotv, 1.6f) * flakeEnergy;
-    float fresnel = pow(1.0f - ndotv, 3.0f);
+    float glint = pow(max(ndotv, 0.0001f), 1.6f) * flakeEnergy;
+    float fresnel = pow(max(1.0f - ndotv, 0.0001f), 3.0f);
 
     // Metallic flop + sparkle
     float3 flopColor = mix(float3(baseColor) * 0.84f, float3(baseColor) * 1.08f, ndotv);
@@ -112,7 +117,7 @@ void clearcoatFlakeSurface(realitykit::surface_parameters params) {
     params.surface().set_normal(normalize(float3(flakeNormalXY.x, flakeNormalXY.y, 1.0f)));
     params.surface().set_roughness(half(clamp(baseRoughness - glint * 0.08f - (dynamicRefl ? 0.04f : 0.0f), 0.08f, 0.42f)));
     params.surface().set_metallic(half(clamp(baseMetallic + glint * 0.25f + (dynamicRefl ? 0.10f : 0.0f), 0.48f, 0.96f)));
-    params.surface().set_clearcoat(half(1.0));
+    params.surface().set_clearcoat(1.0h);
     params.surface().set_clearcoat_roughness(half(dynamicRefl ? 0.03f : 0.05f));
     if (dynamicRefl) {
         params.surface().set_emissive_color(half3(clamp(reflEmissive, 0.0f, 0.35f)));

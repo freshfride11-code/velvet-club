@@ -25,10 +25,15 @@ import simd
 @MainActor
 enum WorldSurfaceShaders {
 
+    private struct CachedMaterials {
+        weak var entity: ModelEntity?
+        let materials: [RealityKit.Material]
+    }
+
     private static var initialized = false
     private static var library: MTLLibrary?
     private static var cachedShaders: [String: CustomMaterial.SurfaceShader] = [:]
-    private static var originalMaterials: [ObjectIdentifier: [RealityKit.Material]] = [:]
+    private static var originalMaterials: [ObjectIdentifier: CachedMaterials] = [:]
 
     static var isMetalAvailable: Bool {
         ensureLibrary() != nil
@@ -38,11 +43,21 @@ enum WorldSurfaceShaders {
         originalMaterials.removeAll()
     }
 
+    static func evictCache(under root: Entity) {
+        walk(root) { model in
+            originalMaterials.removeValue(forKey: ObjectIdentifier(model))
+        }
+        originalMaterials = originalMaterials.filter { $0.value.entity != nil }
+    }
+
     static func surfaceShader(named name: String) -> CustomMaterial.SurfaceShader? {
         if let cached = cachedShaders[name] {
             return cached
         }
-        guard let lib = ensureLibrary() else { return nil }
+        guard let lib = ensureLibrary(),
+              lib.makeFunction(name: name) != nil else {
+            return nil
+        }
         let shader = CustomMaterial.SurfaceShader(named: name, in: lib)
         cachedShaders[name] = shader
         return shader
@@ -55,6 +70,15 @@ enum WorldSurfaceShaders {
         initialized = true
         library = MTLCreateSystemDefaultDevice()?.makeDefaultLibrary()
         return library
+    }
+
+    private static func originalMaterials(for model: ModelEntity, current: [RealityKit.Material]) -> [RealityKit.Material] {
+        let key = ObjectIdentifier(model)
+        if let entry = originalMaterials[key], entry.entity === model {
+            return entry.materials
+        }
+        originalMaterials[key] = CachedMaterials(entity: model, materials: current)
+        return current
     }
 
     // MARK: - #4 Road Parallax Occlusion Mapping
@@ -95,11 +119,7 @@ enum WorldSurfaceShaders {
                   !lower.contains("marking"),
                   var component = model.model else { return }
 
-            let key = ObjectIdentifier(model)
-            if originalMaterials[key] == nil {
-                originalMaterials[key] = component.materials
-            }
-            guard let originals = originalMaterials[key] else { return }
+            let originals = originalMaterials(for: model, current: component.materials)
             if !enabled {
                 component.materials = originals
                 model.model = component
@@ -137,7 +157,8 @@ enum WorldSurfaceShaders {
         let dir = simd_length(sunDirection) > 0.001
             ? simd_normalize(sunDirection)
             : SIMD3<Float>(0.45, 0.65, 0.60)
-        mat.custom.value = SIMD4<Float>(dir.x, dir.y, dir.z, strength)
+        let texFlag: Float = base.baseColor.texture != nil ? 2.0 : 0.0
+        mat.custom.value = SIMD4<Float>(dir.x, dir.y, dir.z, strength + texFlag)
         return mat
     }
 
@@ -162,11 +183,7 @@ enum WorldSurfaceShaders {
                 || lower.contains("canopy")
             guard isLeaf, var component = model.model else { return }
 
-            let key = ObjectIdentifier(model)
-            if originalMaterials[key] == nil {
-                originalMaterials[key] = component.materials
-            }
-            guard let originals = originalMaterials[key] else { return }
+            let originals = originalMaterials(for: model, current: component.materials)
             if !enabled {
                 component.materials = originals
                 model.model = component
@@ -200,10 +217,10 @@ enum WorldSurfaceShaders {
             return base
         }
         mat.baseColor = CustomMaterial.BaseColor(base.baseColor)
-        mat.roughness = CustomMaterial.Roughness(scale: 0.08)
-        mat.metallic = CustomMaterial.Metallic(scale: 0.14)
-        mat.clearcoat = CustomMaterial.Clearcoat(scale: 1.0)
-        mat.clearcoatRoughness = CustomMaterial.ClearcoatRoughness(scale: 0.05)
+        mat.roughness = CustomMaterial.Roughness(scale: 0.08, texture: nil)
+        mat.metallic = CustomMaterial.Metallic(scale: 0.14, texture: nil)
+        mat.clearcoat = CustomMaterial.Clearcoat(scale: 1.0, texture: nil)
+        mat.clearcoatRoughness = CustomMaterial.ClearcoatRoughness(scale: 0.05, texture: nil)
         mat.custom.value = SIMD4<Float>(
             wakeOrigin.x,
             wakeOrigin.y,
@@ -233,11 +250,7 @@ enum WorldSurfaceShaders {
                   !lower.contains("drinking"),
                   var component = model.model else { return }
 
-            let key = ObjectIdentifier(model)
-            if originalMaterials[key] == nil {
-                originalMaterials[key] = component.materials
-            }
-            guard let originals = originalMaterials[key] else { return }
+            let originals = originalMaterials(for: model, current: component.materials)
             if !enabled {
                 component.materials = originals
                 model.model = component
@@ -259,6 +272,48 @@ enum WorldSurfaceShaders {
         }
     }
 
+    /// Updates wake uniforms in-place on already-applied CustomMaterial water meshes
+    /// to avoid allocating new CustomMaterial instances while driving near water.
+    static func updateWaterWakeUniforms(
+        in root: Entity,
+        wakeOrigin: SIMD2<Float>,
+        wakeAge: Float,
+        wakeStrength: Float
+    ) {
+        let packed = SIMD4<Float>(
+            wakeOrigin.x,
+            wakeOrigin.y,
+            max(wakeAge, 0.0),
+            min(max(wakeStrength, 0.0), 1.0)
+        )
+        walk(root) { model in
+            let lower = model.name.lowercased()
+            let isWater = lower.contains("water")
+                || lower.contains("canal")
+                || lower.contains("pool")
+                || lower.contains("fountain")
+                || lower.contains("atlantic")
+            guard isWater,
+                  !lower.contains("tower"),
+                  !lower.contains("slide"),
+                  !lower.contains("drinking"),
+                  var component = model.model else { return }
+
+            var changed = false
+            component.materials = component.materials.map { material in
+                guard var custom = material as? CustomMaterial else {
+                    return material
+                }
+                changed = true
+                custom.custom.value = packed
+                return custom
+            }
+            if changed {
+                model.model = component
+            }
+        }
+    }
+
     // MARK: - Helpers for FX materials (#8, #9, #10)
 
     static func makeSmokeMaterial(
@@ -268,23 +323,23 @@ enum WorldSurfaceShaders {
         let dir = simd_length(sunDirection) > 0.001
             ? simd_normalize(sunDirection)
             : SIMD3<Float>(0.45, 0.65, 0.60)
+        let safeOpacity = min(max(opacity, 0.0), 1.0)
         if let shader = surfaceShader(named: "volumetricSmokeSurface"),
            var mat = try? CustomMaterial(
             surfaceShader: shader,
             lightingModel: .lit
            ) {
-            mat.blending = .transparent(opacity: .init(floatLiteral: opacity))
+            mat.blending = .transparent(opacity: .init(scale: safeOpacity, texture: nil))
             mat.readsDepth = true
             mat.writesDepth = false
-            mat.custom.value = SIMD4<Float>(dir.x, dir.y, dir.z, opacity)
+            mat.custom.value = SIMD4<Float>(dir.x, dir.y, dir.z, safeOpacity)
             return mat
         }
-        var fallback = SimpleMaterial(
-            color: UIColor(white: 0.88, alpha: CGFloat(opacity)),
-            roughness: 0.92,
-            isMetallic: false
-        )
-        fallback.color.tint = UIColor(white: 0.88, alpha: CGFloat(opacity))
+        var fallback = PhysicallyBasedMaterial()
+        fallback.baseColor = .init(tint: UIColor(white: 0.88, alpha: CGFloat(safeOpacity)))
+        fallback.roughness = .init(scale: 0.92, texture: nil)
+        fallback.metallic = .init(scale: 0.0, texture: nil)
+        fallback.blending = .transparent(opacity: .init(scale: safeOpacity, texture: nil))
         return fallback
     }
 
@@ -297,19 +352,20 @@ enum WorldSurfaceShaders {
         if let shader = surfaceShader(named: "heatHazeShimmerSurface"),
            var mat = try? CustomMaterial(
             surfaceShader: shader,
-            lightingModel: .unlit
+            lightingModel: .lit
            ) {
-            mat.blending = .transparent(opacity: .init(floatLiteral: 0.65))
+            mat.blending = .transparent(opacity: .init(scale: 0.65, texture: nil))
             mat.faceCulling = .none
             mat.readsDepth = true
             mat.writesDepth = false
             mat.custom.value = SIMD4<Float>(throttle, flamePop, speedNorm, alphaScale)
             return mat
         }
+        let safeAlpha = min(max(alphaScale * 0.45, 0.0), 1.0)
         var fallback = UnlitMaterial(
-            color: UIColor(red: 1.0, green: 0.56, blue: 0.16, alpha: CGFloat(alphaScale * 0.45))
+            color: UIColor(red: 1.0, green: 0.56, blue: 0.16, alpha: CGFloat(safeAlpha))
         )
-        fallback.blending = .transparent(opacity: .init(floatLiteral: alphaScale * 0.45))
+        fallback.blending = .transparent(opacity: .init(scale: safeAlpha, texture: nil))
         fallback.readsDepth = true
         fallback.writesDepth = false
         fallback.faceCulling = .none
@@ -320,16 +376,17 @@ enum WorldSurfaceShaders {
         color: SIMD3<Float>,
         opacity: Float
     ) -> RealityKit.Material {
+        let safeOpacity = min(max(opacity, 0.0), 1.0)
         if let shader = surfaceShader(named: "godRaySurface"),
            var mat = try? CustomMaterial(
             surfaceShader: shader,
-            lightingModel: .unlit
+            lightingModel: .lit
            ) {
-            mat.blending = .transparent(opacity: .init(floatLiteral: opacity))
+            mat.blending = .transparent(opacity: .init(scale: safeOpacity, texture: nil))
             mat.faceCulling = .none
             mat.readsDepth = true
             mat.writesDepth = false
-            mat.custom.value = SIMD4<Float>(color.x, color.y, color.z, opacity)
+            mat.custom.value = SIMD4<Float>(color.x, color.y, color.z, safeOpacity)
             return mat
         }
         var fallback = UnlitMaterial(
@@ -337,10 +394,10 @@ enum WorldSurfaceShaders {
                 red: CGFloat(color.x),
                 green: CGFloat(color.y),
                 blue: CGFloat(color.z),
-                alpha: CGFloat(opacity)
+                alpha: CGFloat(safeOpacity)
             )
         )
-        fallback.blending = .transparent(opacity: .init(floatLiteral: opacity))
+        fallback.blending = .transparent(opacity: .init(scale: safeOpacity, texture: nil))
         fallback.readsDepth = true
         fallback.writesDepth = false
         fallback.faceCulling = .none
@@ -371,10 +428,13 @@ enum DynamicIBLProbes {
     private static var cachedProbes: [ProbePhase: EnvironmentResource] = [:]
     private static var activePhase: ProbePhase?
     private static var isLoading = false
+    private static var generation = 0
 
     static func clearCache() {
+        generation += 1
         cachedProbes.removeAll()
         activePhase = nil
+        isLoading = false
     }
 
     static func phase(daylight: Float, goldenHour: Float) -> ProbePhase {
@@ -395,6 +455,7 @@ enum DynamicIBLProbes {
         intensityExponent: Float
     ) {
         guard enabled else {
+            generation += 1
             if activePhase != nil {
                 activePhase = nil
                 Task { @MainActor in
@@ -423,6 +484,7 @@ enum DynamicIBLProbes {
 
         guard !isLoading else { return }
         isLoading = true
+        let capturedGen = generation
         Task { @MainActor in
             defer { isLoading = false }
             guard let cgImage = synthesizeEquirectangular(for: desired),
@@ -432,6 +494,7 @@ enum DynamicIBLProbes {
                   ) else {
                 return
             }
+            guard capturedGen == generation else { return }
             cachedProbes[desired] = env
             activePhase = desired
             var ibl = ImageBasedLightComponent(source: .single(env))

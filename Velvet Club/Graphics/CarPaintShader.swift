@@ -18,10 +18,15 @@ import simd
 @MainActor
 enum CarPaintShader {
 
+    private struct CachedMaterials {
+        weak var entity: ModelEntity?
+        let materials: [RealityKit.Material]
+    }
+
     private static let shaderName = "clearcoatFlakeSurface"
     private static var initialized = false
     private static var cachedSurfaceShader: CustomMaterial.SurfaceShader?
-    private static var originalMaterials: [ObjectIdentifier: [RealityKit.Material]] = [:]
+    private static var originalMaterials: [ObjectIdentifier: CachedMaterials] = [:]
 
     /// True when the compiled Metal surface shader loaded cleanly.
     private(set) static var isMetalShaderActive: Bool = false
@@ -38,6 +43,13 @@ enum CarPaintShader {
 
     static func clearCache() {
         originalMaterials.removeAll()
+    }
+
+    static func evictCache(under root: Entity) {
+        walk(root) { model in
+            originalMaterials.removeValue(forKey: ObjectIdentifier(model))
+        }
+        originalMaterials = originalMaterials.filter { $0.value.entity != nil }
     }
 
     static func isPaintSurface(entityName: String, materialName: String) -> Bool {
@@ -84,10 +96,13 @@ enum CarPaintShader {
         walk(root) { model in
             guard var component = model.model else { return }
             let key = ObjectIdentifier(model)
-            if originalMaterials[key] == nil {
-                originalMaterials[key] = component.materials
+            let originals: [RealityKit.Material]
+            if let entry = originalMaterials[key], entry.entity === model {
+                originals = entry.materials
+            } else {
+                originalMaterials[key] = CachedMaterials(entity: model, materials: component.materials)
+                originals = component.materials
             }
-            guard let originals = originalMaterials[key] else { return }
 
             if !anyActive {
                 component.materials = originals
@@ -124,7 +139,8 @@ enum CarPaintShader {
         }
         initialized = true
         guard let device = MTLCreateSystemDefaultDevice(),
-              let library = device.makeDefaultLibrary() else {
+              let library = device.makeDefaultLibrary(),
+              library.makeFunction(name: shaderName) != nil else {
             isMetalShaderActive = false
             cachedSurfaceShader = nil
             return nil
@@ -159,9 +175,10 @@ enum CarPaintShader {
             customMat.baseColor = CustomMaterial.BaseColor(pbr.baseColor)
             customMat.roughness = CustomMaterial.Roughness(pbr.roughness)
             customMat.metallic = CustomMaterial.Metallic(pbr.metallic)
-            customMat.clearcoat = CustomMaterial.Clearcoat(scale: 1.0)
+            customMat.clearcoat = CustomMaterial.Clearcoat(scale: 1.0, texture: nil)
             customMat.clearcoatRoughness = CustomMaterial.ClearcoatRoughness(
-                scale: dynamicReflections ? 0.03 : 0.05
+                scale: dynamicReflections ? 0.03 : 0.05,
+                texture: nil
             )
             customMat.custom.value = SIMD4<Float>(
                 flakeStrength,
@@ -175,10 +192,16 @@ enum CarPaintShader {
         // Safe fallback using native PhysicallyBasedMaterial clearcoat if the
         // Metal shader library is unavailable on a given runtime.
         var fallback = pbr
-        fallback.clearcoat = .init(floatLiteral: 1.0)
-        fallback.clearcoatRoughness = .init(floatLiteral: dynamicReflections ? 0.03 : 0.05)
-        fallback.metallic = .init(floatLiteral: max(pbr.metallic.scale, dynamicReflections ? 0.65 : 0.55))
-        fallback.roughness = .init(floatLiteral: min(pbr.roughness.scale, dynamicReflections ? 0.22 : 0.30))
+        fallback.clearcoat = .init(scale: 1.0, texture: nil)
+        fallback.clearcoatRoughness = .init(scale: dynamicReflections ? 0.03 : 0.05, texture: nil)
+        fallback.metallic = .init(
+            scale: max(pbr.metallic.scale, dynamicReflections ? 0.65 : 0.55),
+            texture: pbr.metallic.texture
+        )
+        fallback.roughness = .init(
+            scale: min(pbr.roughness.scale, dynamicReflections ? 0.22 : 0.30),
+            texture: pbr.roughness.texture
+        )
         return fallback
     }
 

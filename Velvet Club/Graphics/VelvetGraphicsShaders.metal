@@ -18,6 +18,11 @@ using namespace metal;
 
 namespace {
 
+inline float3 safeNormalize(float3 v, float3 fallback) {
+    float lenSq = dot(v, v);
+    return lenSq > 1e-6f ? v * rsqrt(lenSq) : fallback;
+}
+
 inline float hash21(float2 p) {
     p = fract(p * float2(123.34f, 456.21f));
     p += dot(p, p + 45.32f);
@@ -71,12 +76,10 @@ void roadParallaxSurface(realitykit::surface_parameters params) {
     bool hasRoughTex = custom.w > 0.5f;
 
     float3 worldPos = params.geometry().world_position();
-    float3 V = normalize(params.geometry().view_direction());
+    float3 V = safeNormalize(params.geometry().view_direction(), float3(0.0f, 1.0f, 0.0f));
     float2 baseUV = params.geometry().uv0();
     baseUV.y = 1.0f - baseUV.y;
 
-    float camDist = length(V * 0.0f + float3(0.0f));
-    (void)camDist;
     float grazing = clamp(abs(V.y), 0.18f, 1.0f);
     float2 stepDir = (V.xz / grazing) * (pomDepth / 6.0f);
 
@@ -100,8 +103,8 @@ void roadParallaxSurface(realitykit::surface_parameters params) {
     float3 baseTint = float3(params.material_constants().base_color_tint());
     half3 color = half3(baseTint);
     if (hasColorTex) {
-        half4 sampled = params.textures().base_color().sample(texSampler, uv);
-        color = color * sampled.rgb;
+        half3 sampledRGB = (half3)params.textures().base_color().sample(texSampler, uv).rgb;
+        color = color * sampledRGB;
     }
 
     // Crevice ambient occlusion darkens deeper cracks and bumps subtly.
@@ -116,7 +119,7 @@ void roadParallaxSurface(realitykit::surface_parameters params) {
     float3 pomNormal = normalize(float3((hL - hR) * 2.8f, (hD - hU) * 2.8f, 1.0f));
 
     if (hasNormalTex) {
-        float3 texN = float3(params.textures().normal().sample(texSampler, uv).rgb) * 2.0f - 1.0f;
+        float3 texN = (float3)params.textures().normal().sample(texSampler, uv).rgb * 2.0f - 1.0f;
         pomNormal = normalize(float3(pomNormal.xy * 0.55f + texN.xy * 0.65f, 1.0f));
     }
 
@@ -131,7 +134,7 @@ void roadParallaxSurface(realitykit::surface_parameters params) {
     params.surface().set_base_color(half3(clamp(finalColor, 0.0f, 1.0f)));
     params.surface().set_normal(pomNormal);
     params.surface().set_roughness(half(roughness));
-    params.surface().set_metallic(half(0.02f));
+    params.surface().set_metallic(0.02h);
 }
 
 // #5 Leaf Translucency (backlit sunlight glow through palm & tree canopies)
@@ -141,17 +144,22 @@ void leafTranslucencySurface(realitykit::surface_parameters params) {
 
     // custom_parameter:
     //   xyz = normalized world sun direction
-    //   w   = translucency strength (0.0...1.0)
+    //   w   = translucency strength (0.0...1.0), +2.0 if baseColor texture is bound
     float4 custom = params.uniforms().custom_parameter();
-    float3 sunDir = normalize(length(custom.xyz) > 0.01f ? custom.xyz : float3(0.45f, 0.65f, 0.60f));
-    float strength = clamp(custom.w, 0.0f, 1.0f);
+    float3 sunDir = safeNormalize(custom.xyz, float3(0.45f, 0.65f, 0.60f));
+    bool hasBaseTex = custom.w > 1.5f;
+    float strength = clamp(hasBaseTex ? (custom.w - 2.0f) : custom.w, 0.0f, 1.0f);
 
     float3 tint = float3(params.material_constants().base_color_tint());
-    float2 uv = params.geometry().uv0();
-    uv.y = 1.0f - uv.y;
+    if (hasBaseTex) {
+        float2 uv = params.geometry().uv0();
+        uv.y = 1.0f - uv.y;
+        half3 sampledRGB = (half3)params.textures().base_color().sample(texSampler, uv).rgb;
+        tint = tint * float3(sampledRGB);
+    }
 
-    float3 N = normalize(params.geometry().normal());
-    float3 V = normalize(params.geometry().view_direction());
+    float3 N = safeNormalize(params.geometry().normal(), float3(0.0f, 1.0f, 0.0f));
+    float3 V = safeNormalize(params.geometry().view_direction(), float3(0.0f, 0.0f, 1.0f));
 
     // Subtle organic leaf veining variation
     float3 worldPos = params.geometry().world_position();
@@ -160,8 +168,8 @@ void leafTranslucencySurface(realitykit::surface_parameters params) {
 
     // Wrap diffuse + backlit subsurface glow when looking toward the sun
     float wrapNdotL = clamp((dot(N, sunDir) + 0.45f) / 1.45f, 0.0f, 1.0f);
-    float backLight = pow(saturate(dot(V, -sunDir)), 2.8f);
-    float rimGlow = pow(1.0f - saturate(abs(dot(N, V))), 2.2f);
+    float backLight = pow(max(saturate(dot(V, -sunDir)), 0.0001f), 2.8f);
+    float rimGlow = pow(max(1.0f - saturate(abs(dot(N, V))), 0.0001f), 2.2f);
     float sunFactor = saturate(sunDir.y * 2.4f + 0.15f);
 
     float3 transColor = float3(0.58f, 0.86f, 0.22f);
@@ -172,8 +180,8 @@ void leafTranslucencySurface(realitykit::surface_parameters params) {
 
     params.surface().set_base_color(half3(finalCol));
     params.surface().set_emissive_color(half3(clamp(glowEmissive, 0.0f, 0.55f)));
-    params.surface().set_roughness(half(0.62f));
-    params.surface().set_metallic(half(0.0f));
+    params.surface().set_roughness(0.62h);
+    params.surface().set_metallic(0.0h);
 }
 
 // #7 Water Ripple Simulation (multi-octave waves + interactive concentric wake ring)
@@ -201,15 +209,16 @@ void waterRippleSurface(realitykit::surface_parameters params) {
     float2 dVec = worldPos.xz - wakeOrigin;
     float dist = length(dVec);
     float ringRadius = wakeAge * 4.5f;
-    float ringEnv = exp(-pow(dist - ringRadius, 2.0f) * 0.42f) * exp(-wakeAge * 0.85f) * wakeStrength;
-    float wakeWave = sin((dist - ringRadius) * 5.2f) * ringEnv;
-    float2 wakeGrad = (dist > 0.01f) ? (dVec / dist) * (cos((dist - ringRadius) * 5.2f) * ringEnv * 0.85f) : float2(0.0f);
+    float dRing = dist - ringRadius;
+    float ringEnv = exp(-(dRing * dRing) * 0.42f) * exp(-wakeAge * 0.85f) * wakeStrength;
+    float wakeWave = sin(dRing * 5.2f) * ringEnv;
+    float2 wakeGrad = (dist > 0.01f) ? (dVec / dist) * (cos(dRing * 5.2f) * ringEnv * 0.85f) : float2(0.0f);
 
     float3 normalT = normalize(float3((hC - hX) * 1.45f - wakeGrad.x, (hC - hZ) * 1.45f - wakeGrad.y, 1.0f));
 
-    float3 N = normalize(params.geometry().normal());
-    float3 V = normalize(params.geometry().view_direction());
-    float fresnel = pow(1.0f - saturate(dot(N, V)), 3.2f);
+    float3 N = safeNormalize(params.geometry().normal(), float3(0.0f, 1.0f, 0.0f));
+    float3 V = safeNormalize(params.geometry().view_direction(), float3(0.0f, 1.0f, 0.0f));
+    float fresnel = pow(max(1.0f - saturate(dot(N, V)), 0.0001f), 3.2f);
 
     float3 deepTurquoise = float3(0.03f, 0.34f, 0.48f);
     float3 shallowCyan = float3(0.10f, 0.68f, 0.74f);
@@ -225,9 +234,9 @@ void waterRippleSurface(realitykit::surface_parameters params) {
     params.surface().set_base_color(half3(clamp(waterCol, 0.0f, 1.0f)));
     params.surface().set_normal(normalT);
     params.surface().set_roughness(half(clamp(0.07f + foam * 0.18f, 0.05f, 0.30f)));
-    params.surface().set_metallic(half(0.12f));
-    params.surface().set_clearcoat(half(1.0f));
-    params.surface().set_clearcoat_roughness(half(0.05f));
+    params.surface().set_metallic(0.12h);
+    params.surface().set_clearcoat(1.0h);
+    params.surface().set_clearcoat_roughness(0.05h);
 }
 
 // #8 Volumetric Smoke (soft sun-lit 3D smoke puff shader)
@@ -237,19 +246,19 @@ void volumetricSmokeSurface(realitykit::surface_parameters params) {
     //   xyz = normalized sun direction
     //   w   = puff opacity (0.0...1.0)
     float4 custom = params.uniforms().custom_parameter();
-    float3 sunDir = normalize(length(custom.xyz) > 0.01f ? custom.xyz : float3(0.45f, 0.65f, 0.60f));
+    float3 sunDir = safeNormalize(custom.xyz, float3(0.45f, 0.65f, 0.60f));
     float puffAlpha = clamp(custom.w, 0.0f, 1.0f);
 
     float t = params.uniforms().time();
     float3 mPos = params.geometry().model_position();
-    float3 N = normalize(params.geometry().normal());
-    float3 V = normalize(params.geometry().view_direction());
+    float3 N = safeNormalize(params.geometry().normal(), float3(0.0f, 1.0f, 0.0f));
+    float3 V = safeNormalize(params.geometry().view_direction(), float3(0.0f, 0.0f, 1.0f));
 
     float n = noise2D(mPos.xy * 3.8f + float2(t * 0.35f, -t * 0.45f)) * 0.6f
         + noise2D(mPos.zy * 5.2f + float2(-t * 0.25f, t * 0.30f)) * 0.4f;
 
-    float softEdge = pow(saturate(dot(N, V)), 1.65f);
-    float forwardScatter = pow(saturate(dot(V, -sunDir)), 3.0f);
+    float softEdge = pow(max(saturate(dot(N, V)), 0.0001f), 1.65f);
+    float forwardScatter = pow(max(saturate(dot(V, -sunDir)), 0.0001f), 3.0f);
     float rimLit = clamp(dot(N, sunDir) * 0.5f + 0.5f, 0.0f, 1.0f);
 
     float3 shadowSmoke = float3(0.42f, 0.44f, 0.50f);
@@ -259,12 +268,12 @@ void volumetricSmokeSurface(realitykit::surface_parameters params) {
     float alpha = clamp(softEdge * (0.55f + n * 0.55f) * puffAlpha, 0.0f, 0.68f);
     params.surface().set_base_color(half3(finalCol));
     params.surface().set_emissive_color(half3(finalCol * (0.28f + forwardScatter * 0.32f)));
-    params.surface().set_roughness(half(0.92f));
-    params.surface().set_metallic(half(0.0f));
+    params.surface().set_roughness(0.92h);
+    params.surface().set_metallic(0.0h);
     params.surface().set_opacity(half(alpha));
 }
 
-// #9 Heat Shimmer Approximation (unlit transparent exhaust flame + shimmer waves)
+// #9 Heat Shimmer Approximation (.lit transparent exhaust flame + shimmer waves)
 [[visible]]
 void heatHazeShimmerSurface(realitykit::surface_parameters params) {
     // custom_parameter:
@@ -284,18 +293,21 @@ void heatHazeShimmerSurface(realitykit::surface_parameters params) {
     // High-frequency shimmering plume ripples
     float wave = sin(uv.y * 28.0f - t * 24.0f) * cos(uv.x * 18.0f + t * 19.0f) * 0.5f + 0.5f;
     float radial = 1.0f - clamp(length(uv - float2(0.5f, 0.5f)) * 2.0f, 0.0f, 1.0f);
-    float shimmer = pow(radial, 1.8f) * (0.45f + 0.55f * wave);
+    float shimmer = pow(max(radial, 0.0001f), 1.8f) * (0.45f + 0.55f * wave);
 
     float3 shimmerTint = float3(0.75f, 0.85f, 1.0f) * (0.25f + speedNorm * 0.35f);
     float3 flameCore = mix(float3(1.0f, 0.42f, 0.08f), float3(0.28f, 0.68f, 1.0f), flamePop * 0.65f);
     float3 finalGlow = mix(shimmerTint, flameCore, clamp(flamePop * 0.85f + throttle * 0.25f, 0.0f, 1.0f));
 
     float alpha = clamp(shimmer * (0.14f + throttle * 0.28f + flamePop * 0.42f) * alphaScale, 0.0f, 0.72f);
+    params.surface().set_base_color(half3(0.0h));
+    params.surface().set_roughness(1.0h);
+    params.surface().set_metallic(0.0h);
     params.surface().set_emissive_color(half3(clamp(finalGlow, 0.0f, 1.0f)));
     params.surface().set_opacity(half(alpha));
 }
 
-// #10 3D God Rays (unlit transparent sun-aligned shafts with Fresnel edge fade)
+// #10 3D God Rays (.lit transparent sun-aligned shafts with Fresnel edge fade)
 [[visible]]
 void godRaySurface(realitykit::surface_parameters params) {
     // custom_parameter:
@@ -307,15 +319,18 @@ void godRaySurface(realitykit::surface_parameters params) {
 
     float t = params.uniforms().time();
     float2 uv = params.geometry().uv0();
-    float3 N = normalize(params.geometry().normal());
-    float3 V = normalize(params.geometry().view_direction());
+    float3 N = safeNormalize(params.geometry().normal(), float3(0.0f, 1.0f, 0.0f));
+    float3 V = safeNormalize(params.geometry().view_direction(), float3(0.0f, 0.0f, 1.0f));
 
-    float fresnelFade = pow(saturate(abs(dot(N, V))), 1.4f);
+    float fresnelFade = pow(max(saturate(abs(dot(N, V))), 0.0001f), 1.4f);
     float verticalFade = smoothstep(0.0f, 0.25f, uv.y) * smoothstep(1.0f, 0.12f, uv.y);
     float sideFade = smoothstep(0.0f, 0.28f, uv.x) * smoothstep(1.0f, 0.72f, uv.x);
     float shimmer = 0.82f + 0.18f * sin(uv.x * 16.0f + t * 0.65f);
 
     float alpha = clamp(fresnelFade * verticalFade * sideFade * shimmer * beamOpacity, 0.0f, 0.26f);
+    params.surface().set_base_color(half3(0.0h));
+    params.surface().set_roughness(1.0h);
+    params.surface().set_metallic(0.0h);
     params.surface().set_emissive_color(half3(beamColor));
     params.surface().set_opacity(half(alpha));
 }

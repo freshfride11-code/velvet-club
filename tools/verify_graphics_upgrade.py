@@ -215,6 +215,26 @@ def main() -> int:
     if "PBXFileSystemSynchronizedRootGroup" not in pbx:
         errors.append("project.pbxproj missing PBXFileSystemSynchronizedRootGroup")
 
+    # Repo-wide pre-build safety checks across all Swift & Metal files
+    leading_dot_re = re.compile(r"(?<![0-9A-Za-z_.\)\]" + "%?])\\.[0-9]+")
+    for swift_path in sorted(APP_DIR.rglob("*.swift")):
+        stext = swift_path.read_text(encoding="utf-8")
+        cleaned = strip_comments_and_strings(stext)
+        errors.extend(check_delimiters(swift_path, stext))
+        bad_decimals = leading_dot_re.findall(cleaned)
+        if bad_decimals:
+            errors.append(f"{swift_path.name}: invalid leading-dot float literals: {bad_decimals[:8]}")
+        if swift_path.name in ("ContentView.swift", "CityHUDViews.swift", "GraphicsSettingsView.swift"):
+            if "DispatchQueue.main.asyncAfter" in cleaned:
+                errors.append(f"{swift_path.name}: contains DispatchQueue.main.asyncAfter (use .task/Task.sleep)")
+
+    for metal_path in METAL_FILES:
+        mtext = metal_path.read_text(encoding="utf-8")
+        if re.search(r"\bhalf4\s+\w+\s*=\s*params\.textures\(\)\.base_color\(\)\.sample", mtext):
+            errors.append(f"{metal_path.name}: uncast half4 base_color().sample; cast to (half3)")
+        if re.search(r"\bpow\s*\(\s*dist\s*-", mtext):
+            errors.append(f"{metal_path.name}: fast-math unsafe pow(dist - ...); multiply instead")
+
     if errors:
         print("VERIFICATION FAILED:")
         for err in errors:

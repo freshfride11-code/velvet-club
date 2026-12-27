@@ -528,7 +528,10 @@ final class CityChunkStreamer {
     private func apply(key: Int, lod: CityChunkLOD) {
         let ix = key / 1000
         let iz = key % 1000
-        records[key]?.entity?.removeFromParent()
+        if let old = records[key]?.entity {
+            WorldSurfaceShaders.evictCache(under: old)
+            old.removeFromParent()
+        }
         if lod == .skyline || lod == .unloaded {
             records[key] = Record(lod: .skyline, entity: nil)
             return
@@ -610,13 +613,22 @@ final class CityChunkStreamer {
         wakeStrength: Float
     ) {
         guard let baseGround else { return }
-        WorldSurfaceShaders.applyWaterRipples(
-            to: baseGround,
-            enabled: enabled,
-            wakeOrigin: wakeOrigin,
-            wakeAge: wakeAge,
-            wakeStrength: wakeStrength
-        )
+        if enabled {
+            WorldSurfaceShaders.updateWaterWakeUniforms(
+                in: baseGround,
+                wakeOrigin: wakeOrigin,
+                wakeAge: wakeAge,
+                wakeStrength: wakeStrength
+            )
+        } else {
+            WorldSurfaceShaders.applyWaterRipples(
+                to: baseGround,
+                enabled: false,
+                wakeOrigin: wakeOrigin,
+                wakeAge: wakeAge,
+                wakeStrength: wakeStrength
+            )
+        }
     }
 
     /// Long roads split every 6 m so evening asphalt

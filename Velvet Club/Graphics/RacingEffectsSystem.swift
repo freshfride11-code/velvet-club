@@ -75,6 +75,12 @@ final class RacingEffectsSystem {
 
     private var lastConfig = GraphicsQualityStore.current
     private var elapsed: Float = 0
+    private var cachedSmokeMaterial: RealityKit.Material?
+    private var cachedShimmerMaterial: RealityKit.Material?
+    private var cachedGodRayMaterial: RealityKit.Material?
+    private var lastShimmerUpdate: Float = -1
+    private var lastFlameActive = false
+    private var lastShimmerThrottle: Float = -1
 
     init() {
         root.name = "racingEffectsSystem"
@@ -119,6 +125,10 @@ final class RacingEffectsSystem {
         flameCones = []
         wheelBlurDiscs = []
         showroomShadows.removeAll()
+        cachedShimmerMaterial = nil
+        lastShimmerUpdate = -1
+        lastFlameActive = false
+        lastShimmerThrottle = -1
         root.isEnabled = false
     }
 
@@ -150,6 +160,7 @@ final class RacingEffectsSystem {
             sunDirection: SIMD3<Float>(0.5, 0.6, 0.6),
             opacity: 0.45
         )
+        cachedSmokeMaterial = initialSmokeMat
         for idx in 0..<18 {
             let entity = ModelEntity(mesh: smokeMesh, materials: [initialSmokeMat])
             entity.name = "smokePuff_\(idx)"
@@ -162,8 +173,8 @@ final class RacingEffectsSystem {
         let dropMesh = MeshResource.generateSphere(radius: 0.14)
         var dropMat = PhysicallyBasedMaterial()
         dropMat.baseColor = .init(tint: UIColor(red: 0.78, green: 0.94, blue: 1.0, alpha: 0.85))
-        dropMat.roughness = .init(floatLiteral: 0.12)
-        dropMat.blending = .transparent(opacity: .init(floatLiteral: 0.72))
+        dropMat.roughness = .init(scale: 0.12, texture: nil)
+        dropMat.blending = .transparent(opacity: .init(scale: 0.72, texture: nil))
         for idx in 0..<10 {
             let drop = ModelEntity(mesh: dropMesh, materials: [dropMat])
             drop.name = "waterSplash_\(idx)"
@@ -178,6 +189,7 @@ final class RacingEffectsSystem {
             color: SIMD3<Float>(1.0, 0.80, 0.48),
             opacity: 0.11
         )
+        cachedGodRayMaterial = initialRayMat
         for idx in 0..<6 {
             let shaft = ModelEntity(mesh: rayMesh, materials: [initialRayMat])
             shaft.name = "godRayShaft_\(idx)"
@@ -292,6 +304,10 @@ final class RacingEffectsSystem {
             shimmerPlanes = []
             flameCones = []
             wheelBlurDiscs = []
+            cachedShimmerMaterial = nil
+            lastShimmerUpdate = -1
+            lastFlameActive = false
+            lastShimmerThrottle = -1
             return
         }
 
@@ -317,13 +333,13 @@ final class RacingEffectsSystem {
         aero.name = "heroAeroKit"
         var carbon = PhysicallyBasedMaterial()
         carbon.baseColor = .init(tint: UIColor(red: 0.09, green: 0.09, blue: 0.11, alpha: 1))
-        carbon.roughness = .init(floatLiteral: 0.28)
-        carbon.metallic = .init(floatLiteral: 0.35)
+        carbon.roughness = .init(scale: 0.28, texture: nil)
+        carbon.metallic = .init(scale: 0.35, texture: nil)
 
         var titanium = PhysicallyBasedMaterial()
         titanium.baseColor = .init(tint: UIColor(red: 0.72, green: 0.74, blue: 0.78, alpha: 1))
-        titanium.roughness = .init(floatLiteral: 0.20)
-        titanium.metallic = .init(floatLiteral: 0.92)
+        titanium.roughness = .init(scale: 0.20, texture: nil)
+        titanium.metallic = .init(scale: 0.92, texture: nil)
 
         let splitter = ModelEntity(
             mesh: .generateBox(size: SIMD3<Float>(0.26, 0.05, kind.width * 0.94)),
@@ -366,6 +382,10 @@ final class RacingEffectsSystem {
         let shimmerMat = WorldSurfaceShaders.makeHeatShimmerMaterial(
             throttle: 0.2, flamePop: 0.0, speedNorm: 0.0, alphaScale: 0.65
         )
+        cachedShimmerMaterial = shimmerMat
+        lastShimmerUpdate = -1
+        lastFlameActive = false
+        lastShimmerThrottle = -1
         let flameMesh = MeshResource.generateCylinder(height: 0.34, radius: 0.045)
         for side in [-0.42, 0.42] as [Float] {
             let shimmer = ModelEntity(mesh: shimmerMesh, materials: [shimmerMat])
@@ -387,7 +407,7 @@ final class RacingEffectsSystem {
         // #11 Wheel hub motion blur discs
         wheelBlurDiscs = []
         var blurMat = UnlitMaterial(color: UIColor(white: 0.78, alpha: 0.28))
-        blurMat.blending = .transparent(opacity: .init(floatLiteral: 0.28))
+        blurMat.blending = .transparent(opacity: .init(scale: 0.28, texture: nil))
         blurMat.faceCulling = .none
         blurMat.readsDepth = true
         blurMat.writesDepth = false
@@ -407,7 +427,7 @@ final class RacingEffectsSystem {
 
     private func makeContactShadowPlate(length: Float, width: Float) -> Entity {
         var shadowMat = UnlitMaterial(color: UIColor(red: 0.01, green: 0.01, blue: 0.02, alpha: 0.50))
-        shadowMat.blending = .transparent(opacity: .init(floatLiteral: 0.50))
+        shadowMat.blending = .transparent(opacity: .init(scale: 0.50, texture: nil))
         shadowMat.readsDepth = true
         shadowMat.writesDepth = false
         let plate = ModelEntity(
@@ -583,12 +603,24 @@ final class RacingEffectsSystem {
 
         if elapsed - lastSmokeMatRefresh > 0.45 {
             lastSmokeMatRefresh = elapsed
-            let refreshed = WorldSurfaceShaders.makeSmokeMaterial(
-                sunDirection: sunDirection,
-                opacity: 0.46
-            )
+            let dir = simd_length(sunDirection) > 0.001
+                ? simd_normalize(sunDirection)
+                : SIMD3<Float>(0.45, 0.65, 0.60)
+            let updatedMat: RealityKit.Material
+            if var custom = cachedSmokeMaterial as? CustomMaterial {
+                custom.custom.value = SIMD4<Float>(dir.x, dir.y, dir.z, 0.46)
+                cachedSmokeMaterial = custom
+                updatedMat = custom
+            } else {
+                let refreshed = WorldSurfaceShaders.makeSmokeMaterial(
+                    sunDirection: dir,
+                    opacity: 0.46
+                )
+                cachedSmokeMaterial = refreshed
+                updatedMat = refreshed
+            }
             for i in smokePool.indices where smokePool[i].active {
-                smokePool[i].entity.model?.materials = [refreshed]
+                smokePool[i].entity.model?.materials = [updatedMat]
             }
         }
 
@@ -637,21 +669,50 @@ final class RacingEffectsSystem {
         exhaust.isEnabled = true
         let flameActive = isDriving && (throttle > 0.62 || (brake > 0.5 && speedNorm > 0.35))
         let pulse: Float = flameActive ? (0.65 + 0.35 * sin(elapsed * 32.0)) : 0.0
-        let mat = WorldSurfaceShaders.makeHeatShimmerMaterial(
-            throttle: isDriving ? max(throttle, 0.25) : 0.12,
-            flamePop: pulse,
-            speedNorm: speedNorm,
-            alphaScale: isDriving ? 0.85 : 0.42
-        )
+        let effectiveThrottle = isDriving ? max(throttle, 0.25) : 0.12
+        let alphaScale: Float = isDriving ? 0.85 : 0.42
+
+        let stateChanged = flameActive != lastFlameActive
+            || abs(effectiveThrottle - lastShimmerThrottle) > 0.05
+        let intervalElapsed = lastShimmerUpdate < 0 || (elapsed - lastShimmerUpdate) >= 0.066
+
+        if stateChanged || (intervalElapsed && (flameActive || isDriving)) {
+            lastShimmerUpdate = elapsed
+            lastFlameActive = flameActive
+            lastShimmerThrottle = effectiveThrottle
+
+            let updatedMat: RealityKit.Material
+            if var custom = cachedShimmerMaterial as? CustomMaterial {
+                custom.custom.value = SIMD4<Float>(effectiveThrottle, pulse, speedNorm, alphaScale)
+                cachedShimmerMaterial = custom
+                updatedMat = custom
+            } else {
+                let created = WorldSurfaceShaders.makeHeatShimmerMaterial(
+                    throttle: effectiveThrottle,
+                    flamePop: pulse,
+                    speedNorm: speedNorm,
+                    alphaScale: alphaScale
+                )
+                cachedShimmerMaterial = created
+                updatedMat = created
+            }
+            for shimmer in shimmerPlanes {
+                shimmer.model?.materials = [updatedMat]
+            }
+            if flameActive {
+                for cone in flameCones {
+                    cone.model?.materials = [updatedMat]
+                }
+            }
+        }
+
+        let stretch = 1.0 + (isDriving ? throttle * 0.45 : 0.0)
         for shimmer in shimmerPlanes {
-            shimmer.model?.materials = [mat]
-            let stretch = 1.0 + (isDriving ? throttle * 0.45 : 0.0)
             shimmer.scale = SIMD3<Float>(1.0, 1.0, stretch)
         }
         for cone in flameCones {
             cone.isEnabled = flameActive
             if flameActive {
-                cone.model?.materials = [mat]
                 let len = 0.75 + pulse * 0.65
                 cone.scale = SIMD3<Float>(1.0, len, 1.0)
             }
@@ -681,9 +742,18 @@ final class RacingEffectsSystem {
 
         if abs(beamOpacity - lastGodRayOpacity) > 0.015 {
             lastGodRayOpacity = beamOpacity
-            let mat = WorldSurfaceShaders.makeGodRayMaterial(color: beamColor, opacity: beamOpacity)
+            let updatedMat: RealityKit.Material
+            if var custom = cachedGodRayMaterial as? CustomMaterial {
+                custom.custom.value = SIMD4<Float>(beamColor.x, beamColor.y, beamColor.z, beamOpacity)
+                cachedGodRayMaterial = custom
+                updatedMat = custom
+            } else {
+                let created = WorldSurfaceShaders.makeGodRayMaterial(color: beamColor, opacity: beamOpacity)
+                cachedGodRayMaterial = created
+                updatedMat = created
+            }
             for shaft in godRayPlanes {
-                shaft.model?.materials = [mat]
+                shaft.model?.materials = [updatedMat]
             }
         }
 

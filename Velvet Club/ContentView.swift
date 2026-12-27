@@ -118,14 +118,13 @@ struct ContentView: View {
                 return AnyView(BagSheetView(viewModel: viewModel))
             }
         }
-        .onAppear {
+        .task {
             // Pre-game creator: first launch opens the
             // creator before free play. Apply marks it done.
-            if !creatorDone {
-                DispatchQueue.main.asyncAfter(
-                    deadline: .now() + 0.6) {
-                    activeSheet = .creator
-                }
+            guard !creatorDone else { return }
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            if !creatorDone && activeSheet == nil {
+                activeSheet = .creator
             }
         }
         .onChange(of: viewModel.showChat) { _, showing in
