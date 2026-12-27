@@ -40,6 +40,16 @@ struct CreatorSheetView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     characterPicker
+                    bodyPresetSection
+                    shortBlackDressSection
+                    if draft.blackDressID != "none" {
+                        swatchSection(
+                            title: "Black dress shade",
+                            options: AppearanceCatalog.blackShades,
+                            selectedID: draft.blackShadeID,
+                            lockedID: { _ in nil }
+                        ) { draft.blackShadeID = $0 }
+                    }
                     swatchSection(
                         title: "Skin tone",
                         options: AppearanceCatalog.skinTones,
@@ -64,7 +74,10 @@ struct CreatorSheetView: View {
                                 : ShopCatalog.item(
                                     id: "outfit-\(option.id)")?.price
                         }
-                    ) { draft.outfitColourwayID = $0 }
+                    ) {
+                        draft.blackDressID = "none"
+                        draft.outfitColourwayID = $0
+                    }
                     swatchSection(
                         title: "Shoe colour",
                         options: AppearanceCatalog.shoeColours,
@@ -82,7 +95,7 @@ struct CreatorSheetView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
-                    Text("One base hairstyle per character. Length and volume adjust the same hair.")
+                    Text("Adult proportions & short black dresses apply live PBR fabric finishes.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -128,6 +141,110 @@ struct CreatorSheetView: View {
                 Text("Male").tag(PlayerGender.male)
             }
             .pickerStyle(.segmented)
+        }
+    }
+
+    private var bodyPresetSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Body & Proportions")
+                    .font(.headline)
+                Spacer()
+                Text(draft.bodyPreset.label)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(AppearanceCatalog.bodyPresets) { preset in
+                        let active = draft.bodyPresetID == preset.id
+                        Button {
+                            draft.bodyPresetID = preset.id
+                            draft.hipWidth = preset.hipWidth
+                            draft.waistWidth = preset.waistWidth
+                            draft.heightScale = preset.heightScale
+                        } label: {
+                            Text(preset.label)
+                                .font(.caption.weight(active ? .bold : .medium))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(active ? Color.pink.opacity(0.25) : Color.secondary.opacity(0.14))
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(active ? Color.pink : Color.clear, lineWidth: 1.5))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            VStack(spacing: 6) {
+                HStack {
+                    Text("Hips").font(.caption).frame(width: 50, alignment: .leading)
+                    Slider(value: $draft.hipWidth, in: 0.85...1.30)
+                    Text(String(format: "%.0f%%", draft.hipWidth * 100)).font(.caption2).frame(width: 38)
+                }
+                HStack {
+                    Text("Waist").font(.caption).frame(width: 50, alignment: .leading)
+                    Slider(value: $draft.waistWidth, in: 0.72...1.18)
+                    Text(String(format: "%.0f%%", draft.waistWidth * 100)).font(.caption2).frame(width: 38)
+                }
+                HStack {
+                    Text("Height").font(.caption).frame(width: 50, alignment: .leading)
+                    Slider(value: $draft.heightScale, in: 0.90...1.12)
+                    Text(String(format: "%.0f%%", draft.heightScale * 100)).font(.caption2).frame(width: 38)
+                }
+            }
+        }
+    }
+
+    private var shortBlackDressSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Short Black Dresses")
+                    .font(.headline)
+                Spacer()
+                Text(draft.blackDress?.label ?? "Off")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    let noneActive = draft.blackDressID == "none"
+                    Button {
+                        draft.blackDressID = "none"
+                    } label: {
+                        Text("Standard")
+                            .font(.caption.weight(noneActive ? .bold : .medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(noneActive ? Color.primary.opacity(0.18) : Color.secondary.opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+
+                    ForEach(AppearanceCatalog.shortBlackDresses) { dress in
+                        let active = draft.blackDressID == dress.id
+                        Button {
+                            draft.blackDressID = dress.id
+                            draft.blackShadeID = dress.defaultShadeID
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(dress.label)
+                                    .font(.caption.weight(active ? .bold : .semibold))
+                                Text(dress.silhouette)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .background(active ? Color.black.opacity(0.85) : Color.secondary.opacity(0.14))
+                            .foregroundStyle(active ? Color.white : Color.primary)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(active ? Color.pink : Color.clear, lineWidth: 1.5))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
     }
 

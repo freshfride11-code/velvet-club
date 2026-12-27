@@ -91,7 +91,7 @@ enum RenderPolish {
         let label = (entityName + " " + materialName(material)).lowercased()
         if var pbr = material as? PhysicallyBasedMaterial {
             if vehicle || isVehicleSurface(label) {
-                return pbr
+                return polishVehicleMaterial(pbr, label: label)
             }
             if isGlass(label) {
                 pbr.blending = .transparent(
@@ -106,20 +106,68 @@ enum RenderPolish {
                 return pbr
             }
             if isAsphalt(label) {
-                // Wet evening asphalt sits in 0.58...0.68 so
-                // stretched road quads stop throwing harsh
-                // diagonal white streaks.
-                pbr.roughness = .init(floatLiteral: 0.62)
+                // Dark wet evening asphalt with subtle clearcoat puddle sheen
+                // (neutral dark base so neon reflections never turn purple).
+                pbr.roughness = .init(floatLiteral: 0.34)
                 pbr.metallic = .init(floatLiteral: 0.02)
+                pbr.clearcoat = .init(floatLiteral: 0.42)
+                pbr.clearcoatRoughness = .init(floatLiteral: 0.18)
                 return pbr
             }
             if isWetFloor(label) {
-                pbr.roughness = .init(floatLiteral: 0.12)
+                pbr.roughness = .init(floatLiteral: 0.08)
+                pbr.clearcoat = .init(floatLiteral: 0.85)
+                pbr.clearcoatRoughness = .init(floatLiteral: 0.05)
                 return pbr
             }
             return pbr
         }
         return material
+    }
+
+    /// Automotive clearcoat paint, smoked reflective windshield/windows,
+    /// bright alloy rims/grille, and satin-dark rubber tires.
+    private static func polishVehicleMaterial(
+        _ material: PhysicallyBasedMaterial,
+        label: String
+    ) -> PhysicallyBasedMaterial {
+        var pbr = material
+        if label.contains("glass") || label.contains("window") || label.contains("windshield") {
+            pbr.baseColor = .init(tint: UIColor(red: 0.04, green: 0.06, blue: 0.10, alpha: 1))
+            pbr.roughness = .init(floatLiteral: 0.04)
+            pbr.metallic = .init(floatLiteral: 0.14)
+            pbr.clearcoat = .init(floatLiteral: 1.0)
+            pbr.clearcoatRoughness = .init(floatLiteral: 0.03)
+            pbr.blending = .transparent(opacity: .init(scale: 0.72))
+            return pbr
+        }
+        if label.contains("tire") || label.contains("rubber") {
+            pbr.baseColor = .init(tint: UIColor(red: 0.08, green: 0.085, blue: 0.095, alpha: 1))
+            pbr.roughness = .init(floatLiteral: 0.78)
+            pbr.metallic = .init(floatLiteral: 0.0)
+            pbr.clearcoat = .init(floatLiteral: 0.0)
+            return pbr
+        }
+        if label.contains("rim") || label.contains("alloy") || label.contains("chrome")
+            || label.contains("grille") || label.contains("exhaust") || label.contains("trim") {
+            pbr.roughness = .init(floatLiteral: 0.16)
+            pbr.metallic = .init(floatLiteral: 0.92)
+            pbr.clearcoat = .init(floatLiteral: 0.6)
+            pbr.clearcoatRoughness = .init(floatLiteral: 0.08)
+            return pbr
+        }
+        if label.contains("headlight") || label.contains("taillight") || label.contains("lamp") {
+            pbr.roughness = .init(floatLiteral: 0.08)
+            pbr.clearcoat = .init(floatLiteral: 1.0)
+            return pbr
+        }
+        // Car paint body panels: glossy metallic-flake basecoat + crisp automotive clearcoat
+        pbr.roughness = .init(floatLiteral: 0.18)
+        pbr.metallic = .init(floatLiteral: 0.62)
+        pbr.specular = .init(floatLiteral: 0.88)
+        pbr.clearcoat = .init(floatLiteral: 1.0)
+        pbr.clearcoatRoughness = .init(floatLiteral: 0.05)
+        return pbr
     }
 
     private static func isGlass(_ label: String) -> Bool {

@@ -59,22 +59,43 @@ final class CityMeshBank {
     let storefront: PhysicallyBasedMaterial
     let redCarpet: PhysicallyBasedMaterial
     let pergola: PhysicallyBasedMaterial
+    let wetPuddle: PhysicallyBasedMaterial
+    let lanternPaper: PhysicallyBasedMaterial
     let haze: UnlitMaterial
 
     init() {
-        asphalt = Self.texturedPBR(
+        var darkAsphalt = Self.texturedPBR(
             colorName: "tex-asphalt-color",
             roughnessName: "tex-asphalt-rough",
             normalName: "tex-asphalt-normal",
-            fallbackColor: UIColor(red: 0.36, green: 0.37, blue: 0.39, alpha: 1),
-            fallbackRoughness: 0.72,
+            fallbackColor: UIColor(red: 0.11, green: 0.115, blue: 0.125, alpha: 1),
+            fallbackRoughness: 0.34,
             metallic: 0.02)
+        darkAsphalt.baseColor.tint = UIColor(red: 0.32, green: 0.33, blue: 0.36, alpha: 1)
+        darkAsphalt.clearcoat = .init(floatLiteral: 0.42)
+        darkAsphalt.clearcoatRoughness = .init(floatLiteral: 0.18)
+        asphalt = darkAsphalt
+
+        var puddleMat = PhysicallyBasedMaterial()
+        puddleMat.baseColor = .init(tint: UIColor(red: 0.06, green: 0.065, blue: 0.075, alpha: 1))
+        puddleMat.roughness = .init(floatLiteral: 0.04)
+        puddleMat.metallic = .init(floatLiteral: 0.0)
+        puddleMat.specular = .init(floatLiteral: 0.95)
+        puddleMat.clearcoat = .init(floatLiteral: 1.0)
+        puddleMat.clearcoatRoughness = .init(floatLiteral: 0.03)
+        puddleMat.blending = .transparent(opacity: .init(scale: 0.78))
+        wetPuddle = puddleMat
+
+        lanternPaper = Self.emissive(
+            UIColor(red: 1.0, green: 0.74, blue: 0.40, alpha: 1),
+            glow: 1.65)
+
         sidewalk = Self.texturedPBR(
             colorName: "tex-sidewalk-color",
             roughnessName: "tex-sidewalk-rough",
             normalName: "tex-sidewalk-normal",
-            fallbackColor: UIColor(red: 0.85, green: 0.83, blue: 0.79, alpha: 1),
-            fallbackRoughness: 0.74,
+            fallbackColor: UIColor(red: 0.72, green: 0.71, blue: 0.68, alpha: 1),
+            fallbackRoughness: 0.62,
             metallic: 0.0)
         facadeWarm = Self.pbr(
             UIColor(red: 0.94, green: 0.86, blue: 0.78, alpha: 1),
@@ -101,15 +122,15 @@ final class CityMeshBank {
             colorName: "tex-grass-color",
             roughnessName: nil,
             normalName: nil,
-            fallbackColor: UIColor(red: 0.24, green: 0.58, blue: 0.24, alpha: 1),
-            fallbackRoughness: 0.86,
+            fallbackColor: UIColor(red: 0.14, green: 0.38, blue: 0.16, alpha: 1),
+            fallbackRoughness: 0.84,
             metallic: 0.0)
         lotPad = Self.pbr(
-            UIColor(red: 0.80, green: 0.78, blue: 0.74, alpha: 1),
-            roughness: 0.80, metallic: 0)
+            UIColor(red: 0.74, green: 0.73, blue: 0.70, alpha: 1),
+            roughness: 0.76, metallic: 0)
         curb = Self.pbr(
-            UIColor(red: 0.88, green: 0.87, blue: 0.84, alpha: 1),
-            roughness: 0.74, metallic: 0)
+            UIColor(red: 0.82, green: 0.81, blue: 0.78, alpha: 1),
+            roughness: 0.68, metallic: 0)
         lanePaint = Self.pbr(
             UIColor(red: 0.96, green: 0.96, blue: 0.94, alpha: 1),
             roughness: 0.56, metallic: 0)

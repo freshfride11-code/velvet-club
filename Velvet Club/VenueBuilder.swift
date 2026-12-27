@@ -33,10 +33,13 @@ enum VenueBuilder {
             addPark(to: holder, origin: origin, bank: bank)
             addDiningCourt(to: holder, origin: origin, bank: bank)
             addArena(to: holder, origin: origin, bank: bank)
+            addEntertainmentVenues(to: holder, origin: origin, bank: bank)
+            addAirport(to: holder, origin: origin, bank: bank)
             addClubForecourt(to: holder, origin: origin, bank: bank)
             addBeachfront(to: holder, origin: origin, bank: bank)
             addSignposts(to: holder, origin: origin, bank: bank)
         } else {
+            addAirport(to: holder, origin: origin, bank: bank)
             addBeachfront(to: holder, origin: origin, bank: bank)
         }
     }
@@ -239,6 +242,36 @@ enum VenueBuilder {
             addBoulevardMarkings(to: holder, origin: origin, bank: bank)
             addCurbs(to: holder, origin: origin, bank: bank)
             addCrosswalks(to: holder, origin: origin, bank: bank)
+            addWetPuddles(to: holder, origin: origin, bank: bank)
+        }
+    }
+
+    /// Neutral reflective wet-asphalt puddle mirrors along Velvet Strip & intersections.
+    private static func addWetPuddles(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank
+    ) {
+        let b = CityMap.boulevard
+        guard origin.z < b.maxZ + 6 && origin.z + CityMap.chunkSize > b.minZ - 6 else { return }
+        var px = floor(origin.x / 18.0) * 18.0 + 9.0
+        while px < origin.x + CityMap.chunkSize {
+            if px > b.minX + 6 && px < b.maxX - 6 {
+                let hash = abs(sin(px * 0.37))
+                let pz = b.minZ + 2.4 + hash * (b.depth - 4.8)
+                if pz >= origin.z && pz < origin.z + CityMap.chunkSize {
+                    let rx: Float = 2.6 + hash * 2.2
+                    let rz: Float = 1.4 + (1.0 - hash) * 1.1
+                    let puddle = bank.entity(
+                        mesh: bank.cylinder(height: 0.008, radius: 1.0),
+                        material: bank.wetPuddle,
+                        at: SIMD3<Float>(px - origin.x, 0.022, pz - origin.z),
+                        name: "wetRoadPuddle")
+                    puddle.scale = SIMD3<Float>(rx, 1.0, rz)
+                    holder.addChild(puddle)
+                }
+            }
+            px += 18.0
         }
     }
 
@@ -909,6 +942,33 @@ enum VenueBuilder {
                 world: SIMD3<Float>(bench.x, 0, bench.y),
                 bank: bank)
         }
+
+        // Stone cross-walkways + realistically scaled 0.32m paper lantern strings
+        if contains(origin: origin, x: -19, z: 56) {
+            let local = SIMD3<Float>(-19 - origin.x, 0.024, 56 - origin.z)
+            holder.addChild(bank.entity(
+                mesh: bank.plane(width: 48, depth: 3.4),
+                material: bank.plazaStone,
+                at: local,
+                name: "parkWalkwayEW"))
+            holder.addChild(bank.entity(
+                mesh: bank.plane(width: 3.4, depth: 38),
+                material: bank.plazaStone,
+                at: local,
+                name: "parkWalkwayNS"))
+            for i in -3...3 {
+                let lx = local.x + Float(i) * 4.5
+                let lz = local.z - 8.5
+                let sag = cos(Float(i) * 0.32) * 0.25
+                let orb = ModelEntity(
+                    mesh: .generateSphere(radius: 0.16),
+                    materials: [bank.lanternPaper])
+                orb.name = "parkPaperLantern_\(i)"
+                orb.position = SIMD3<Float>(lx, 3.05 - sag, lz)
+                orb.scale = SIMD3<Float>(1.0, 1.12, 1.0)
+                holder.addChild(orb)
+            }
+        }
     }
 
     private static func addDiningCourt(
@@ -1042,17 +1102,244 @@ enum VenueBuilder {
                 yaw: Float.pi,
                 replacing: [])
         } else {
+            // 2-tier procedural stadium bowl around a 54 x 34 m pitch
+            holder.addChild(bank.entity(
+                mesh: bank.plane(width: 54, depth: 34),
+                material: bank.grass,
+                at: SIMD3<Float>(local.x, 0.04, local.z),
+                name: "stadiumPitch"))
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(0.35, 0.02, 33)),
+                material: bank.lanePaint,
+                at: SIMD3<Float>(local.x, 0.055, local.z),
+                name: "stadiumHalfLine"))
+            for side: Float in [-1, 1] {
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(58, 7.5, 8)),
+                    material: bank.facadeCool,
+                    at: SIMD3<Float>(local.x, 3.75, local.z + side * 22),
+                    name: "stadiumStandNS_T1"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(60, 6.5, 9)),
+                    material: bank.facadeGlass,
+                    at: SIMD3<Float>(local.x, 10.75, local.z + side * 23),
+                    name: "stadiumStandNS_T2"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(8, 7.5, 36)),
+                    material: bank.facadeCool,
+                    at: SIMD3<Float>(local.x + side * 32, 3.75, local.z),
+                    name: "stadiumStandEW_T1"))
+            }
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(54, 1.2, 8)),
                 material: bank.neonPink,
                 at: SIMD3<Float>(local.x, 18.2, local.z + 22),
                 name: "arenaMarquee"))
         }
+        // 4 corner 26m stadium floodlight towers
+        for sx: Float in [-34, 34] {
+            for sz: Float in [-24, 24] {
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(1.1, 26, 1.1)),
+                    material: bank.metal,
+                    at: SIMD3<Float>(local.x + sx, 13, local.z + sz),
+                    name: "stadiumFloodMast"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(4.4, 2.2, 0.9)),
+                    material: bank.lampGlow,
+                    at: SIMD3<Float>(local.x + sx, 25.6, local.z + sz),
+                    name: "stadiumFloodHead"))
+            }
+        }
         holder.addChild(bank.entity(
             mesh: bank.plane(width: 72, depth: 38),
             material: bank.plazaStone,
             at: SIMD3<Float>(176 - origin.x, 0.024, -82 - origin.z),
             name: "concoursePlaza"))
+    }
+
+    /// Velvet Symphony & Concert Hall + Lumiere Grand Playhouse flanking the Stadium/Downtown corridor.
+    private static func addEntertainmentVenues(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank
+    ) {
+        // 1. Velvet Symphony & Concert Hall at (142, 0, -138)
+        let symPos = SIMD3<Float>(142, 0, -138)
+        if contains(origin: origin, x: symPos.x, z: symPos.z) {
+            let l = SIMD3<Float>(symPos.x - origin.x, 0, symPos.z - origin.z)
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(30, 14, 24)),
+                material: bank.facadeGlass,
+                at: SIMD3<Float>(l.x, 7, l.z),
+                name: "venueSymphonyHall"))
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(31.6, 1.1, 25.6)),
+                material: bank.neonGold,
+                at: SIMD3<Float>(l.x, 14.5, l.z),
+                name: "venueSymphonyCrown"))
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(14, 1.8, 2.6)),
+                material: bank.neonPink,
+                at: SIMD3<Float>(l.x, 4.4, l.z + 13.0),
+                name: "venueSymphonyMarquee"))
+        }
+
+        // 2. Lumiere Grand Playhouse at (142, 0, -68)
+        let playPos = SIMD3<Float>(142, 0, -68)
+        if contains(origin: origin, x: playPos.x, z: playPos.z) {
+            let l = SIMD3<Float>(playPos.x - origin.x, 0, playPos.z - origin.z)
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(28, 12.5, 22)),
+                material: bank.facadeWarm,
+                at: SIMD3<Float>(l.x, 6.25, l.z),
+                name: "venueLumierePlayhouse"))
+            for col in -2...2 {
+                holder.addChild(bank.entity(
+                    mesh: bank.cylinder(height: 11.0, radius: 0.45),
+                    material: bank.pergola,
+                    at: SIMD3<Float>(l.x + Float(col) * 5.0, 5.5, l.z + 11.4),
+                    name: "playhouseColumn_\(col)"))
+            }
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(13, 1.8, 2.8)),
+                material: bank.neonGold,
+                at: SIMD3<Float>(l.x, 4.2, l.z + 12.2),
+                name: "playhouseMarquee"))
+        }
+    }
+
+    /// Velvet International Airport (VLVT) along the northern airport strip (z in -214...-174, x in -246...144):
+    /// Runway 09/27, Parallel Taxiway Alpha, 2 connectors, Passenger Apron, 3 parked airliners,
+    /// Passenger Terminal, 24m ATC Control Tower, and Maintenance Hangar.
+    private static func addAirport(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank
+    ) {
+        let minX = origin.x
+        let maxX = origin.x + CityMap.chunkSize
+        let minZ = origin.z
+        let maxZ = origin.z + CityMap.chunkSize
+        guard maxZ > -218 && minZ < -170 && minX < 148 && maxX > -250 else { return }
+
+        // Runway 09/27: x in -240...20, z in -214...-196 (260 x 18 m)
+        let rX1 = max(minX, -240), rX2 = min(maxX, 20)
+        let rZ1 = max(minZ, -214), rZ2 = min(maxZ, -196)
+        if rX2 - rX1 > 0.3 && rZ2 - rZ1 > 0.3 {
+            let cx = (rX1 + rX2) * 0.5 - origin.x
+            let cz = (rZ1 + rZ2) * 0.5 - origin.z
+            holder.addChild(bank.entity(
+                mesh: bank.plane(width: rX2 - rX1, depth: rZ2 - rZ1),
+                material: bank.asphalt,
+                at: SIMD3<Float>(cx, 0.022, cz),
+                name: "airportRunway09_27"))
+            // Runway centerline dashes & clamped edge lights
+            if -205 >= minZ && -205 < maxZ {
+                var dx = ceil(rX1 / 16.0) * 16.0
+                while dx < rX2 - 4 {
+                    holder.addChild(bank.entity(
+                        mesh: bank.box(SIMD3<Float>(8.0, 0.02, 0.55)),
+                        material: bank.lanePaint,
+                        at: SIMD3<Float>(dx - origin.x, 0.032, -205 - origin.z),
+                        name: "rwyCenterDash"))
+                    holder.addChild(bank.entity(
+                        mesh: bank.box(SIMD3<Float>(0.35, 0.35, 0.35)),
+                        material: bank.lampGlow,
+                        at: SIMD3<Float>(dx - origin.x, 0.20, -195.6 - origin.z),
+                        name: "rwyEdgeLightS"))
+                    dx += 16.0
+                }
+            }
+        }
+
+        // Parallel Taxiway Alpha: x in -220...0, z in -191...-182
+        let tX1 = max(minX, -220), tX2 = min(maxX, 0)
+        let tZ1 = max(minZ, -191), tZ2 = min(maxZ, -182)
+        if tX2 - tX1 > 0.3 && tZ2 - tZ1 > 0.3 {
+            holder.addChild(bank.entity(
+                mesh: bank.plane(width: tX2 - tX1, depth: tZ2 - tZ1),
+                material: bank.lotPad,
+                at: SIMD3<Float>((tX1 + tX2) * 0.5 - origin.x, 0.020, (tZ1 + tZ2) * 0.5 - origin.z),
+                name: "airportTaxiwayAlpha"))
+        }
+
+        // Passenger Terminal at (66, 0, -184), 56 x 10 x 10 m
+        if contains(origin: origin, x: 66, z: -184) {
+            let l = SIMD3<Float>(66 - origin.x, 0, -184 - origin.z)
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(56, 10, 10)),
+                material: bank.facadeGlass,
+                at: SIMD3<Float>(l.x, 5, l.z),
+                name: "airportTerminal"))
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(40, 0.45, 4.5)),
+                material: bank.facadeCool,
+                at: SIMD3<Float>(l.x, 4.4, l.z + 6.8),
+                name: "airportDepartureCanopy"))
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(24, 1.2, 0.4)),
+                material: bank.neonGold,
+                at: SIMD3<Float>(l.x, 9.6, l.z + 5.2),
+                name: "airportTerminalSign"))
+        }
+
+        // 24m ATC Control Tower at (116, 0, -194)
+        if contains(origin: origin, x: 116, z: -194) {
+            let l = SIMD3<Float>(116 - origin.x, 0, -194 - origin.z)
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(6, 18, 6)),
+                material: bank.facadeCool,
+                at: SIMD3<Float>(l.x, 9, l.z),
+                name: "airportATCTowerShaft"))
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(10, 4.2, 10)),
+                material: bank.facadeGlass,
+                at: SIMD3<Float>(l.x, 20.1, l.z),
+                name: "airportATCTowerCab"))
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(0.8, 0.8, 0.8)),
+                material: bank.neonPink,
+                at: SIMD3<Float>(l.x, 23.2, l.z),
+                name: "airportATCBeacon"))
+        }
+
+        // Maintenance Hangar at (-210, 0, -178)
+        if contains(origin: origin, x: -210, z: -178) {
+            let l = SIMD3<Float>(-210 - origin.x, 0, -178 - origin.z)
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(28, 9.5, 16)),
+                material: bank.facadeCool,
+                at: SIMD3<Float>(l.x, 4.75, l.z),
+                name: "airportHangar"))
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(20, 7.2, 0.4)),
+                material: bank.metal,
+                at: SIMD3<Float>(l.x, 3.6, l.z - 8.1),
+                name: "airportHangarDoor"))
+        }
+
+        // 3 Parked procedural airliners on the apron (x = 42, 66, 90, z = -202)
+        for ax: Float in [42, 66, 90] {
+            if contains(origin: origin, x: ax, z: -202) {
+                let l = SIMD3<Float>(ax - origin.x, 0, -202 - origin.z)
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(2.4, 2.2, 18)),
+                    material: bank.facadeCool,
+                    at: SIMD3<Float>(l.x, 2.2, l.z),
+                    name: "airportAirlinerBody"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(18, 0.4, 3.2)),
+                    material: bank.metal,
+                    at: SIMD3<Float>(l.x, 1.9, l.z),
+                    name: "airportAirlinerWing"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(0.35, 3.8, 2.6)),
+                    material: bank.neonPink,
+                    at: SIMD3<Float>(l.x, 4.4, l.z - 7.8),
+                    name: "airportAirlinerTail"))
+            }
+        }
     }
 
     private static func addClubForecourt(

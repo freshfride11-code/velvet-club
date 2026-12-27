@@ -57,6 +57,32 @@ struct HairstyleOption: Identifiable, Equatable {
     let scale: SIMD3<Float>
 }
 
+/// Adult body proportion preset (bounded, tasteful).
+struct BodyPresetOption: Identifiable, Equatable {
+    let id: String
+    let label: String
+    let hipWidth: Float
+    let waistWidth: Float
+    let heightScale: Float
+}
+
+/// Fabric finish for short black dresses in RealityKit PBR.
+enum BlackDressFinish: String, Codable, Equatable {
+    case matteCrepe, satin, velvet, sequin, laceTrim
+}
+
+/// One tasteful adult short black dress option.
+struct ShortBlackDressOption: Identifiable, Equatable {
+    let id: String
+    let label: String
+    let silhouette: String
+    let finish: BlackDressFinish
+    let defaultShadeID: String
+    let roughness: Float
+    let metallic: Float
+    let clearcoat: Float
+}
+
 /// The saved look. Gender picks the Louise or Leonard base
 /// model. The rest are option ids from the catalogs below.
 /// Outfit and shoe ids double as shop items: a colourway
@@ -68,6 +94,30 @@ struct PlayerAppearance: Codable, Equatable {
     var outfitColourwayID: String = "midnight"
     var shoeColourID: String = "black"
     var hairstyleID: String = "natural"
+    var bodyPresetID: String = "hourglass"
+    var hipWidth: Float = 1.18
+    var waistWidth: Float = 0.84
+    var heightScale: Float = 1.0
+    var blackDressID: String = "none"
+    var blackShadeID: String = "obsidian"
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        gender = try c.decodeIfPresent(PlayerGender.self, forKey: .gender) ?? .female
+        skinToneID = try c.decodeIfPresent(String.self, forKey: .skinToneID) ?? "medium"
+        hairColourID = try c.decodeIfPresent(String.self, forKey: .hairColourID) ?? "black"
+        outfitColourwayID = try c.decodeIfPresent(String.self, forKey: .outfitColourwayID) ?? "midnight"
+        shoeColourID = try c.decodeIfPresent(String.self, forKey: .shoeColourID) ?? "black"
+        hairstyleID = try c.decodeIfPresent(String.self, forKey: .hairstyleID) ?? "natural"
+        bodyPresetID = try c.decodeIfPresent(String.self, forKey: .bodyPresetID) ?? "hourglass"
+        hipWidth = try c.decodeIfPresent(Float.self, forKey: .hipWidth) ?? 1.18
+        waistWidth = try c.decodeIfPresent(Float.self, forKey: .waistWidth) ?? 0.84
+        heightScale = try c.decodeIfPresent(Float.self, forKey: .heightScale) ?? 1.0
+        blackDressID = try c.decodeIfPresent(String.self, forKey: .blackDressID) ?? "none"
+        blackShadeID = try c.decodeIfPresent(String.self, forKey: .blackShadeID) ?? "obsidian"
+    }
 
     var skinTone: ColourOption {
         AppearanceCatalog.skinTones.first { $0.id == skinToneID }
@@ -93,6 +143,21 @@ struct PlayerAppearance: Codable, Equatable {
     var hairstyle: HairstyleOption {
         AppearanceCatalog.hairstyles.first { $0.id == hairstyleID }
             ?? AppearanceCatalog.hairstyles[0]
+    }
+
+    var bodyPreset: BodyPresetOption {
+        AppearanceCatalog.bodyPresets.first { $0.id == bodyPresetID }
+            ?? AppearanceCatalog.bodyPresets[0]
+    }
+
+    var blackDress: ShortBlackDressOption? {
+        guard blackDressID != "none" else { return nil }
+        return AppearanceCatalog.shortBlackDresses.first { $0.id == blackDressID }
+    }
+
+    var blackShade: ColourOption {
+        AppearanceCatalog.blackShades.first { $0.id == blackShadeID }
+            ?? AppearanceCatalog.blackShades[0]
     }
 }
 
@@ -174,6 +239,38 @@ enum AppearanceCatalog {
         HairstyleOption(id: "sleek", label: "Sleek",
                         scale: SIMD3<Float>(0.94, 0.96, 0.94))
     ]
+
+    static let bodyPresets: [BodyPresetOption] = [
+        BodyPresetOption(id: "hourglass", label: "Hourglass", hipWidth: 1.22, waistWidth: 0.78, heightScale: 1.00),
+        BodyPresetOption(id: "hourglassPetite", label: "Hourglass Petite", hipWidth: 1.18, waistWidth: 0.76, heightScale: 0.94),
+        BodyPresetOption(id: "hourglassTall", label: "Hourglass Tall", hipWidth: 1.24, waistWidth: 0.79, heightScale: 1.07),
+        BodyPresetOption(id: "curvyPear", label: "Curvy Pear", hipWidth: 1.26, waistWidth: 0.84, heightScale: 0.98),
+        BodyPresetOption(id: "athletic", label: "Athletic", hipWidth: 1.02, waistWidth: 0.90, heightScale: 1.02),
+        BodyPresetOption(id: "slender", label: "Slender", hipWidth: 0.90, waistWidth: 0.82, heightScale: 1.05),
+        BodyPresetOption(id: "classic", label: "Classic", hipWidth: 1.04, waistWidth: 0.94, heightScale: 1.00),
+        BodyPresetOption(id: "tailored", label: "Tailored", hipWidth: 0.96, waistWidth: 0.88, heightScale: 1.01)
+    ]
+
+    static let blackShades: [ColourOption] = [
+        ColourOption(id: "obsidian", label: "Obsidian", red: 0.05, green: 0.05, blue: 0.06),
+        ColourOption(id: "midnightOnyx", label: "Midnight Onyx", red: 0.06, green: 0.07, blue: 0.10),
+        ColourOption(id: "velvetNoir", label: "Velvet Noir", red: 0.08, green: 0.06, blue: 0.10),
+        ColourOption(id: "plumNoir", label: "Plum Noir", red: 0.11, green: 0.07, blue: 0.12),
+        ColourOption(id: "charcoalNoir", label: "Charcoal Noir", red: 0.12, green: 0.12, blue: 0.14)
+    ]
+
+    static let shortBlackDresses: [ShortBlackDressOption] = [
+        ShortBlackDressOption(id: "tailored_column_mini", label: "Column Mini", silhouette: "Fitted", finish: .matteCrepe, defaultShadeID: "obsidian", roughness: 0.76, metallic: 0.0, clearcoat: 0.0),
+        ShortBlackDressOption(id: "aline_cocktail_mini", label: "A-Line Cocktail", silhouette: "A-Line", finish: .satin, defaultShadeID: "midnightOnyx", roughness: 0.24, metallic: 0.08, clearcoat: 0.45),
+        ShortBlackDressOption(id: "skater_pleated_mini", label: "Pleated Skater", silhouette: "Skater", finish: .matteCrepe, defaultShadeID: "charcoalNoir", roughness: 0.72, metallic: 0.0, clearcoat: 0.0),
+        ShortBlackDressOption(id: "wrap_velvet_mini", label: "Velvet Wrap", silhouette: "Wrap", finish: .velvet, defaultShadeID: "velvetNoir", roughness: 0.62, metallic: 0.04, clearcoat: 0.18),
+        ShortBlackDressOption(id: "satin_slip_cocktail", label: "Satin Slip Mini", silhouette: "Bias Slip", finish: .satin, defaultShadeID: "obsidian", roughness: 0.20, metallic: 0.10, clearcoat: 0.55),
+        ShortBlackDressOption(id: "off_shoulder_ruched_mini", label: "Off-Shoulder", silhouette: "Ruched", finish: .velvet, defaultShadeID: "plumNoir", roughness: 0.60, metallic: 0.04, clearcoat: 0.20),
+        ShortBlackDressOption(id: "halter_neck_mini", label: "Halter Flare", silhouette: "Fit & Flare", finish: .satin, defaultShadeID: "midnightOnyx", roughness: 0.26, metallic: 0.08, clearcoat: 0.40),
+        ShortBlackDressOption(id: "long_sleeve_velvet_mini", label: "Long-Sleeve Velvet", silhouette: "Fitted", finish: .velvet, defaultShadeID: "velvetNoir", roughness: 0.58, metallic: 0.05, clearcoat: 0.22),
+        ShortBlackDressOption(id: "lace_trim_fit_flare", label: "Lace-Trim Flare", silhouette: "Fit & Flare", finish: .laceTrim, defaultShadeID: "obsidian", roughness: 0.68, metallic: 0.02, clearcoat: 0.10),
+        ShortBlackDressOption(id: "sequin_party_mini", label: "Sequin Shift", silhouette: "Shift", finish: .sequin, defaultShadeID: "charcoalNoir", roughness: 0.18, metallic: 0.72, clearcoat: 0.85)
+    ]
 }
 
 /// Applies an appearance to the player entity tree.
@@ -222,9 +319,16 @@ enum AppearanceTint {
     /// tint over a skin or dress texture reads too dark.
     /// Unknown material types pass through unchanged.
     private static func tinted(_ material: RealityKit.Material,
-                               with colour: UIColor) -> RealityKit.Material {
+                               with colour: UIColor,
+                               dress: ShortBlackDressOption? = nil) -> RealityKit.Material {
         if var pbr = material as? PhysicallyBasedMaterial {
-            if pbr.baseColor.texture != nil {
+            if let dress {
+                pbr.baseColor.tint = colour
+                pbr.roughness = .init(floatLiteral: dress.roughness)
+                pbr.metallic = .init(floatLiteral: dress.metallic)
+                pbr.clearcoat = .init(floatLiteral: dress.clearcoat)
+                pbr.clearcoatRoughness = .init(floatLiteral: 0.14)
+            } else if pbr.baseColor.texture != nil {
                 pbr.baseColor.tint = blend(colour, towardWhite: 0.45)
             } else {
                 pbr.baseColor.tint = colour
@@ -233,6 +337,10 @@ enum AppearanceTint {
         }
         if var simple = material as? SimpleMaterial {
             simple.color.tint = colour
+            if let dress {
+                simple.roughness = .init(floatLiteral: dress.roughness)
+                simple.metallic = .init(floatLiteral: dress.metallic)
+            }
             return simple
         }
         if var unlit = material as? UnlitMaterial {
@@ -252,24 +360,34 @@ enum AppearanceTint {
     }
 
     /// Recolours every matching model under root and scales
-    /// the hair node when it is safe to. Originals are
-    /// cached on first sight per entity, so repeat applies
-    /// start from the shipped materials. Returns how many
-    /// model entities were tinted, for status reporting.
+    /// the hair node and bounded adult body proportions.
     @discardableResult
     static func apply(_ appearance: PlayerAppearance, to root: Entity,
                       originalMaterials: inout [ObjectIdentifier: [RealityKit.Material]],
                       originalHairScales: inout [ObjectIdentifier: SIMD3<Float>])
         -> Int {
         var tintedCount = 0
+        let activeDress = appearance.blackDress
         func colour(for category: Category) -> UIColor {
             switch category {
             case .skin: return appearance.skinTone.uiColor
             case .hair: return appearance.hairColour.uiColor
-            case .outfit: return appearance.outfitColourway.uiColor
+            case .outfit: return activeDress != nil ? appearance.blackShade.uiColor : appearance.outfitColourway.uiColor
             case .shoes: return appearance.shoeColour.uiColor
             }
         }
+
+        // Apply bounded adult silhouette proportioning (keeps feet grounded at y = 0)
+        let clampedH = min(max(appearance.heightScale, 0.90), 1.12)
+        let clampedHip = min(max(appearance.hipWidth, 0.85), 1.30)
+        let clampedWaist = min(max(appearance.waistWidth, 0.72), 1.18)
+        let widthFactor: Float = 0.86 + (clampedHip - 1.0) * 0.28 + (clampedWaist - 0.90) * 0.14
+        let depthFactor: Float = 0.92 + (clampedHip - 1.0) * 0.22
+        root.scale = SIMD3<Float>(
+            min(max(widthFactor, 0.88), 1.14),
+            clampedH,
+            min(max(depthFactor, 0.90), 1.12))
+
         // Category inherits down the tree, so a named group
         // such as Dress recolours its unnamed mesh children.
         func walk(_ entity: Entity, inherited: Category?) {
@@ -289,7 +407,8 @@ enum AppearanceTint {
                         ?? entityCategory
                     guard let match else { return material }
                     changed = true
-                    return tinted(material, with: colour(for: match))
+                    return tinted(material, with: colour(for: match),
+                                  dress: match == .outfit ? activeDress : nil)
                 }
                 if changed {
                     model.model = component
