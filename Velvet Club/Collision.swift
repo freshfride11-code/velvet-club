@@ -460,6 +460,16 @@ enum Pathfinding {
             minZ = min(minZ, area.minZ)
             maxZ = max(maxZ, area.maxZ)
         }
+        // Bound the grid to the route segment plus a
+        // detour margin. Street areas now span the
+        // whole city; a full-city grid per NPC target
+        // is a visible hitch for no better route.
+        let pad = Float(VelvetPackStore.number(
+            "collision.pathGridPad", 28))
+        minX = max(minX, min(start.x, target.x) - pad)
+        maxX = min(maxX, max(start.x, target.x) + pad)
+        minZ = max(minZ, min(start.z, target.z) - pad)
+        maxZ = min(maxZ, max(start.z, target.z) + pad)
         // Stretched city routes span 180 m. A 0.5 m grid
         // over the whole street is 42k cells checked
         // against every collider, a visible hitch when an

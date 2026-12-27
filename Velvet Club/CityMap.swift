@@ -320,88 +320,89 @@ enum CityMap {
                 height: 36, style: .downtown)
     ]
 
-    /// Land the player can walk and drive: roads, sidewalks, bayfront plaza,
-    /// north waterfront seawall promenade, 7 canal bridges, Venetian Island,
-    /// dining court, beach and boardwalk. Canal water & ocean stay out.
-    static let walkAreas: [WalkArea] = {
+    /// All visible land is walkable and drivable.
+    /// Only visible objects collide: placed buildings,
+    /// trees, lamps, benches, signals, cones and
+    /// storefronts register footprints in
+    /// CityColliderRegistry, cars and people are
+    /// dynamic. The only area edges are visible water:
+    /// canal (crossed on the bridge decks) and ocean,
+    /// plus the perimeter railings. The old rectangle
+    /// set clamped movement mid-road and in alleys
+    /// where nothing visible stood.
+    static let landAreas: [WalkArea] = {
         var areas: [WalkArea] = [
-            WalkArea(minX: -258, maxX: 258, minZ: -9.8, maxZ: 36.2),
-            WalkArea(minX: -252, maxX: 252, minZ: -176, maxZ: -152),
-            WalkArea(minX: -248, maxX: 248, minZ: -104, maxZ: -82),
-            // North Bank Brickell Waterfront Seawall Promenade overlooking the turquoise canal
-            WalkArea(minX: -256, maxX: 256, minZ: 76.0, maxZ: 85.8),
-            // Venetian Villa Island + Ocean Drive + Beachfront
-            WalkArea(minX: -256, maxX: 256, minZ: 120.2, maxZ: 186.0),
-            WalkArea(minX: park.minX, maxX: park.maxX,
-                     minZ: park.minZ, maxZ: 85.8),
-            WalkArea(minX: diningCourt.minX, maxX: diningCourt.maxX,
-                     minZ: diningCourt.minZ, maxZ: diningCourt.maxZ),
-            WalkArea(minX: downtownPlaza.minX, maxX: downtownPlaza.maxX,
-                     minZ: downtownPlaza.minZ, maxZ: downtownPlaza.maxZ),
-            WalkArea(minX: 148, maxX: 250, minZ: -168, maxZ: -64)
+            // North of the canal, full city width.
+            WalkArea(minX: minX + railingInset,
+                     maxX: maxX - railingInset,
+                     minZ: minZ + railingInset,
+                     maxZ: canal.minZ - 0.2),
+            // South of the canal to the ocean edge.
+            WalkArea(minX: minX + railingInset,
+                     maxX: maxX - railingInset,
+                     minZ: canal.maxZ + 0.2,
+                     maxZ: ocean.minZ - 0.4)
         ]
+        // Canal bridges: road plus both walkways and
+        // parapets, matching the visible decks.
         for centre in northSouthCentres {
             areas.append(WalkArea(
                 minX: centre - northSouthHalfWidth - 3.4,
                 maxX: centre + northSouthHalfWidth + 3.4,
-                minZ: -176, maxZ: 168))
+                minZ: canal.minZ - 0.2,
+                maxZ: canal.maxZ + 0.2))
         }
         return areas
     }()
 
-    static let worldColliders: [Collider] = {
-        var boxes: [Collider] = []
-        func box(_ minX: Float, _ maxX: Float,
-                 _ minZ: Float, _ maxZ: Float) {
-            boxes.append(.box(minX: minX, maxX: maxX,
-                              minZ: minZ, maxZ: maxZ))
-        }
-        func disc(_ x: Float, _ z: Float, _ radius: Float) {
-            boxes.append(.circle(x: x, z: z, radius: radius))
-        }
+    static let walkAreas: [WalkArea] = landAreas
 
-        for lot in lots {
-            box(lot.minX, lot.maxX, lot.minZ, lot.maxZ)
-        }
-        for venue in venues where venue.id != "arena" {
-            box(venue.counter.x - 2.6, venue.counter.x + 2.6,
-                venue.counter.z - 0.7, venue.counter.z + 0.7)
-        }
-        box(172.4, 179.6, -87.4, -84.6)
-        disc(plazaDanceCentre.x, plazaDanceCentre.z, 3.2)
-        disc(168, -150, 1.1)
-        disc(238, -150, 1.1)
-        disc(168, -108, 1.1)
-        disc(238, -108, 1.1)
-        for post in signposts {
-            disc(post.position.x, post.position.z, 0.22)
-        }
-
+    /// Footprints of the visible perimeter railings
+    /// (makePerimeterRailings): north, west, east.
+    /// The south edge is open beach to the ocean.
+    static let perimeterRailColliders: [Collider] = {
         let railMinX = minX + railingInset
         let railMaxX = maxX - railingInset
         let railMinZ = minZ + railingInset
-        let railMaxZ = ocean.minZ - 0.4
-        box(railMinX - 0.35, railMaxX + 0.35,
-            railMinZ - 0.35, railMinZ + 0.35)
-        box(railMinX - 0.35, railMaxX + 0.35,
-            railMaxZ - 0.35, railMaxZ + 0.35)
-        box(railMinX - 0.35, railMinX + 0.35,
-            railMinZ, railMaxZ)
-        box(railMaxX - 0.35, railMaxX + 0.35,
-            railMinZ, railMaxZ)
+        let railMaxZ = ocean.minZ - 0.6
+        return [
+            .box(minX: railMinX, maxX: railMaxX,
+                 minZ: railMinZ - 0.12, maxZ: railMinZ + 0.12),
+            .box(minX: railMinX - 0.12, maxX: railMinX + 0.12,
+                 minZ: railMinZ, maxZ: railMaxZ),
+            .box(minX: railMaxX - 0.12, maxX: railMaxX + 0.12,
+                 minZ: railMinZ, maxZ: railMaxZ)
+        ]
+    }()
+
+    /// Visible static footprints that are not placed
+    /// per chunk: venue counters and signposts. Lot
+    /// boxes are not colliders: buildings sit inside
+    /// lots with setbacks, so a lot box blocks open
+    /// ground. Placed buildings register their own
+    /// fit footprints in CityColliderRegistry.
+    static let worldColliders: [Collider] = {
+        var boxes: [Collider] = perimeterRailColliders
+        for venue in venues where venue.id != "arena" {
+            boxes.append(.box(
+                minX: venue.counter.x - 2.3,
+                maxX: venue.counter.x + 2.3,
+                minZ: venue.counter.z - 0.55,
+                maxZ: venue.counter.z + 0.55))
+        }
+        for post in signposts {
+            boxes.append(.circle(
+                x: post.position.x, z: post.position.z,
+                radius: 0.22))
+        }
         return boxes
     }()
 
     static let expansionColliders: [Collider] = worldColliders
 
-    /// Camera boom treats every building lot as solid so
-    /// the lens never enters a facade or alley wall.
-    static let cameraBlockers: [Collider] = {
-        lots.map {
-            .box(minX: $0.minX, maxX: $0.maxX,
-                 minZ: $0.minZ, maxZ: $0.maxZ)
-        }
-    }()
+    /// Camera boom blockers come from placed-object
+    /// footprints in the registry, not lot boxes.
+    static let cameraBlockers: [Collider] = []
 
     static let lightAnchors: [SIMD3<Float>] = {
         var anchors: [SIMD3<Float>] = []

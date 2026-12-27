@@ -3,8 +3,7 @@
 //  Velvet Club
 //
 //  Procedural fallback for Phase 2 venues and the shared
-//  venue dressing Swift owns: door glow markers at every
-//  VenueLayout door and a plain warm light rig for venues
+//  venue dressing Swift owns: a plain warm light rig for venues
 //  outside the club. If a venue USDZ is missing or fails
 //  to parse, the fallback room shows at the exact layout
 //  size with seat pads and obstacle blocks where the real
@@ -170,43 +169,16 @@ enum VenueScene {
         return root
     }
 
-    /// Glowing threshold strip and sign board over every
-    /// door in the current venue. Shown over the real
-    /// USDZ as well as the fallback, so the prompt target
-    /// is always visible at the exact trigger position
-    /// even if a venue export puts its door art slightly
-    /// off. Rebuilt on each venue switch, one group.
+    /// Door trigger positions are gameplay data only.
+    /// They must never render as coloured frames or
+    /// boards in the city or any venue. Keep this empty
+    /// group so existing call sites stay harmless while
+    /// guaranteeing no marker geometry can appear.
     static func makeDoorMarkers(layout: VenueLayout.Layout) -> Entity {
+        _ = layout
         let root = Entity()
         root.name = "doorMarkers"
-        let accent = accentColor(for: layout.venue)
-        for door in layout.doors {
-            let marker = Entity()
-            marker.name = "doorMarker_\(door.id)"
-            marker.position = door.position
-            // Face the room centre so the board reads from
-            // inside the venue
-            let toCentre = SIMD3<Float>(-door.position.x, 0,
-                                        -door.position.z)
-            let yaw = atan2(toCentre.x, toCentre.z)
-            marker.orientation = simd_quatf(
-                angle: yaw, axis: SIMD3<Float>(0, 1, 0))
-            marker.addChild(box(
-                size: SIMD3<Float>(1.8, 0.06, 0.5),
-                at: SIMD3<Float>(0, 0.04, 0),
-                color: accent, unlit: true))
-            for side in [-1.0, 1.0] as [Float] {
-                marker.addChild(box(
-                    size: SIMD3<Float>(0.12, 2.4, 0.12),
-                    at: SIMD3<Float>(0.9 * side, 1.2, 0),
-                    color: accent, unlit: true))
-            }
-            marker.addChild(box(
-                size: SIMD3<Float>(2.0, 0.45, 0.1),
-                at: SIMD3<Float>(0, 2.65, 0),
-                color: accent, unlit: true))
-            root.addChild(marker)
-        }
+        root.isEnabled = false
         return root
     }
 

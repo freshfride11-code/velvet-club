@@ -40,6 +40,12 @@ final class CityMeshBank {
     let windowGlow: PhysicallyBasedMaterial
     let neonPink: PhysicallyBasedMaterial
     let neonGold: PhysicallyBasedMaterial
+    let neonCyan: PhysicallyBasedMaterial
+    let neonPurple: PhysicallyBasedMaterial
+    let signalRed: PhysicallyBasedMaterial
+    let signalYellow: PhysicallyBasedMaterial
+    let signalGreen: PhysicallyBasedMaterial
+    let coneOrange: PhysicallyBasedMaterial
     let lampGlow: PhysicallyBasedMaterial
     let foliage: PhysicallyBasedMaterial
     let bark: PhysicallyBasedMaterial
@@ -131,6 +137,24 @@ final class CityMeshBank {
         neonGold = Self.emissive(
             UIColor(red: 0.14, green: 0.92, blue: 0.88, alpha: 1),
             glow: Float(VelvetPackStore.number("stream.neonGoldIntensity", 2.2)))
+        neonCyan = Self.emissive(
+            UIColor(red: 0.10, green: 0.85, blue: 1.0, alpha: 1),
+            glow: Float(VelvetPackStore.number("stream.neonCyanIntensity", 2.4)))
+        neonPurple = Self.emissive(
+            UIColor(red: 0.62, green: 0.25, blue: 1.0, alpha: 1),
+            glow: Float(VelvetPackStore.number("stream.neonPurpleIntensity", 2.4)))
+        signalRed = Self.emissive(
+            UIColor(red: 1.0, green: 0.12, blue: 0.10, alpha: 1),
+            glow: Float(VelvetPackStore.number("strip.signalGlow", 2.6)))
+        signalYellow = Self.emissive(
+            UIColor(red: 1.0, green: 0.72, blue: 0.10, alpha: 1),
+            glow: Float(VelvetPackStore.number("strip.signalGlow", 2.6)))
+        signalGreen = Self.emissive(
+            UIColor(red: 0.15, green: 1.0, blue: 0.35, alpha: 1),
+            glow: Float(VelvetPackStore.number("strip.signalGlow", 2.6)))
+        coneOrange = Self.pbr(
+            UIColor(red: 0.98, green: 0.42, blue: 0.08, alpha: 1),
+            roughness: 0.55, metallic: 0)
         lampGlow = Self.emissive(
             UIColor(red: 1.0, green: 0.88, blue: 0.62, alpha: 1),
             glow: Float(VelvetPackStore.number("stream.lampGlowIntensity", 2.2)))

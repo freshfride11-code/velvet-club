@@ -28,6 +28,8 @@ enum VenueBuilder {
         // per chunk build by the helpers below.
         addGround(to: holder, origin: origin, bank: bank, detailed: full)
         addLots(to: holder, origin: origin, bank: bank, full: full)
+        addStripDressing(to: holder, origin: origin,
+                         bank: bank, full: full)
         addCanalMarina(to: holder, origin: origin, bank: bank, full: full)
         if full {
             if VelvetPackStore.flag(
@@ -237,10 +239,10 @@ enum VenueBuilder {
             }
         }
 
+        addCrosswalks(to: holder, origin: origin, bank: bank)
         if detailed {
             addBoulevardMarkings(to: holder, origin: origin, bank: bank)
             addCurbs(to: holder, origin: origin, bank: bank)
-            addCrosswalks(to: holder, origin: origin, bank: bank)
         }
     }
 
@@ -357,6 +359,33 @@ enum VenueBuilder {
         bank: CityMeshBank
     ) {
         let b = CityMap.boulevard
+        // Mid-block crossings at the venue frontages
+        // (club, hotel, mall, cinema) so the strip
+        // reads like the reference video from spawn,
+        // not only at the far intersections.
+        let midBlock = VelvetPackStore.list(
+            "strip.crosswalkXs",
+            ["0", "-34", "62", "142", "-100", "209"])
+            .compactMap { Float($0) }
+        for cx in midBlock {
+            guard cx >= origin.x
+                    && cx < origin.x + CityMap.chunkSize
+            else { continue }
+            var sz = b.minZ + 0.9
+            while sz < b.maxZ - 0.7 {
+                if sz >= origin.z
+                    && sz < origin.z + CityMap.chunkSize {
+                    holder.addChild(bank.entity(
+                        mesh: bank.box(
+                            SIMD3<Float>(2.6, 0.014, 0.48)),
+                        material: bank.lanePaint,
+                        at: SIMD3<Float>(
+                            cx - origin.x, 0.025, sz - origin.z),
+                        name: "crosswalkStripe"))
+                }
+                sz += 1.05
+            }
+        }
         for centre in CityMap.northSouthCentres {
             for side: Float in [-1, 1] {
                 let cx = centre + side * (CityMap.northSouthHalfWidth + 1.8)
@@ -657,7 +686,6 @@ enum VenueBuilder {
         let hasHedge = catalog.exists("city-hedge-wall")
         let hasBillboard = catalog.exists("city-billboard")
         let hasStreetTree = catalog.exists("city-tree-street")
-        let hasTrafficLight = catalog.exists("prop-traffic-light")
         let hasBusStop = catalog.exists("prop-bus-stop")
         let hasHydrant = catalog.exists("prop-hydrant")
         let hasUmbrella = catalog.exists("prop-umbrella-table")
@@ -779,25 +807,6 @@ enum VenueBuilder {
             hx += max(1, Float(VelvetPackStore.number("venue.hedgeSpacing", 8))
                 / max(Float(VelvetPackStore.number(
                     "district.street.propDensity", 1)), 0.05))
-        }
-
-        // Traffic light gantries at major boulevard intersections (when bundled).
-        if hasTrafficLight {
-            for roadX in CityMap.northSouthCentres {
-                for (tx, tz, yaw): (Float, Float, Float) in [
-                    (roadX - 8.2, 3.6, 0),
-                    (roadX + 8.2, 17.4, Float.pi),
-                ] {
-                    if contains(origin: origin, x: tx, z: tz) {
-                        upgradeWithUSDZ(
-                            named: "prop-traffic-light",
-                            into: holder,
-                            at: SIMD3<Float>(tx - origin.x, 0, tz - origin.z),
-                            yaw: yaw,
-                            replacing: [])
-                    }
-                }
-            }
         }
 
         // Bus shelters neatly along the curb strip (clear of showroom signs and pedestrian paths).
@@ -1288,7 +1297,6 @@ enum VenueBuilder {
         // Signature beachfront, boardwalk, harbor & coastal ocean landmarks (cruise ship sails far offshore in makeSkyline)
         let coastalItems: [(String, Float, Float, Float)] = [
             ("landmark-pier", 0, 182, 0),
-            ("landmark-ferris-wheel", 38, 166, 0),
             ("beach-lifeguard-tower", -36, 174, 0),
             ("beach-lifeguard-tower", 78, 174, 0),
             ("beach-tiki-bar", -18, 166, 0),
@@ -1310,6 +1318,291 @@ enum VenueBuilder {
                 yaw: yaw,
                 replacing: [])
         }
+    }
+
+
+    // MARK: - Velvet Strip dressing (reference video)
+
+    /// Traffic signals, cones, neon storefronts and
+    /// the ferris wheel on the Velvet Strip. The pack
+    /// assets (prop-traffic-signal, prop-traffic-cone,
+    /// landmark-ferris-wheel) shipped in v5-v6 with
+    /// no placement code, and the one traffic-light
+    /// call site checked a different asset name, so
+    /// none of it ever appeared. Signals and the
+    /// ferris wheel build in shell chunks too so they
+    /// read down the strip; cones and storefronts are
+    /// full-chunk detail. Every item is visible and
+    /// registers a matching footprint, nothing here
+    /// blocks empty pavement.
+    private static func addStripDressing(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank,
+        full: Bool
+    ) {
+        guard VelvetPackStore.flag(
+            "strip.dressingEnabled", true) else { return }
+        let catalog = CityAssetCatalog.shared
+        let b = CityMap.boulevard
+
+        // Signals on all four corners of every
+        // boulevard intersection.
+        if VelvetPackStore.flag("strip.signalsEnabled", true) {
+            let signalAsset = catalog.exists(
+                "prop-traffic-signal")
+                ? "prop-traffic-signal"
+                : (catalog.exists("prop-traffic-light")
+                    ? "prop-traffic-light" : nil)
+            for roadX in CityMap.northSouthCentres {
+                let corners: [(Float, Float, Float)] = [
+                    (roadX - 8.6, b.minZ - 0.8, 0),
+                    (roadX + 8.6, b.minZ - 0.8, 0),
+                    (roadX - 8.6, b.maxZ + 0.8, Float.pi),
+                    (roadX + 8.6, b.maxZ + 0.8, Float.pi)
+                ]
+                for (tx, tz, yaw) in corners {
+                    guard contains(origin: origin, x: tx, z: tz)
+                    else { continue }
+                    let local = SIMD3<Float>(
+                        tx - origin.x, 0, tz - origin.z)
+                    if let signalAsset {
+                        upgradeWithUSDZ(
+                            named: signalAsset,
+                            into: holder, at: local,
+                            yaw: yaw, replacing: [])
+                    } else {
+                        addProceduralSignal(
+                            to: holder, origin: origin,
+                            world: SIMD3<Float>(tx, 0, tz),
+                            yaw: yaw, bank: bank)
+                    }
+                }
+            }
+        }
+
+        // Ferris wheel closing the east vista of the
+        // strip, clear of the last lots (x > 224).
+        if VelvetPackStore.flag("ferris.enabled", true),
+           catalog.exists("landmark-ferris-wheel") {
+            let fx = Float(VelvetPackStore.number(
+                "ferris.x", 242))
+            let fz = Float(VelvetPackStore.number(
+                "ferris.z", 44))
+            if contains(origin: origin, x: fx, z: fz) {
+                let fit = Float(VelvetPackStore.number(
+                    "ferris.fitFootprint", 32))
+                upgradeWithUSDZ(
+                    named: "landmark-ferris-wheel",
+                    into: holder,
+                    at: SIMD3<Float>(
+                        fx - origin.x, 0, fz - origin.z),
+                    yaw: Float(VelvetPackStore.number(
+                        "ferris.yaw", -Float.pi / 2)),
+                    fitFootprint: SIMD2<Float>(fit, fit),
+                    replacing: [])
+            }
+        }
+
+        guard full else { return }
+
+        // Cones: intersection approaches plus a median
+        // row down the boulevard, clear of crossings.
+        if VelvetPackStore.flag("strip.conesEnabled", true) {
+            let coneAsset = catalog.exists(
+                "prop-traffic-cone")
+                ? "prop-traffic-cone" : nil
+            var coneSpots: [SIMD2<Float>] = []
+            for roadX in CityMap.northSouthCentres {
+                for dx: Float in [-11, 11] {
+                    coneSpots.append(SIMD2<Float>(
+                        roadX + dx, b.minZ + 0.8))
+                    coneSpots.append(SIMD2<Float>(
+                        roadX + dx, b.maxZ - 0.8))
+                }
+            }
+            var mx: Float = -228
+            while mx <= 228 {
+                if !isNearCrossStreet(mx, margin: 13) {
+                    coneSpots.append(SIMD2<Float>(
+                        mx, b.centreZ))
+                }
+                mx += Float(VelvetPackStore.number(
+                    "strip.coneMedianSpacing", 24))
+            }
+            for spot in coneSpots {
+                guard contains(
+                    origin: origin, x: spot.x, z: spot.y)
+                else { continue }
+                let local = SIMD3<Float>(
+                    spot.x - origin.x, 0, spot.y - origin.z)
+                if let coneAsset {
+                    upgradeWithUSDZ(
+                        named: coneAsset, into: holder,
+                        at: local, replacing: [])
+                } else {
+                    addProceduralCone(
+                        to: holder, origin: origin,
+                        world: SIMD3<Float>(spot.x, 0, spot.y),
+                        bank: bank)
+                }
+            }
+        }
+
+        // Neon storefronts along both frontages:
+        // glass band plus a coloured neon strip,
+        // clear of cross streets, the club forecourt
+        // and the park opening.
+        if VelvetPackStore.flag(
+            "strip.storefrontsEnabled", true) {
+            let neonCycle = [bank.neonPink, bank.neonCyan,
+                             bank.neonGold, bank.neonPurple]
+            let segW = Float(VelvetPackStore.number(
+                "strip.storefrontWidth", 11))
+            var sx: Float = -246
+            var index = 0
+            while sx <= 246 {
+                defer {
+                    sx += segW + 1
+                    index += 1
+                }
+                if isNearCrossStreet(sx, margin: 10.5) {
+                    continue
+                }
+                let neon = neonCycle[
+                    index % neonCycle.count]
+                // North frontage, facing the strip.
+                if !(sx > -20 && sx < 14),
+                   contains(origin: origin, x: sx, z: -9.85) {
+                    addStorefront(
+                        to: holder, origin: origin,
+                        centreX: sx, z: -9.85, facing: 1,
+                        width: segW, neon: neon, bank: bank)
+                }
+                // South frontage, facing the strip.
+                if !(sx > -54 && sx < 16),
+                   contains(origin: origin, x: sx, z: 31.85) {
+                    addStorefront(
+                        to: holder, origin: origin,
+                        centreX: sx, z: 31.85, facing: -1,
+                        width: segW, neon: neon, bank: bank)
+                }
+            }
+        }
+    }
+
+    private static func addStorefront(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        centreX: Float,
+        z: Float,
+        facing: Float,
+        width: Float,
+        neon: PhysicallyBasedMaterial,
+        bank: CityMeshBank
+    ) {
+        let localX = centreX - origin.x
+        let localZ = z - origin.z
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(width, 3.4, 0.35)),
+            material: bank.storefront,
+            at: SIMD3<Float>(localX, 1.7, localZ),
+            name: "neonStorefrontGlass"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(width, 0.30, 0.14)),
+            material: neon,
+            at: SIMD3<Float>(
+                localX, 3.62, localZ + facing * 0.26),
+            name: "neonStorefrontStrip"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(width, 0.10, 1.15)),
+            material: neon,
+            at: SIMD3<Float>(
+                localX, 2.92, localZ + facing * 0.72),
+            name: "neonStorefrontAwning"))
+        registerBox(
+            holder: holder,
+            worldCentre: SIMD2<Float>(centreX, z),
+            width: width, depth: 0.5)
+    }
+
+    /// Pole plus lit red/yellow/green head, used only
+    /// when no signal USDZ is bundled or downloaded,
+    /// so intersections are never bare.
+    private static func addProceduralSignal(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        world: SIMD3<Float>,
+        yaw: Float,
+        bank: CityMeshBank
+    ) {
+        let root = Entity()
+        root.name = "trafficSignal"
+        root.position = SIMD3<Float>(
+            world.x - origin.x, 0, world.z - origin.z)
+        root.orientation = simd_quatf(
+            angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+        root.addChild(bank.entity(
+            mesh: bank.cylinder(height: 4.6, radius: 0.09),
+            material: bank.metal,
+            at: SIMD3<Float>(0, 2.3, 0),
+            name: "signalPole"))
+        root.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(0.44, 1.16, 0.30)),
+            material: bank.railing,
+            at: SIMD3<Float>(0, 4.15, 0),
+            name: "signalHead"))
+        let lamps = [bank.signalRed, bank.signalYellow,
+                     bank.signalGreen]
+        for (i, lamp) in lamps.enumerated() {
+            let disc = bank.entity(
+                mesh: bank.cylinder(
+                    height: 0.06, radius: 0.13),
+                material: lamp,
+                at: SIMD3<Float>(
+                    0, 4.52 - Float(i) * 0.37, 0.17),
+                name: "signalLamp")
+            disc.orientation = simd_quatf(
+                angle: Float.pi / 2,
+                axis: SIMD3<Float>(1, 0, 0))
+            root.addChild(disc)
+        }
+        holder.addChild(root)
+        registerDisc(
+            holder: holder,
+            worldCentre: SIMD2<Float>(world.x, world.z),
+            radius: Float(VelvetPackStore.number(
+                "collision.signalRadius", 0.32)))
+    }
+
+    private static func addProceduralCone(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        world: SIMD3<Float>,
+        bank: CityMeshBank
+    ) {
+        let local = SIMD3<Float>(
+            world.x - origin.x, 0, world.z - origin.z)
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(0.38, 0.05, 0.38)),
+            material: bank.coneOrange,
+            at: SIMD3<Float>(local.x, 0.025, local.z),
+            name: "trafficConeBase"))
+        holder.addChild(bank.entity(
+            mesh: bank.cylinder(height: 0.58, radius: 0.17),
+            material: bank.coneOrange,
+            at: SIMD3<Float>(local.x, 0.32, local.z),
+            name: "trafficCone"))
+        holder.addChild(bank.entity(
+            mesh: bank.cylinder(height: 0.13, radius: 0.185),
+            material: bank.lanePaint,
+            at: SIMD3<Float>(local.x, 0.36, local.z),
+            name: "trafficConeBand"))
+        registerDisc(
+            holder: holder,
+            worldCentre: SIMD2<Float>(world.x, world.z),
+            radius: Float(VelvetPackStore.number(
+                "collision.coneRadius", 0.22)))
     }
 
     private static func addSignposts(
@@ -1370,12 +1663,9 @@ enum VenueBuilder {
                 0.04)
             signRoot.addChild(textEntity)
             holder.addChild(signRoot)
-            registerDisc(
-                holder: holder,
-                worldCentre: SIMD2<Float>(
-                    sign.pos.x, sign.pos.z),
-                radius: Float(VelvetPackStore.number(
-                    "collision.signRadius", 0.35)))
+            // No ground collider: the sign board hangs
+            // at y 5 with no pole mesh, so a disc here
+            // blocked empty pavement invisibly.
         }
     }
 
@@ -1535,15 +1825,24 @@ enum VenueBuilder {
             return
         }
         let collider: Collider
-        if let fit = fitFootprint {
+        if name.contains("ferris") {
+            // Base legs only. The fit box is the wheel
+            // diameter; using it blocks open ground
+            // 16 m out from the visible structure.
+            collider = box(num("collision.ferrisWidth", 12),
+                           num("collision.ferrisDepth", 8))
+        } else if let fit = fitFootprint {
             collider = box(fit.x, fit.y)
         } else if name.contains("tree")
                     || name.contains("palm")
                     || name.contains("banyan")
                     || name.contains("jacaranda") {
             collider = disc(num("collision.treeRadius", 0.55))
+        } else if name.contains("traffic-cone") {
+            collider = disc(num("collision.coneRadius", 0.22))
         } else if name.contains("lamp")
                     || name.contains("traffic-light")
+                    || name.contains("traffic-signal")
                     || name.contains("signpost")
                     || name.contains("hydrant")
                     || name.contains("pilings") {
@@ -1580,9 +1879,6 @@ enum VenueBuilder {
                            num("collision.truckDepth", 2.6))
         } else if name.contains("billboard") {
             collider = disc(num("collision.billboardRadius", 0.5))
-        } else if name.contains("ferris") {
-            collider = box(num("collision.ferrisWidth", 10),
-                           num("collision.ferrisDepth", 10))
         } else if name.contains("building")
                     || name.contains("landmark-")
                     || name.contains("shop-")
@@ -1650,11 +1946,16 @@ enum VenueBuilder {
         guard CityAssetCatalog.shared.exists(assetName) else {
             return
         }
-        // Solid from the moment it is placed, even
-        // while the USDZ is still streaming in.
-        registerCollider(assetName: assetName,
-                         holder: holder, local: local,
-                         yaw: yaw, fitFootprint: fitFootprint)
+        // Category footprints register now. Fit-box
+        // assets (buildings, ferris) register from
+        // their actual loaded bounds below: the slot
+        // box is wider than most buildings, and the
+        // margin blocked open pavement invisibly.
+        if fitFootprint == nil {
+            registerCollider(assetName: assetName,
+                             holder: holder, local: local,
+                             yaw: yaw, fitFootprint: nil)
+        }
         Task { @MainActor in
             guard holder.parent != nil,
                   let clone = await AssetLoader.loadRigidClone(named: assetName),
@@ -1684,6 +1985,29 @@ enum VenueBuilder {
             clone.position = placed
             clone.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
             holder.addChild(clone)
+            if fitFootprint != nil {
+                if assetName.lowercased().contains("ferris") {
+                    registerCollider(
+                        assetName: assetName, holder: holder,
+                        local: local, yaw: yaw,
+                        fitFootprint: fitFootprint)
+                } else {
+                    let b = clone.visualBounds(
+                        relativeTo: holder)
+                    if b.extents.x.isFinite
+                        && b.extents.z.isFinite
+                        && b.extents.x > 0.05
+                        && b.extents.z > 0.05 {
+                        registerBox(
+                            holder: holder,
+                            worldCentre: SIMD2<Float>(
+                                holder.position.x + b.center.x,
+                                holder.position.z + b.center.z),
+                            width: b.extents.x,
+                            depth: b.extents.z)
+                    }
+                }
+            }
             for item in fallbacks {
                 item.removeFromParent()
             }

@@ -273,7 +273,10 @@ enum VenueLayout {
         }
     }
 
-    static var streetCameraBlockers: [Collider] { street.colliders }
+    /// Camera boom on the street uses placed-object
+    /// footprints only (registry, added by the caller).
+    /// Lot-sized boxes swung the lens in open alleys.
+    static var streetCameraBlockers: [Collider] { [] }
 
     private static func box(_ minX: Float, _ maxX: Float,
                             _ minZ: Float, _ maxZ: Float)
@@ -399,141 +402,19 @@ enum VenueLayout {
         cameraMinZ: -190, cameraMaxZ: 196,
         cameraMinY: 0.9, cameraMaxY: 22,
         cameraDistance: 9.6,
-        areas: [
-            // Stretched city: main street x -85 to 99, three
-            // cross streets, south-west park. Building footprint
-            // colliders keep cross rectangles out of corner blocks.
-            WalkArea(minX: -85.4, maxX: 99.4, minZ: -3.4, maxZ: 12.4),
-            WalkArea(minX: -64, maxX: -52, minZ: -22.4, maxZ: 34.4),
-            WalkArea(minX: 32, maxX: 44, minZ: -22.4, maxZ: 34.4),
-            WalkArea(minX: 70, maxX: 82, minZ: -22.4, maxZ: 34.4),
-            WalkArea(minX: -69.4, maxX: -46.6, minZ: 22.4, maxZ: 33.4),
-        ],
-        colliders: [
-            box(-39.45, -34.55, 3.05, 5.05), box(-26.95, -22.05, 3.05, 5.05),
-            box(-17.25, -12.35, 3.05, 5.05), box(11.35, 16.25, 3.05, 5.05),
-            box(21.75, 26.65, 3.05, 5.05), box(46.05, 50.95, 3.05, 5.05),
-            box(-40.45, -35.55, 8.95, 10.95), box(-29.25, -24.35, 8.95, 10.95),
-            box(-10.95, -6.05, 8.95, 10.95), box(5.05, 9.95, 8.95, 10.95),
-            box(22.05, 26.95, 8.95, 10.95), box(47.05, 51.95, 8.95, 10.95),
-            disc(-41, -2.7, 0.45), disc(-27.5, -2.7, 0.45), disc(-15.5, -2.7, 0.45),
-            disc(-5.5, -2.7, 0.45), disc(5.5, -2.7, 0.45), disc(15.5, -2.7, 0.45),
-            disc(27.5, -2.7, 0.45), disc(45.5, -2.7, 0.45), disc(52.5, -2.7, 0.45),
-            disc(-40, 11.85, 0.45), disc(-20, 11.85, 0.45), disc(-2, 11.85, 0.45),
-            disc(16, 11.85, 0.45), disc(28, 11.85, 0.45), disc(50, 11.85, 0.45),
-            disc(33.2, 12.3, 0.45), disc(42.8, -2.45, 0.45), box(-37.1, -34.9, -2.45, -1.75),
-            box(-25.1, -22.9, -2.45, -1.75), box(-14.6, -12.4, -2.45, -1.75),
-            box(12.4, 14.6, -2.45, -1.75), box(22.9, 25.1, -2.45, -1.75),
-            box(29.9, 32.1, -2.45, -1.75), box(-37.1, -34.9, 11.55, 12.25),
-            box(-19.1, -16.9, 11.55, 12.25), box(0.9, 3.1, 11.55, 12.25),
-            box(18.9, 21.1, 11.55, 12.25), box(46.9, 49.1, 11.55, 12.25), disc(-33, -0.6, 0.75),
-            disc(31, -0.6, 0.75), disc(44.5, 12.1, 0.75), disc(33.3, 2.5, 0.3),
-            disc(42.7, 11.5, 0.3), disc(42.7, 2.5, 0.3), disc(33.3, 11.5, 0.3),
-            box(-2.05, -1.75, -3, -0.1), box(1.75, 2.05, -3, -0.1), disc(-30, 2.8, 0.3),
-            disc(-30, 11.2, 0.3), disc(-10, 2.8, 0.3), disc(-10, 11.2, 0.3), disc(10, 2.8, 0.3),
-            disc(10, 11.2, 0.3), disc(30, 2.8, 0.3), disc(30, 11.2, 0.3), disc(50, 2.8, 0.3),
-            disc(50, 11.2, 0.3),
-            // City v2 building footprints beside cross streets
-            box(-86, -62, -14, -4),
-            box(-54, -44, -14, -4),
-            box(-86, -62, 13, 22),
-            box(-54, -44, 13, 21),
-            box(30, 34, -14, -4),
-            box(42, 54, -14, -4),
-            box(10, 32, 13, 21),
-            box(44, 56, 13, 22),
-            box(54, 72, -14, -4),
-            box(80, 100, -14, -4),
-            box(56, 72, 13, 22),
-            box(80, 100, 13, 22),
-            box(-65, -51, -31, -23),
-            box(31, 45, -31, -23),
-            box(69, 83, -31, -23),
-            box(-65, -51, 35, 43),
-            box(31, 45, 35, 43),
-            box(69, 83, 35, 43),
-            // Parked curb cars are streamed by TrafficSystem
-            // from the sculpted USDZ files. Static boxes here
-            // would leave invisible blockers after the baked
-            // procedural StreetCars mesh was removed.
-            // City v2 trees, lamps, benches, cafe, planters
-            disc(-82, -2.7, 0.45),
-            disc(-70, -2.7, 0.45),
-            disc(-66, -2.7, 0.45),
-            disc(-49, -2.7, 0.45),
-            disc(58, -2.7, 0.45),
-            disc(66, -2.7, 0.45),
-            disc(84, -2.7, 0.45),
-            disc(92, -2.7, 0.45),
-            disc(98, -2.7, 0.45),
-            disc(-80, 11.85, 0.45),
-            disc(-70, 11.85, 0.45),
-            disc(-49, 11.85, 0.45),
-            disc(60, 11.85, 0.45),
-            disc(71, 11.85, 0.45),
-            disc(86, 11.85, 0.45),
-            disc(94, 11.85, 0.45),
-            disc(-78, 2.55, 0.3),
-            disc(-68, 2.55, 0.3),
-            disc(-48, 2.55, 0.3),
-            disc(58, 2.55, 0.3),
-            disc(68, 2.55, 0.3),
-            disc(84, 2.55, 0.3),
-            disc(94, 2.55, 0.3),
-            disc(-74, 11.45, 0.3),
-            disc(-50, 11.45, 0.3),
-            disc(62, 11.45, 0.3),
-            disc(88, 11.45, 0.3),
-            box(-77.1, -74.9, -2.45, -1.75),
-            box(-69.1, -66.9, -2.45, -1.75),
-            box(-50.1, -47.9, -2.45, -1.75),
-            box(58.9, 61.1, -2.45, -1.75),
-            box(66.9, 69.1, -2.45, -1.75),
-            box(84.9, 87.1, -2.45, -1.75),
-            box(92.9, 95.1, -2.45, -1.75),
-            box(-73.1, -70.9, 11.55, 12.25),
-            box(-50.1, -47.9, 11.55, 12.25),
-            box(62.9, 65.1, 11.55, 12.25),
-            box(88.9, 91.1, 11.55, 12.25),
-            disc(-70, -0.6, 0.75),
-            disc(62, -0.6, 0.75),
-            disc(88, -0.6, 0.75),
-            disc(-58, 18, 0.75),
-            disc(76, 18, 0.75),
-            box(-85.15, -82.85, -2.32, -1.48),
-            box(-65.15, -62.85, -2.32, -1.48),
-            box(54.85, 57.15, -2.32, -1.48),
-            box(68.85, 71.15, -2.32, -1.48),
-            box(80.85, 83.15, -2.32, -1.48),
-            box(96.85, 99.15, -2.32, -1.48),
-            box(-85.15, -82.85, 11.48, 12.32),
-            box(96.85, 99.15, 11.48, 12.32),
-            // Entrance canopy columns, Residence pair included
-            disc(-10.82, -2.08, 0.18),
-            disc(-7.18, -2.08, 0.18),
-            disc(-75.82, -2.08, 0.18),
-            disc(-72.18, -2.08, 0.18),
-            disc(-48.32, -2.08, 0.18),
-            disc(-44.68, -2.08, 0.18),
-            disc(65.68, -2.08, 0.18),
-            disc(69.32, -2.08, 0.18),
-            disc(93.18, -2.08, 0.18),
-            disc(96.82, -2.08, 0.18),
-            disc(-75.82, 11.08, 0.18),
-            disc(-72.18, 11.08, 0.18),
-            disc(-48.32, 11.08, 0.18),
-            disc(-44.68, 11.08, 0.18),
-            disc(66.18, 11.08, 0.18),
-            disc(69.82, 11.08, 0.18),
-            disc(93.18, 11.08, 0.18),
-            disc(96.82, 11.08, 0.18),
-            // Park fountain and benches
-            disc(-58, 28, 2.9),
-            box(-64.1, -61.9, 25.15, 25.85),
-            box(-54.1, -51.9, 25.15, 25.85),
-            box(-64.1, -61.9, 30.15, 30.85),
-            box(-54.1, -51.9, 30.15, 30.85),
-        ],
+        areas: CityMap.landAreas,
+        // Only visible objects collide on the street:
+        // placed trees, lamps, benches, buildings,
+        // signals, cones and storefronts register their
+        // own footprints in CityColliderRegistry, cars
+        // and people are dynamic, and the perimeter
+        // rails below match the visible railing meshes.
+        // The old hand-authored list sat at pre-city
+        // coordinates (discs at z -2.7 / 11.85, planter
+        // boxes in the road) and blocked empty pavement,
+        // and the old walk areas clamped the player
+        // mid-road at z 12.4 and x 99. Both are gone.
+        colliders: CityMap.perimeterRailColliders,
         groundZones: [],
         seats: [
             Seat(-36.55, -2.1, yaw: 0, seatHeight: 0.585, floorHeight: 0.12, label: "bench"),
