@@ -3371,7 +3371,7 @@ extension GameViewModel {
     func toggleDebugHUD() {
         showDebugHUD.toggle()
         UserDefaults.standard.set(
-            showDebugHUD, forKey: "velvetclub.debugHUD"); @Published var graphicsQuality: GraphicsQualityConfig = GraphicsQualityStore.load(); var frameTimeMs: Double { framesPerSecond > 0 ? 1000.0 / Double(framesPerSecond) : 0 }; func applyGraphicsPreset(_ preset: GraphicsQualityConfig) { graphicsQuality = preset; GraphicsQualityStore.save(preset) }
+            showDebugHUD, forKey: "velvetclub.debugHUD")
     }
 
     /// Fade the 3D view to black before a place change.
