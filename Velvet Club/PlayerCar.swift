@@ -274,11 +274,6 @@ final class PlayerCarSystem {
     private var brakeLights: [ModelEntity] = []
     private var headlight: Entity?
     private var headlightDiscs: [ModelEntity] = []
-    private var exhaustOuterFlames: [ModelEntity] = []
-    private var exhaustInnerFlames: [ModelEntity] = []
-    private var exhaustTime: Float = 0
-    private var backfireTimer: Float = 0
-    private var lastThrottle: Float = 0
     private var wheelSpin: Float = 0
     // Staged streaming state, same contract as
     // TrafficSystem: owned car first, showroom cars
@@ -345,10 +340,6 @@ final class PlayerCarSystem {
         brakeLights = []
         headlight = nil
         headlightDiscs = []
-        exhaustOuterFlames = []
-        exhaustInnerFlames = []
-        backfireTimer = 0
-        lastThrottle = 0
         loadStarted = false
         nextShowroomIndex = 0
         loadingShowroom = false
@@ -356,30 +347,6 @@ final class PlayerCarSystem {
         ownedLoading = false
         fullyLoaded = false
         root.isEnabled = false
-        CarPaintShader.clearCache()
-    }
-
-    var ownedCarEntity: Entity? { ownedEntity }
-    var showroomCarEntities: [Entity] { displayCars.map(\.entity) }
-    var wheelEntities: [Entity] { wheels.map(\.entity) }
-
-    func refreshCarMaterials(clearcoatFlake: Bool, dynamicReflections: Bool) {
-        if let ownedEntity {
-            CarPaintShader.apply(
-                to: ownedEntity,
-                clearcoatFlake: clearcoatFlake,
-                dynamicReflections: dynamicReflections,
-                isHeroCar: true
-            )
-        }
-        for entry in displayCars {
-            CarPaintShader.apply(
-                to: entry.entity,
-                clearcoatFlake: clearcoatFlake,
-                dynamicReflections: dynamicReflections,
-                isHeroCar: true
-            )
-        }
     }
 
     /// First street stage for this system: the owned
@@ -426,10 +393,12 @@ final class PlayerCarSystem {
             holder.name = "showroomCar_\(kind.rawValue)"
             if let model = await AssetLoader.loadCarInstance(
                 named: kind.assetName) {
-                RenderPolish.preserveCarPaint(model, isHero: true)
+                RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
-            } else {
-                holder.addChild(Self.makeFallbackCar(kind: kind))
+            } else if let model = await AssetLoader.loadCarInstance(
+                named: "traffic-supercar") {
+                RenderPolish.preserveCarPaint(model)
+                holder.addChild(model)
             }
             guard generation == loadGeneration,
                   shouldContinue() else { break }
@@ -467,8 +436,6 @@ final class PlayerCarSystem {
         brakeLights = []
         headlight = nil
         headlightDiscs = []
-        exhaustOuterFlames = []
-        exhaustInnerFlames = []
         if let kind = activeKind {
             breadcrumb?("Street owned car: "
                 + "\(kind.assetName).usdz")
@@ -476,10 +443,12 @@ final class PlayerCarSystem {
             holder.name = "ownedCar_\(kind.rawValue)"
             if let model = await AssetLoader.loadCarInstance(
                 named: kind.assetName) {
-                RenderPolish.preserveCarPaint(model, isHero: true)
+                RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
-            } else {
-                holder.addChild(Self.makeFallbackCar(kind: kind))
+            } else if let model = await AssetLoader.loadCarInstance(
+                named: "traffic-supercar") {
+                RenderPolish.preserveCarPaint(model)
+                holder.addChild(model)
             }
             // Street visit ended while the file parsed:
             // drop the entity, never add it after unload.
@@ -555,48 +524,6 @@ final class PlayerCarSystem {
                 -kind.length / 2 - 0.11, 0.82, side)
             holder.addChild(brake)
             brakeLights.append(brake)
-        }
-
-        // Dual chrome exhaust tips + clamped blue/amber/Velvet-purple flame plumes
-        var chromePipe = PhysicallyBasedMaterial()
-        chromePipe.baseColor = .init(tint: UIColor(red: 0.78, green: 0.80, blue: 0.85, alpha: 1))
-        chromePipe.metallic = .init(floatLiteral: 0.94)
-        chromePipe.roughness = .init(floatLiteral: 0.16)
-
-        var outerFlameMat = UnlitMaterial(color: UIColor(red: 0.72, green: 0.24, blue: 0.95, alpha: 1))
-        outerFlameMat.blending = .transparent(opacity: .init(floatLiteral: 0.78))
-        var innerFlameMat = UnlitMaterial(color: UIColor(red: 0.22, green: 0.62, blue: 1.0, alpha: 1))
-        innerFlameMat.blending = .transparent(opacity: .init(floatLiteral: 0.88))
-
-        let tailX = -kind.length / 2 - 0.04
-        for side in [-0.46, 0.46] as [Float] {
-            let tip = ModelEntity(
-                mesh: .generateCylinder(height: 0.22, radius: 0.055),
-                materials: [chromePipe])
-            tip.name = "ownedExhaustTip"
-            tip.position = SIMD3<Float>(tailX, 0.28, side)
-            tip.orientation = simd_quatf(angle: .pi / 2, axis: SIMD3<Float>(0, 0, 1))
-            holder.addChild(tip)
-
-            let outer = ModelEntity(
-                mesh: .generateSphere(radius: 0.075),
-                materials: [outerFlameMat])
-            outer.name = "ownedExhaustFlameOuter"
-            outer.position = SIMD3<Float>(tailX - 0.16, 0.28, side)
-            outer.scale = SIMD3<Float>(2.6, 0.85, 0.85)
-            outer.isEnabled = false
-            holder.addChild(outer)
-            exhaustOuterFlames.append(outer)
-
-            let inner = ModelEntity(
-                mesh: .generateSphere(radius: 0.045),
-                materials: [innerFlameMat])
-            inner.name = "ownedExhaustFlameInner"
-            inner.position = SIMD3<Float>(tailX - 0.12, 0.28, side)
-            inner.scale = SIMD3<Float>(2.1, 0.75, 0.75)
-            inner.isEnabled = false
-            holder.addChild(inner)
-            exhaustInnerFlames.append(inner)
         }
     }
 
@@ -754,7 +681,7 @@ final class PlayerCarSystem {
         var bestDistance: Float = 3.4
         // Only cars already streamed in offer a prompt;
         // a bay still loading is not an invisible car.
-        for kind in displayCars.map({ $0.kind }) {
+        for kind in displayCars.map { $0.kind } {
             let d = simd_distance(
                 SIMD2<Float>(kind.displayPosition.x,
                              kind.displayPosition.z),
@@ -942,45 +869,8 @@ final class PlayerCarSystem {
         if !state.heading.isFinite { state.heading = 0 }
         syncWheels()
         setBrakeLights(brake > 0.01 || speed < -0.1)
-        updateExhaustFlames(dt: dt, throttle: throttle, kind: kind)
         placeOwnedCar()
         return collided
-    }
-
-    private func updateExhaustFlames(dt: Float, throttle: Float, kind: PlayerCarKind) {
-        exhaustTime += dt
-        if lastThrottle > 0.55 && throttle < 0.12 && speed > 7.0 {
-            backfireTimer = 0.22
-        }
-        lastThrottle = throttle
-        if backfireTimer > 0 {
-            backfireTimer = max(0, backfireTimer - dt)
-        }
-
-        let speedRatio = min(max(speed / max(kind.topSpeed, 1), 0), 1)
-        let active = (throttle > 0.22 && speed > 1.5) || backfireTimer > 0.01
-        let flicker: Float = 0.82 + 0.34 * abs(sin(exhaustTime * 42.0))
-        let boost: Float = backfireTimer > 0 ? 1.45 : (0.55 + 0.95 * throttle * (0.4 + 0.6 * speedRatio))
-        let lenScale = max(0.8, 2.2 * boost * flicker)
-        let tailX = -kind.length / 2 - 0.04
-
-        for (idx, outer) in exhaustOuterFlames.enumerated() {
-            outer.isEnabled = active
-            if active {
-                let side: Float = idx == 0 ? -0.46 : 0.46
-                outer.scale = SIMD3<Float>(lenScale, 0.78 * flicker, 0.78 * flicker)
-                outer.position = SIMD3<Float>(tailX - 0.07 - 0.075 * lenScale, 0.28, side)
-            }
-        }
-        for (idx, inner) in exhaustInnerFlames.enumerated() {
-            inner.isEnabled = active
-            if active {
-                let side: Float = idx == 0 ? -0.46 : 0.46
-                let innerLen = lenScale * 0.72
-                inner.scale = SIMD3<Float>(innerLen, 0.65 * flicker, 0.65 * flicker)
-                inner.position = SIMD3<Float>(tailX - 0.05 - 0.045 * innerLen, 0.28, side)
-            }
-        }
     }
 
     /// True when the three body circles at a candidate

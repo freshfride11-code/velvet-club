@@ -115,17 +115,7 @@ final class TrafficSystem {
         loadingWave = false
         fullyLoaded = false
         root.isEnabled = false
-        CarPaintShader.clearCache()
         AssetLoader.purgeCarCache()
-    }
-
-    func refreshCarMaterials(clearcoatFlake: Bool, dynamicReflections: Bool) {
-        CarPaintShader.apply(
-            to: root,
-            clearcoatFlake: clearcoatFlake,
-            dynamicReflections: dynamicReflections,
-            isHeroCar: false
-        )
     }
 
     // kind, direction, start x, cruise m/s, length, wheel r.
@@ -154,27 +144,27 @@ final class TrafficSystem {
                    cruise: 8.0, length: 5.20, wheelRadius: 0.42),
         MovingSpec(kind: "sedan-executive", direction: -1, x: 54,
                    cruise: 8.6, length: 5.05, wheelRadius: 0.355),
-        MovingSpec(kind: "taxi-suv", direction: 1, x: 46,
+        MovingSpec(kind: "taxi", direction: 1, x: 46,
                    cruise: 8.4, length: 4.95, wheelRadius: 0.38),
-        MovingSpec(kind: "police-suv", direction: -1, x: 92,
+        MovingSpec(kind: "luxury-suv", direction: -1, x: 92,
                    cruise: 9.0, length: 5.05, wheelRadius: 0.39),
         MovingSpec(kind: "race", direction: -1, x: -46,
                    cruise: 10.4, length: 4.70, wheelRadius: 0.35),
-        MovingSpec(kind: "bus", direction: 1, x: 82,
+        MovingSpec(kind: "van-luxury", direction: 1, x: 82,
                    cruise: 6.8, length: 10.2, wheelRadius: 0.46),
-        MovingSpec(kind: "sedan-sport", direction: 1, x: -82,
+        MovingSpec(kind: "coupe", direction: 1, x: -82,
                    cruise: 9.4, length: 4.70, wheelRadius: 0.35),
-        MovingSpec(kind: "suv-electric", direction: -1, x: -78,
+        MovingSpec(kind: "luxury-suv", direction: -1, x: -78,
                    cruise: 8.4, length: 5.05, wheelRadius: 0.40),
-        MovingSpec(kind: "convertible", direction: -1, x: 128,
+        MovingSpec(kind: "convertible-luxury", direction: -1, x: 128,
                    cruise: 9.8, length: 4.65, wheelRadius: 0.35),
         MovingSpec(kind: "van-luxury", direction: 1, x: -148,
                    cruise: 7.8, length: 5.40, wheelRadius: 0.38),
         MovingSpec(kind: "coupe-classic", direction: 1, x: 148,
                    cruise: 8.8, length: 4.60, wheelRadius: 0.34),
-        MovingSpec(kind: "pickup", direction: -1, x: 188,
+        MovingSpec(kind: "gwagon", direction: -1, x: 188,
                    cruise: 8.2, length: 5.20, wheelRadius: 0.42),
-        MovingSpec(kind: "van-camper", direction: -1, x: -188,
+        MovingSpec(kind: "van-luxury", direction: -1, x: -188,
                    cruise: 7.6, length: 5.10, wheelRadius: 0.38)
     ]
 
@@ -215,9 +205,10 @@ final class TrafficSystem {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
             } else {
-                holder.addChild(Self.makeFallbackCar(
-                    kind: spec.kind, length: spec.length,
-                    wheelRadius: spec.wheelRadius))
+                // No boxy fallback cars ever: a missing
+                // asset means no car, not a cardboard one.
+                nextMovingIndex += 1
+                continue
             }
             // Street visit ended while the file parsed:
             // drop the entity, never add it after unload.
@@ -293,13 +284,13 @@ final class TrafficSystem {
             ("luxury-suv", -42.0, 5.25, 0, 5.20),
             ("sedan-executive", 40.0, 5.25, 0, 5.05),
             ("convertible-luxury", 62.0, 5.25, 0, 4.75),
-            ("suv-electric", 82.0, 5.25, 0, 5.05),
+            ("luxury-suv", 82.0, 5.25, 0, 5.05),
             ("luxury-sedan", -82.0, 5.25, 0, 5.10),
             ("coupe", -104.0, 5.25, 0, 4.62),
-            ("sedan-sport", -122.0, 5.25, 0, 4.70),
+            ("coupe", -122.0, 5.25, 0, 4.70),
             ("supercar", 124.0, 5.25, 0, 4.70),
-            ("convertible", 156.0, 5.25, 0, 4.65),
-            ("taxi-suv", -168.0, 5.25, 0, 4.95),
+            ("convertible-luxury", 156.0, 5.25, 0, 4.65),
+            ("taxi", -168.0, 5.25, 0, 4.95),
             ("coupe-classic", 124.0, 15.75, .pi, 4.60),
             ("luxury-sedan", 156.0, 15.75, .pi, 5.10),
             ("luxury-suv", -172.0, 15.75, .pi, 5.20)
@@ -319,9 +310,8 @@ final class TrafficSystem {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
             } else {
-                holder.addChild(Self.makeFallbackCar(
-                    kind: spot.0, length: spot.4,
-                    wheelRadius: 0.36))
+                nextParkedIndex += 1
+                continue
             }
             guard generation == loadGeneration,
                   shouldContinue() else { break }
@@ -652,6 +642,8 @@ final class TrafficSystem {
 
     private struct CrossCar {
         var entity: Entity
+        var wheels: [(entity: Entity, base: simd_quatf, isFront: Bool)] = []
+        var wheelSpin: Float = 0
         var x: Float
         var z: Float
         var direction: Float
@@ -666,9 +658,9 @@ final class TrafficSystem {
     /// avenues using true right-hand lanes: south (+z) on west lane, north (-z) on east lane.
     private func spawnCrossTraffic() {
         let specs: [(x: Float, z: Float, dir: Float, cruise: Float, kind: String)] = [
-            (Self.southboundLaneX, -48, 1, 7.0, "sedan"),
+            (Self.southboundLaneX, -48, 1, 7.0, "luxury-sedan"),
             (Self.northboundLaneX, 54, -1, 6.8, "coupe"),
-            (Self.stadiumSouthLaneX, -70, 1, 6.8, "suv"),
+            (Self.stadiumSouthLaneX, -70, 1, 6.8, "luxury-suv"),
             (Self.stadiumNorthLaneX, 62, -1, 6.6, "luxury-sedan")
         ]
         let generation = loadGeneration
@@ -682,13 +674,23 @@ final class TrafficSystem {
                 let holder = Entity()
                 holder.name = "crossTraffic_\(index)"
                 holder.addChild(model)
+                var crossWheels: [(entity: Entity, base: simd_quatf, isFront: Bool)] = []
+                func collect(_ e: Entity) {
+                    if e.name.hasPrefix("TrafficWheel") {
+                        crossWheels.append((e, e.orientation,
+                            e.name.hasSuffix("FL") || e.name.hasSuffix("FR")))
+                    }
+                    for c in e.children { collect(c) }
+                }
+                collect(holder)
                 holder.position = SIMD3<Float>(spec.x, 0, spec.z)
                 holder.orientation = simd_quatf(
                     angle: spec.dir > 0 ? -.pi / 2 : .pi / 2,
                     axis: SIMD3<Float>(0, 1, 0))
                 self.root.addChild(holder)
                 self.crossCars.append(CrossCar(
-                    entity: holder, x: spec.x, z: spec.z,
+                    entity: holder, wheels: crossWheels,
+                    x: spec.x, z: spec.z,
                     direction: spec.dir, speed: spec.cruise,
                     cruise: spec.cruise, length: 4.6,
                     honkCooldown: Float(index) * 0.4,
@@ -763,6 +765,22 @@ final class TrafficSystem {
             if car.z > maxZ { car.z = minZ }
             if car.z < minZ { car.z = maxZ }
             car.entity.position = SIMD3<Float>(car.x, 0, car.z)
+            // Rigged wheels: roll from road speed, front
+            // pair steers into the intersection approach.
+            car.wheelSpin -= car.speed / 0.35 * dt
+            if !car.wheelSpin.isFinite { car.wheelSpin = 0 }
+            let spin = simd_quatf(angle: car.wheelSpin,
+                                  axis: SIMD3<Float>(0, 0, 1))
+            let steerAngle: Float = car.speed > 0.5 && !nsGreen ? 0.12 : 0
+            for wheel in car.wheels {
+                if wheel.isFront {
+                    let steer = simd_quatf(angle: steerAngle,
+                                           axis: SIMD3<Float>(0, 1, 0))
+                    wheel.entity.orientation = steer * wheel.base * spin
+                } else {
+                    wheel.entity.orientation = wheel.base * spin
+                }
+            }
 
             let dist = simd_distance(
                 SIMD2<Float>(car.x, car.z),
@@ -805,56 +823,4 @@ final class TrafficSystem {
         return min(max(lateral / 14, -1), 1)
     }
 
-    /// Procedural stand-in with the same nose +x contract
-    /// and named wheel pivots, only if a traffic USDZ is
-    /// missing from the bundle.
-    private static func makeFallbackCar(
-        kind: String, length: Float,
-        wheelRadius: Float
-    ) -> Entity {
-        let root = Entity()
-        let paint = kind == "race" || kind == "supercar"
-            ? UIColor(red: 0.65, green: 0.05, blue: 0.05, alpha: 1)
-            : kind == "suv"
-            ? UIColor(red: 0.85, green: 0.86, blue: 0.88, alpha: 1)
-            : UIColor(red: 0.08, green: 0.25, blue: 0.75, alpha: 1)
-        let body = ModelEntity(
-            mesh: .generateBox(
-                size: SIMD3<Float>(length, 0.62, 1.84),
-                cornerRadius: 0.12),
-            materials: [SimpleMaterial(color: paint, roughness: 0.25,
-                                       isMetallic: true)])
-        body.position = SIMD3<Float>(0, 0.55, 0)
-        root.addChild(body)
-        let cabin = ModelEntity(
-            mesh: .generateBox(size: SIMD3<Float>(2.3, 0.55, 1.62),
-                               cornerRadius: 0.14),
-            materials: [SimpleMaterial(
-                color: UIColor(red: 0.05, green: 0.1, blue: 0.16, alpha: 1),
-                roughness: 0.1, isMetallic: true)])
-        cabin.position = SIMD3<Float>(-0.15, 1.1, 0)
-        root.addChild(cabin)
-        let names = ["TrafficWheelFL", "TrafficWheelFR",
-                     "TrafficWheelRL", "TrafficWheelRR"]
-        let axle = length / 2 - 0.85
-        let spots = [SIMD3<Float>(axle, wheelRadius, -0.86),
-                     SIMD3<Float>(axle, wheelRadius, 0.86),
-                     SIMD3<Float>(-axle, wheelRadius, -0.86),
-                     SIMD3<Float>(-axle, wheelRadius, 0.86)]
-        for (name, spot) in zip(names, spots) {
-            let wheel = ModelEntity(
-                mesh: .generateCylinder(
-                    height: 0.26, radius: wheelRadius),
-                materials: [SimpleMaterial(
-                    color: UIColor(red: 0.03, green: 0.03,
-                                   blue: 0.03, alpha: 1),
-                    roughness: 0.9, isMetallic: false)])
-            wheel.name = name
-            wheel.position = spot
-            wheel.orientation = simd_quatf(
-                angle: .pi / 2, axis: SIMD3<Float>(1, 0, 0))
-            root.addChild(wheel)
-        }
-        return root
-    }
 }

@@ -390,23 +390,6 @@ struct ContentView: View {
         .allowsHitTesting(false)
     }
 
-    private var minimapCorner: some View {
-        VStack {
-            HStack {
-                Spacer()
-                CityMinimapView(
-                    viewModel: viewModel, expanded: false) {
-                    cityMapExpanded = true
-                }
-                .padding(.trailing, 16)
-                .padding(.top, viewModel.showDebugHUD ? 118 : 54)
-            }
-            Spacer()
-        }
-        .opacity(viewModel.currentVenue == .street ? 1 : 0)
-        .allowsHitTesting(viewModel.currentVenue == .street)
-    }
-
     // MARK: - Controls
 
     private var controls: some View {
