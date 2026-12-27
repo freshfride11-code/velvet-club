@@ -51,10 +51,8 @@ struct ContentView: View {
             clubVignette
             cameraDragLayer
             hud
-            cityClockCorner
             jobBanner
             cityToastBanner
-            minimapCorner
             controls
             npcSpeechOverlay
             emotionBannerOverlay
@@ -188,34 +186,13 @@ struct ContentView: View {
     // MARK: - HUD
 
     private var hud: some View {
-        VStack {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 6) {
-                    CityStatusPill(viewModel: viewModel) {
-                        viewModel.playUITap()
-                        activeSheet = .wallet
-                    }
-                    SimsNeedsWidget(viewModel: viewModel)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 8) {
-                    CityMenuButton {
-                        if showCityMenu {
-                            viewModel.playUIClose()
-                        } else {
-                            viewModel.playUITap()
-                        }
-                        showCityMenu.toggle()
-                    }
-                    if viewModel.showDebugHUD {
-                        debugReadout
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            Spacer()
-        }
+        EagleHUD(viewModel: viewModel,
+            onWallet: { activeSheet = .wallet },
+            onMenu: { showCityMenu.toggle() },
+            onChat: { viewModel.openChat() },
+            onCreator: { activeSheet = .creator },
+            onMap: { cityMapExpanded = true },
+            onShop: { activeSheet = .shop })
     }
 
     private var emotionBannerOverlay: some View {
