@@ -162,6 +162,9 @@ final class CityEnvironmentController {
     private var skyPixels: [UInt8] = []
     private weak var sceneRoot: Entity?
     private var lastIBLExponent: Float = -1
+    private(set) var sunDirection: SIMD3<Float> = SIMD3<Float>(0.5, 0.6, 0.6)
+    var enhancedSunShadows: Bool = GraphicsQualityStore.current.cascadedShadows
+    var dynamicReflectionsEnabled: Bool = GraphicsQualityStore.current.dynamicReflections
 
     private enum TrafficState: Int {
         case eastWestGreen
@@ -536,6 +539,10 @@ final class CityEnvironmentController {
             Self.centre.z - 48)
         sunGroup.position = sunPosition
         sunGroup.isEnabled = sunSin > -0.07
+        let rawDir = sunPosition - Self.centre
+        if simd_length(rawDir) > 0.001 {
+            sunDirection = simd_normalize(rawDir)
+        }
         sunGroup.look(at: Self.centre, from: sunPosition,
                       relativeTo: nil)
 
@@ -553,8 +560,14 @@ final class CityEnvironmentController {
     private func updateLights(venue: Venue,
                               playerPosition: SIMD3<Float>) {
         let sunPosition = sunGroup.position
-        sunLight.look(at: Self.centre, from: sunPosition,
-                      relativeTo: nil)
+        if enhancedSunShadows {
+            let focus = SIMD3<Float>(playerPosition.x, 0, playerPosition.z)
+            sunLight.look(at: focus, from: focus + sunDirection * 85,
+                          relativeTo: nil)
+        } else {
+            sunLight.look(at: Self.centre, from: sunPosition,
+                          relativeTo: nil)
+        }
         let moonPosition = moonGroup.position
         moonLight.look(at: Self.centre, from: moonPosition,
                        relativeTo: nil)
@@ -1529,9 +1542,27 @@ final class CityEnvironmentController {
     /// environment resource or add lights.
     private func refreshImageBasedLighting(force: Bool) {
         guard let sceneRoot else { return }
+        let exponent = atmosphere.iblExponent
+        if dynamicReflectionsEnabled {
+            DynamicIBLProbes.apply(
+                to: sceneRoot,
+                enabled: true,
+                daylight: atmosphere.daylight,
+                goldenHour: atmosphere.duskFactor,
+                intensityExponent: exponent
+            )
+            lastIBLExponent = exponent
+            return
+        }
+        DynamicIBLProbes.apply(
+            to: sceneRoot,
+            enabled: false,
+            daylight: atmosphere.daylight,
+            goldenHour: atmosphere.duskFactor,
+            intensityExponent: exponent
+        )
         guard var ibl = sceneRoot.components[
             ImageBasedLightComponent.self] else { return }
-        let exponent = atmosphere.iblExponent
         guard force || abs(exponent - lastIBLExponent) > 0.015
         else { return }
         lastIBLExponent = exponent

@@ -26,7 +26,7 @@ struct ContentView: View {
     /// One sheet slot for chat, creator, shop, wallet,
     /// decor and jobs, so sheets never fight over presentation.
     enum ActiveSheet: Identifiable {
-        case chat, creator, shop, wallet, dealership, bag, decor
+        case chat, creator, shop, wallet, dealership, bag, decor, graphics
         case job(JobKind)
         case venue(String)
 
@@ -39,6 +39,7 @@ struct ContentView: View {
             case .dealership: return "dealership"
             case .bag: return "bag"
             case .decor: return "decor"
+            case .graphics: return "graphics"
             case .job(let kind): return "job-\(kind.rawValue)"
             case .venue(let id): return "venue-\(id)"
             }
@@ -51,6 +52,12 @@ struct ContentView: View {
             clubVignette
             cameraDragLayer
             hud
+            if viewModel.isDriving && viewModel.graphicsQuality.motionBlurApprox && viewModel.drivingSpeedKmh > 35 {
+                SpeedBlurOverlay(speedKmh: viewModel.drivingSpeedKmh)
+            }
+            if viewModel.showDebugHUD && !viewModel.isLoadingAssets {
+                fpsBenchmarkOverlay
+            }
             jobBanner
             cityToastBanner
             controls
@@ -98,6 +105,8 @@ struct ContentView: View {
                 return AnyView(BagSheetView(viewModel: viewModel))
             case .decor:
                 return AnyView(ApartmentDecorSheet(viewModel: viewModel))
+            case .graphics:
+                return AnyView(GraphicsSettingsView(viewModel: viewModel))
             case .job(let kind):
                 return AnyView(JobSheetView(
                     viewModel: viewModel, kind: kind))
@@ -253,6 +262,36 @@ struct ContentView: View {
         .allowsHitTesting(!viewModel.isLoadingAssets)
     }
 
+    private var fpsBenchmarkOverlay: some View {
+        VStack {
+            HStack(spacing: 8) {
+                Text("\(viewModel.framesPerSecond)/\(viewModel.frameRateCap) FPS")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(
+                        viewModel.framesPerSecond >= max(24, viewModel.frameRateCap - 6)
+                            ? Color.green : HUDTheme.gold
+                    )
+                Text(String(format: "%.1f ms", viewModel.frameTimeMs))
+                    .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.92))
+                Text(viewModel.deviceTierLabel)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.76))
+                Text("\(viewModel.graphicsQuality.enabledCount)/11 FX")
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .foregroundStyle(viewModel.graphicsQuality.enabledCount > 0 ? HUDTheme.gold : .white.opacity(0.60))
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(HUDTheme.panelFill)
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(HUDTheme.borderGold, lineWidth: 1))
+            .padding(.top, 8)
+            Spacer()
+        }
+        .allowsHitTesting(false)
+    }
+
     private var cityMenuOverlay: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.opacity(0.32)
@@ -279,6 +318,10 @@ struct ContentView: View {
                 onCars: {
                     showCityMenu = false
                     activeSheet = .dealership
+                },
+                onGraphics: {
+                    showCityMenu = false
+                    activeSheet = .graphics
                 },
                 onClose: { showCityMenu = false }
             )
@@ -784,5 +827,45 @@ private struct HoldButton: View {
                     onHeld(false)
                 }
         )
+    }
+}
+
+/// Subtle peripheral radial motion streaks at high driving speed (#11).
+/// Keeps the center car completely sharp because RealityView exposes no
+/// per-object velocity buffer.
+private struct SpeedBlurOverlay: View {
+    let speedKmh: Int
+
+    var body: some View {
+        let strength = min(max(Double(speedKmh - 35) / 70.0, 0.0), 1.0)
+        Canvas { context, size in
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+            let outerR = hypot(size.width, size.height) * 0.52
+            let innerR = min(size.width, size.height) * 0.44
+            let count = 20
+            for idx in 0..<count {
+                let angle = (Double(idx) / Double(count)) * .pi * 2.0
+                let lenFactor = 0.72 + 0.28 * abs(sin(Double(idx) * 2.3))
+                let rStart = innerR + (outerR - innerR) * (1.0 - lenFactor * 0.65)
+                let start = CGPoint(
+                    x: center.x + CGFloat(cos(angle) * rStart),
+                    y: center.y + CGFloat(sin(angle) * rStart)
+                )
+                let end = CGPoint(
+                    x: center.x + CGFloat(cos(angle) * outerR),
+                    y: center.y + CGFloat(sin(angle) * outerR)
+                )
+                var path = Path()
+                path.move(to: start)
+                path.addLine(to: end)
+                context.stroke(
+                    path,
+                    with: .color(Color.white.opacity(0.08 + 0.14 * strength)),
+                    lineWidth: CGFloat(1.0 + 1.2 * strength)
+                )
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }

@@ -395,6 +395,7 @@ struct CityMenuPanel: View {
     var onBag: () -> Void
     var onWallet: () -> Void
     var onCars: () -> Void
+    var onGraphics: () -> Void = {}
     var onClose: () -> Void
 
     var body: some View {
@@ -456,6 +457,8 @@ struct CityMenuPanel: View {
                         }
                     }
                     menuSection("DISPLAY & AUDIO") {
+                        menuRow("Graphics", "sparkles.rectangle.stack.fill", onGraphics)
+
                         Button {
                             viewModel.toggleAudioMute()
                         } label: {

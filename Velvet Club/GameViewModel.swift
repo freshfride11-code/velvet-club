@@ -340,6 +340,9 @@ final class GameViewModel: NSObject, ObservableObject {
     /// top-right corner stays clear on the phone.
     @Published var showDebugHUD: Bool =
         UserDefaults.standard.bool(forKey: "velvetclub.debugHUD")
+    @Published var graphicsQuality: GraphicsQualityConfig =
+        GraphicsQualityStore.load()
+    @Published var frameTimeMs: Double = 0
 
     var venueDisplayName: String { currentVenue.displayName }
     var hudLocationName: String {
@@ -446,6 +449,8 @@ final class GameViewModel: NSObject, ObservableObject {
     private let playerCar = PlayerCarSystem()
     private let cityAudio = CityAudio()
     private let cityChunks = CityChunkStreamer()
+    private let racingEffects = RacingEffectsSystem()
+    private var lastWakeRefreshAt: Float = 0
     private var daylight: Float = 1
     private var duskIBLApplied = false
     private var lastPublishedClockMinute = -1
@@ -680,6 +685,10 @@ final class GameViewModel: NSObject, ObservableObject {
             traffic.unload()
             playerCar.unload()
             cityChunks.unload()
+            racingEffects.unload()
+            WorldSurfaceShaders.clearCache()
+            DynamicIBLProbes.clearCache()
+            CarPaintShader.clearCache()
             AssetLoader.purgeCarCache()
         } else {
             // Stop further street streaming; already
@@ -714,6 +723,10 @@ final class GameViewModel: NSObject, ObservableObject {
         if let sceneRoot { return sceneRoot }
         let root = ClubScene.build()
         sceneRoot = root
+        racingEffects.attach(to: root)
+        racingEffects.applyConfig(graphicsQuality)
+        cityEnvironment.enhancedSunShadows = graphicsQuality.cascadedShadows
+        cityEnvironment.dynamicReflectionsEnabled = graphicsQuality.dynamicReflections
         RenderScale.applyToVisibleMetalLayers()
         proceduralClub = root.findEntity(named: "proceduralClub")
         collectEffects(in: root)
@@ -2105,6 +2118,31 @@ final class GameViewModel: NSObject, ObservableObject {
             dt: dt)
         cityChunks.applyAtmosphere(
             cityEnvironment.atmosphere, force: false)
+        racingEffects.update(
+            dt: dt,
+            venue: currentVenue,
+            playerPosition: playerPosition,
+            isDriving: isDriving,
+            playerCar: playerCar,
+            throttle: driveThrottle,
+            brake: driveBrake,
+            sunDirection: cityEnvironment.sunDirection,
+            daylight: daylight,
+            goldenHour: cityEnvironment.atmosphere.duskFactor,
+            config: graphicsQuality
+        )
+        if currentVenue == .street,
+           graphicsQuality.waterRipples,
+           racingEffects.wakeStrength > 0.05,
+           elapsed - lastWakeRefreshAt > 0.45 {
+            lastWakeRefreshAt = elapsed
+            cityChunks.refreshWaterWake(
+                enabled: true,
+                wakeOrigin: racingEffects.wakeOrigin,
+                wakeAge: racingEffects.wakeAge,
+                wakeStrength: racingEffects.wakeStrength
+            )
+        }
         playerMapPosition = playerPosition
         playerMapYaw = playerYaw
         cameraMapYaw = cameraYaw
@@ -2825,7 +2863,9 @@ final class GameViewModel: NSObject, ObservableObject {
         frameCounter += 1
         let window = now - fpsWindowStart
         if window >= 0.5 {
-            framesPerSecond = Int((Double(frameCounter) / window).rounded())
+            let avgFps = Double(frameCounter) / window
+            framesPerSecond = Int(avgFps.rounded())
+            frameTimeMs = avgFps > 0.01 ? (window * 1000.0 / Double(frameCounter)) : 0
             frameCounter = 0
             fpsWindowStart = now
         }
@@ -3044,6 +3084,19 @@ extension GameViewModel {
                     applyDuskIBL(to: root)
                     cityChunks.applyAtmosphere(
                         cityEnvironment.atmosphere, force: true)
+                    cityChunks.refreshSurfaceShaders(
+                        config: graphicsQuality,
+                        sunDirection: cityEnvironment.sunDirection,
+                        wakeOrigin: racingEffects.wakeOrigin,
+                        wakeAge: racingEffects.wakeAge,
+                        wakeStrength: racingEffects.wakeStrength
+                    )
+                }
+                let capturedGen = streetLoadGeneration
+                racingEffects.loadScenicProps { [weak self] in
+                    guard let self else { return false }
+                    return self.currentVenue == .street
+                        && self.streetLoadGeneration == capturedGen
                 }
                 startDeferredStreetLoad()
             } else if venue == .club && clubWasUnloaded {
@@ -3372,6 +3425,48 @@ extension GameViewModel {
         showDebugHUD.toggle()
         UserDefaults.standard.set(
             showDebugHUD, forKey: "velvetclub.debugHUD")
+    }
+
+    func setGraphicsEffect(_ effect: GraphicsEffect, enabled: Bool) {
+        guard effect.status == .ready else { return }
+        var updated = graphicsQuality
+        updated.setEnabled(enabled, for: effect)
+        applyGraphicsPreset(updated)
+    }
+
+    func applyGraphicsPreset(_ config: GraphicsQualityConfig) {
+        graphicsQuality = config
+        GraphicsQualityStore.save(config)
+        cityEnvironment.enhancedSunShadows = config.cascadedShadows
+        cityEnvironment.dynamicReflectionsEnabled = config.dynamicReflections
+        if let root = sceneRoot {
+            DynamicIBLProbes.apply(
+                to: root,
+                enabled: config.dynamicReflections,
+                daylight: cityEnvironment.atmosphere.daylight,
+                goldenHour: cityEnvironment.atmosphere.duskFactor,
+                intensityExponent: cityEnvironment.atmosphere.iblExponent
+            )
+        }
+        refreshCarMaterials()
+        cityChunks.refreshSurfaceShaders(
+            config: config,
+            sunDirection: cityEnvironment.sunDirection,
+            wakeOrigin: racingEffects.wakeOrigin,
+            wakeAge: racingEffects.wakeAge,
+            wakeStrength: racingEffects.wakeStrength
+        )
+        racingEffects.applyConfig(config)
+        racingEffects.syncVehicleAttachments(playerCar: playerCar, config: config)
+        cityAudio.playSFX(.uiTap, volume: 0.45)
+        Haptics.tap()
+    }
+
+    func refreshCarMaterials() {
+        let flakeOn = graphicsQuality.clearcoatFlakePaint
+        let reflOn = graphicsQuality.dynamicReflections
+        playerCar.refreshCarMaterials(clearcoatFlake: flakeOn, dynamicReflections: reflOn)
+        traffic.refreshCarMaterials(clearcoatFlake: flakeOn, dynamicReflections: reflOn)
     }
 
     /// Fade the 3D view to black before a place change.
