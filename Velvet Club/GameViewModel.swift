@@ -339,8 +339,20 @@ final class GameViewModel: NSObject, ObservableObject {
     /// FPS and memory readout. Off by default so the
     /// top-right corner stays clear on the phone.
     @Published var frameTimeMs: Double = 16.7
-    @Published var graphicsQuality: GraphicsQualityConfig = .high
-    func applyGraphicsPreset(_ preset: GraphicsQualityConfig) { graphicsQuality = preset }
+    @Published var graphicsQuality: GraphicsQualityConfig =
+        GraphicsQualityConfig.deviceDefault()
+
+    func applyGraphicsPreset(_ preset: GraphicsQualityConfig) {
+        graphicsQuality = preset
+        GraphicsQualityStore.save(preset)
+    }
+
+    func setGraphicsEffect(_ effect: GraphicsEffect, enabled: Bool) {
+        var config = graphicsQuality
+        config.setEnabled(enabled, for: effect)
+        graphicsQuality = config
+        GraphicsQualityStore.save(config)
+    }
     @Published var showDebugHUD: Bool =
         UserDefaults.standard.bool(forKey: "velvetclub.debugHUD")
 
@@ -2830,6 +2842,7 @@ final class GameViewModel: NSObject, ObservableObject {
         let window = now - fpsWindowStart
         if window >= 0.5 {
             framesPerSecond = Int((Double(frameCounter) / window).rounded())
+            frameTimeMs = window / Double(max(frameCounter, 1)) * 1000
             frameCounter = 0
             fpsWindowStart = now
         }
