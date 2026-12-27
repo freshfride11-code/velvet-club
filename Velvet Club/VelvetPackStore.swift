@@ -223,11 +223,21 @@ enum VelvetPackStore {
             var groundOffset: Float = 0
             var wheelRollSign: Float = -1
             var wheelAxle: [Float] = [0, 0, 1]
-            // Permanent user ban: white classic coupe with
-            // red oval tail lights. Pack lists add to this;
-            // code default keeps it out even with no pack.
-            var bannedKinds: [String] = ["coupe-classic"]
-            var bannedAssets: [String] = ["traffic-coupe-classic"]
+            // Permanent user ban: the white coupe with
+            // red oval tail lights. It spawned as both
+            // coupe-classic and plain coupe (showroom
+            // race slot, parked and moving traffic), so
+            // both names are banned in code. Pack lists
+            // only add to this; no pack can unban it.
+            var bannedKinds: [String] = [
+                "coupe-classic", "coupe"]
+            var bannedAssets: [String] = [
+                "traffic-coupe-classic", "traffic-coupe"]
+            /// Saturation multiplier for authored paint.
+            /// Paint colour itself is preserved per car;
+            /// paintTint is only a fallback for a car
+            /// whose authored paint is pale grey.
+            var paintSaturation: Float = 1.35
 
             init() {}
             init(from decoder: Decoder) throws {
@@ -251,6 +261,7 @@ enum VelvetPackStore {
                 wheelAxle = velvetVec3(c.velvetValue([Float].self, forKey: .wheelAxle, default: d.wheelAxle), fallback: d.wheelAxle)
                 bannedKinds = Array(Set(d.bannedKinds + c.velvetValue([String].self, forKey: .bannedKinds, default: []))).sorted()
                 bannedAssets = Array(Set(d.bannedAssets + c.velvetValue([String].self, forKey: .bannedAssets, default: []))).sorted()
+                paintSaturation = velvetClamp(c.velvetValue(Float.self, forKey: .paintSaturation, default: d.paintSaturation), 0, 3)
             }
             enum CodingKeys: String, CodingKey {
                 case paintTint, paintRoughness, paintMetallic
@@ -259,6 +270,7 @@ enum VelvetPackStore {
                 case tireRoughness, rimTint, rimRoughness
                 case rimMetallic, groundOffset, wheelRollSign
                 case wheelAxle, bannedKinds, bannedAssets
+                case paintSaturation
             }
         }
 
@@ -564,6 +576,9 @@ enum VelvetPackStore {
             var asset: String?
             var scale: Double?
             var groundOffset: Double?
+            /// Vivid paint RGB for this kind, used when
+            /// the authored paint is pale or grey.
+            var paint: [Float]?
             init() {}
             init(from decoder: Decoder) throws {
                 let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -574,9 +589,10 @@ enum VelvetPackStore {
                 asset = c.velvetOptional(String.self, forKey: .asset)
                 scale = c.velvetOptional(Double.self, forKey: .scale)
                 groundOffset = c.velvetOptional(Double.self, forKey: .groundOffset)
+                paint = c.velvetOptional([Float].self, forKey: .paint)
             }
             enum CodingKeys: String, CodingKey {
-                case label, price, topSpeed, acceleration, asset, scale, groundOffset
+                case label, price, topSpeed, acceleration, asset, scale, groundOffset, paint
             }
         }
 

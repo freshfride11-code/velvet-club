@@ -154,13 +154,26 @@ enum VenueLayout {
         /// Push a position out of walls, furniture and
         /// people. Sitting and spawning use this; walking
         /// uses move for substepped sliding.
+        /// Streamed city footprints near a point. On
+        /// the street every placed tree, lamp, bench,
+        /// planter and building registers itself, and
+        /// every mover respects them: nobody walks
+        /// through anything, ever.
+        func placedColliders(
+            near position: SIMD3<Float>) -> [Collider] {
+            venue == .street
+                ? CityColliderRegistry.near(position) : []
+        }
+
         func resolve(_ position: SIMD3<Float>,
                      people: [SIMD2<Float>] = [],
                      extraColliders: [Collider] = [])
             -> SIMD3<Float> {
-            Collision.resolve(position, areas: areas,
-                              colliders: colliders + extraColliders,
-                              people: people)
+            Collision.resolve(
+                position, areas: areas,
+                colliders: colliders + extraColliders
+                    + placedColliders(near: position),
+                people: people)
         }
 
         func move(from position: SIMD3<Float>,
@@ -168,19 +181,24 @@ enum VenueLayout {
                   people: [SIMD2<Float>] = [],
                   extraColliders: [Collider] = [])
             -> SIMD3<Float> {
-            Collision.move(from: position, delta: delta,
-                           areas: areas,
-                           colliders: colliders + extraColliders,
-                           people: people)
+            Collision.move(
+                from: position, delta: delta,
+                areas: areas,
+                colliders: colliders + extraColliders
+                    + placedColliders(near: position),
+                people: people)
         }
 
         func steer(from position: SIMD3<Float>,
                    toward target: SIMD3<Float>,
                    people: [SIMD2<Float>] = [])
             -> SIMD3<Float> {
-            Collision.steer(from: position, toward: target,
-                            areas: areas, colliders: colliders,
-                            people: people)
+            Collision.steer(
+                from: position, toward: target,
+                areas: areas,
+                colliders: colliders
+                    + placedColliders(near: position),
+                people: people)
         }
 
         /// Planned route around static furniture.
@@ -374,10 +392,13 @@ enum VenueLayout {
         venue: .street, width: 196, depth: 68,
         wallHeight: 24,
         spawn: SIMD3<Float>(0, 0, 1.5), spawnYaw: Float.pi,
-        cameraMinX: -92, cameraMaxX: 106,
-        cameraMinZ: -28, cameraMaxZ: 40,
-        cameraMinY: 0.9, cameraMaxY: 14,
-        cameraDistance: 9.4,
+        // Wide bounds: the old -92..106 / -28..40 box
+        // clamped the boom back onto the character
+        // whenever the player neared its edge.
+        cameraMinX: -262, cameraMaxX: 262,
+        cameraMinZ: -190, cameraMaxZ: 196,
+        cameraMinY: 0.9, cameraMaxY: 22,
+        cameraDistance: 9.6,
         areas: [
             // Stretched city: main street x -85 to 99, three
             // cross streets, south-west park. Building footprint

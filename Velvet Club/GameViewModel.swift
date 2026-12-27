@@ -1121,7 +1121,8 @@ final class GameViewModel: NSObject, ObservableObject {
         // 19.5:9 landscape phones. A 62 degree vertical lens
         // became a wide fish-eye once the long axis was width.
         cameraComponent.fieldOfViewOrientation = .vertical
-        cameraComponent.fieldOfViewInDegrees = 58
+        cameraComponent.fieldOfViewInDegrees =
+            CityCamera.fovDegrees
         cameraComponent.near = 0.1
         cameraComponent.far = 920
         cameraEntity.components.set(cameraComponent)
@@ -3070,9 +3071,15 @@ final class GameViewModel: NSObject, ObservableObject {
         let distance = isDriving ? CityCamera.driveDistance
             : (currentVenue == .street
                ? CityCamera.streetDistance
-               : layout.cameraDistance)
-        let pitch = CityCamera.defaultPitch
-        let targetY: Float = currentVenue == .street ? 1.28 : 1.25
+               : layout.cameraDistance
+                   * CityCamera.indoorDistanceScale)
+        // The drag pitch the player set, not a fixed
+        // default: ignoring it made the framing jump
+        // back close after every orbit.
+        let pitch = cameraPitch
+        let targetY: Float = Float(VelvetPackStore.number(
+            "camera.targetY",
+            currentVenue == .street ? 1.15 : 1.25))
         var lookAhead = SIMD3<Float>.zero
         if isDriving {
             lookAhead = playerCar.forward * 2.4
@@ -3095,18 +3102,26 @@ final class GameViewModel: NSObject, ObservableObject {
                          layout.cameraMaxZ)
         position.y = min(max(position.y, layout.cameraMinY),
                          layout.cameraMaxY)
-        if currentVenue == .street {
-            position = CityCamera.resolveBoom(
-                target: target,
-                desired: position,
-                colliders: VenueLayout.streetCameraBlockers)
-        }
+        // Boom swings sideways/lifts at full length
+        // instead of pulling in close, indoors and out.
+        // Street blockers include every placed tree,
+        // lamp, bench and building near the player.
+        position = CityCamera.resolveBoom(
+            target: target,
+            desired: position,
+            colliders: currentVenue == .street
+                ? VenueLayout.streetCameraBlockers
+                    + CityColliderRegistry.near(playerPosition)
+                : layout.colliders)
         position.x = min(max(position.x, layout.cameraMinX),
                          layout.cameraMaxX)
         position.z = min(max(position.z, layout.cameraMinZ),
                          layout.cameraMaxZ)
-        position.y = min(max(position.y, layout.cameraMinY),
-                         min(layout.cameraMaxY, targetY + 2.4))
+        position.y = min(
+            max(position.y, layout.cameraMinY),
+            min(layout.cameraMaxY,
+                targetY + Float(VelvetPackStore.number(
+                    "camera.maxHeightAboveTarget", 4.6))))
         if cameraSnapNext {
             cameraSmoothedPosition = position
             cameraSmoothedTarget = target
@@ -3129,6 +3144,14 @@ final class GameViewModel: NSObject, ObservableObject {
         }
         camera.position = position
         camera.look(at: target, from: position, relativeTo: nil)
+        if var component = camera.components[
+            PerspectiveCameraComponent.self],
+           abs(component.fieldOfViewInDegrees
+               - CityCamera.fovDegrees) > 0.01 {
+            component.fieldOfViewInDegrees =
+                CityCamera.fovDegrees
+            camera.components.set(component)
+        }
         let axes = CityCamera.horizontalAxes(
             cameraPosition: position,
             lookTarget: target,

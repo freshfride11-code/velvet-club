@@ -131,13 +131,13 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         // falls back to the authored asset name.
         if let asset = VelvetPackStore.config
             .carDefs[rawValue]?.asset, !asset.isEmpty,
-           !asset.contains("coupe-classic"),
+           !asset.contains("coupe"),
            !VelvetPackStore.isBannedCar(asset) {
             return asset
         }
         let tuned = VelvetPackStore.text(
             "car.\(rawValue).asset", authoredAssetName)
-        return tuned.contains("coupe-classic")
+        return tuned.contains("coupe")
             || VelvetPackStore.isBannedCar(tuned)
             ? authoredAssetName : tuned
     }
@@ -145,7 +145,7 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .sedan: return "traffic-luxury-sedan"
         case .suv: return "traffic-luxury-suv"
-        case .race: return "traffic-coupe"
+        case .race: return "traffic-race"
         default: return "traffic-\(rawValue)"
         }
     }
@@ -499,11 +499,15 @@ final class PlayerCarSystem {
             holder.name = "showroomCar_\(kind.rawValue)"
             if let model = await AssetLoader.loadCarInstance(
                 named: kind.assetName) {
-                RenderPolish.preserveCarPaint(model)
+                RenderPolish.preserveCarPaint(
+                    model, kind: kind.rawValue,
+                    seed: Int(kind.displayPosition.x))
                 holder.addChild(model)
             } else if let model = await AssetLoader.loadCarInstance(
                 named: VelvetPackStore.text("car.fallbackAsset", "traffic-supercar")) {
-                RenderPolish.preserveCarPaint(model)
+                RenderPolish.preserveCarPaint(
+                    model, kind: kind.rawValue,
+                    seed: Int(kind.displayPosition.x))
                 holder.addChild(model)
             }
             guard generation == loadGeneration,
@@ -549,11 +553,15 @@ final class PlayerCarSystem {
             holder.name = "ownedCar_\(kind.rawValue)"
             if let model = await AssetLoader.loadCarInstance(
                 named: kind.assetName) {
-                RenderPolish.preserveCarPaint(model)
+                RenderPolish.preserveCarPaint(
+                    model, kind: kind.rawValue,
+                    seed: Int(kind.displayPosition.x))
                 holder.addChild(model)
             } else if let model = await AssetLoader.loadCarInstance(
                 named: VelvetPackStore.text("car.fallbackAsset", "traffic-supercar")) {
-                RenderPolish.preserveCarPaint(model)
+                RenderPolish.preserveCarPaint(
+                    model, kind: kind.rawValue,
+                    seed: Int(kind.displayPosition.x))
                 holder.addChild(model)
             }
             // Street visit ended while the file parsed:
@@ -980,9 +988,13 @@ final class PlayerCarSystem {
                          trafficColliders: [Collider]) -> Bool {
         let fwd = SIMD2<Float>(cos(heading), sin(heading))
         let offset = kind.length / 2 - Float(VelvetPackStore.number("collision.carBodyRadius", 0.84))
+        // Placed trees, lamps, benches and buildings
+        // block the car too, not just walkers.
         let statics = layout.colliders
             + colliders(includeOwned: false)
             + trafficColliders
+            + CityColliderRegistry.near(
+                SIMD3<Float>(centre.x, 0, centre.y))
         for along in [-offset, 0, offset] {
             let point = centre + fwd * along
             if Collision.isBlocked(

@@ -70,32 +70,48 @@ enum RenderPolish {
     /// glass becomes translucent, wet floors keep a tight
     /// roughness so neon and lamps read in the reflection.
     static func polishLoadedAsset(_ root: Entity, venue: Venue?,
-                                  vehicle: Bool = false) {
+                                  vehicle: Bool = false,
+                                  carKind: String = "",
+                                  seed: Int = 0) {
         walk(root) { model in
             guard var component = model.model else { return }
             component.materials = component.materials.map { material in
                 polish(material, entityName: model.name, venue: venue,
-                       vehicle: vehicle)
+                       vehicle: vehicle, carKind: carKind,
+                       seed: seed)
             }
             model.model = component
         }
     }
 
-    /// Cars ship with authored CarPaint. Keep that colour, metal
-    /// and roughness. The cast-skin pass keys off the USD body
-    /// name and would otherwise flatten luxury paint to matte grey.
-    static func preserveCarPaint(_ root: Entity) {
-        polishLoadedAsset(root, venue: .street, vehicle: true)
+    /// Cars keep their authored paint colour. The old
+    /// pass replaced every paint/body material with one
+    /// silver-grey pack tint, which is why the whole
+    /// fleet went grey. Now the authored tint and
+    /// texture stay, saturation is boosted, and only a
+    /// genuinely pale/grey authored paint falls back to
+    /// a vivid per-kind colour from the pack.
+    static func preserveCarPaint(_ root: Entity,
+                                 kind: String = "",
+                                 seed: Int = 0) {
+        polishLoadedAsset(root, venue: .street, vehicle: true,
+                          carKind: kind, seed: seed)
     }
 
     private static func polish(_ material: RealityKit.Material,
                                entityName: String,
                                venue: Venue?,
-                               vehicle: Bool) -> RealityKit.Material {
+                               vehicle: Bool,
+                               carKind: String = "",
+                               seed: Int = 0) -> RealityKit.Material {
         let label = (entityName + " " + materialName(material)).lowercased()
         if var pbr = material as? PhysicallyBasedMaterial {
             if vehicle || isVehicleSurface(label) {
-                return polishVehicle(pbr, label: label)
+                return polishVehicle(
+                    pbr,
+                    entityName: entityName.lowercased(),
+                    materialName: materialName(material).lowercased(),
+                    carKind: carKind, seed: seed)
             }
             if isGlass(label) {
                 pbr.blending = .transparent(
@@ -126,12 +142,16 @@ enum RenderPolish {
         return material
     }
 
-    /// Reel car recipe in RealityKit terms: detailed model,
-    /// smooth clearcoat paint (no glitter texture), dark
-    /// translucent glass, rough tyres, metallic rims. Values
-    /// come from the downloaded pack config.
+    /// Reel car recipe in RealityKit terms, with the
+    /// authored colour kept: clearcoat over the car's
+    /// own paint, dark translucent glass, rough tyres,
+    /// metallic rims, lenses and livery untouched.
     private static func polishVehicle(
-        _ material: PhysicallyBasedMaterial, label: String
+        _ material: PhysicallyBasedMaterial,
+        entityName: String,
+        materialName: String,
+        carKind: String,
+        seed: Int
     ) -> PhysicallyBasedMaterial {
         var pbr = material
         let car = VelvetPackStore.config.car
@@ -141,8 +161,9 @@ enum RenderPolish {
                     blue: CGFloat(values.count > 2 ? values[2] : 1),
                     alpha: 1)
         }
-        if label.contains("glass") || label.contains("window")
-            || label.contains("windshield") {
+        let name = materialName.isEmpty ? entityName : materialName
+        if name.contains("glass") || name.contains("window")
+            || name.contains("windshield") {
             pbr.baseColor = .init(tint: colour(car.glassTint))
             pbr.roughness = .init(floatLiteral: car.glassRoughness)
             pbr.metallic = .init(floatLiteral: 0)
@@ -152,36 +173,143 @@ enum RenderPolish {
                 opacity: .init(scale: car.glassOpacity))
             return pbr
         }
-        if label.contains("tire") || label.contains("tyre")
-            || label.contains("rubber") {
+        if name.contains("tire") || name.contains("tyre")
+            || name.contains("rubber") {
             pbr.baseColor = .init(tint: colour(car.tireTint))
             pbr.roughness = .init(floatLiteral: car.tireRoughness)
             pbr.metallic = .init(floatLiteral: 0)
             pbr.clearcoat = .init(floatLiteral: 0)
             return pbr
         }
-        if label.contains("rim") || label.contains("alloy")
-            || label.contains("hub") || label.contains("chrome") {
-            pbr.baseColor = .init(tint: colour(car.rimTint))
+        if name.contains("rim") || name.contains("alloy")
+            || name.contains("hub") || name.contains("chrome") {
             pbr.roughness = .init(floatLiteral: car.rimRoughness)
             pbr.metallic = .init(floatLiteral: car.rimMetallic)
             pbr.clearcoat = .init(floatLiteral: 0.6)
             pbr.clearcoatRoughness = .init(floatLiteral: 0.12)
             return pbr
         }
-        if label.contains("paint") || label.contains("body")
-            || label.contains("carpaint") {
-            // Solid tint removes the authored glitter/flake
-            // texture that read as gold foil in sunlight.
-            pbr.baseColor = .init(tint: colour(car.paintTint))
-            pbr.roughness = .init(floatLiteral: car.paintRoughness)
-            pbr.metallic = .init(floatLiteral: car.paintMetallic)
-            pbr.clearcoat = .init(floatLiteral: car.clearcoat)
-            pbr.clearcoatRoughness = .init(
-                floatLiteral: car.clearcoatRoughness)
+        // Lenses, livery, decals, seats and trim keep
+        // exactly what the asset shipped with.
+        let keepAuthored = [
+            "lens", "tail", "headlamp", "headlight",
+            "amber", "side", "livery", "decal", "logo",
+            "seat", "interior", "dashboard", "trim",
+            "dark", "black", "grille", "exhaust",
+            "plate", "mirror"
+        ]
+        if keepAuthored.contains(where: { name.contains($0) }) {
             return pbr
         }
+        let paintNames = [
+            "paint", "carpaint", "pearl", "midnight",
+            "obsidian", "crimson", "champagne", "sage",
+            "turquoise", "coral", "seafoam", "gold",
+            "silver", "cream", "color_", "colour_",
+            "red", "blue", "green", "yellow", "orange",
+            "purple", "pink", "teal", "bronze", "copper"
+        ]
+        let isPaint = paintNames.contains {
+            name.contains($0)
+        } || entityName.contains("body")
+            || entityName.contains("paint")
+        guard isPaint else { return pbr }
+
+        // Preserve the authored colour. Boost its
+        // saturation so reds, blues and yellows read
+        // vivid at golden hour instead of washed out.
+        let authored = pbr.baseColor.tint
+        let boosted = saturationBoosted(
+            authored, factor: CGFloat(car.paintSaturation))
+        if saturation(of: authored)
+            >= CGFloat(VelvetPackStore.number(
+                "car.paintPaleSaturation", 0.16)) {
+            pbr.baseColor.tint = boosted
+        } else if pbr.baseColor.texture == nil {
+            // Pale or grey authored paint with no
+            // texture carrying the colour: use the
+            // vivid per-kind pack colour. Police and
+            // taxi keep their authored livery colours.
+            if carKind != "police" && carKind != "taxi",
+               let vivid = vividPaint(
+                kind: carKind, seed: seed) {
+                pbr.baseColor.tint = vivid
+            } else {
+                pbr.baseColor.tint = boosted
+            }
+        }
+        // A textured paint keeps its texture: the
+        // colour lives there and stripping it is what
+        // turned cars white and grey.
+        pbr.roughness = .init(floatLiteral: car.paintRoughness)
+        pbr.metallic = .init(floatLiteral: car.paintMetallic)
+        pbr.clearcoat = .init(floatLiteral: car.clearcoat)
+        pbr.clearcoatRoughness = .init(
+            floatLiteral: car.clearcoatRoughness)
         return pbr
+    }
+
+    private static func saturation(of colour: UIColor)
+        -> CGFloat {
+        var hue: CGFloat = 0
+        var sat: CGFloat = 0
+        var bright: CGFloat = 0
+        var alpha: CGFloat = 0
+        guard colour.getHue(&hue, saturation: &sat,
+                            brightness: &bright,
+                            alpha: &alpha) else { return 0 }
+        return sat
+    }
+
+    private static func saturationBoosted(
+        _ colour: UIColor, factor: CGFloat) -> UIColor {
+        var hue: CGFloat = 0
+        var sat: CGFloat = 0
+        var bright: CGFloat = 0
+        var alpha: CGFloat = 0
+        guard colour.getHue(&hue, saturation: &sat,
+                            brightness: &bright,
+                            alpha: &alpha) else { return colour }
+        return UIColor(
+            hue: hue,
+            saturation: min(1, sat * factor),
+            brightness: min(1, bright * CGFloat(
+                VelvetPackStore.number(
+                    "car.paintBrightnessScale", 1.04))),
+            alpha: alpha)
+    }
+
+    /// Vivid fallback paint per car kind: pack carDefs
+    /// paint first, then the authored palette, varied
+    /// by seed so a row of the same kind is not one
+    /// flat colour. Never silver, never grey.
+    private static func vividPaint(kind: String, seed: Int)
+        -> UIColor? {
+        if let rgb = VelvetPackStore.config
+            .carDefs[kind]?.paint, rgb.count >= 3 {
+            return UIColor(red: CGFloat(rgb[0]),
+                           green: CGFloat(rgb[1]),
+                           blue: CGFloat(rgb[2]), alpha: 1)
+        }
+        let palette: [(CGFloat, CGFloat, CGFloat)] = [
+            (0.85, 0.06, 0.10),  // red
+            (0.05, 0.35, 0.95),  // blue
+            (0.98, 0.55, 0.04),  // orange
+            (0.05, 0.70, 0.45),  // teal green
+            (0.55, 0.10, 0.85),  // purple
+            (0.98, 0.80, 0.05),  // yellow
+            (0.95, 0.20, 0.55),  // pink
+            (0.10, 0.75, 0.90),  // cyan
+            (0.20, 0.85, 0.15),  // green
+            (0.65, 0.05, 0.25)   // burgundy
+        ]
+        var hash = seed
+        for scalar in kind.unicodeScalars {
+            hash = hash &* 31 &+ Int(scalar.value)
+        }
+        let pick = palette[(hash & 0x7fffffff) % palette.count]
+        return UIColor(red: pick.0, green: pick.1,
+                       blue: pick.2, alpha: 1)
     }
 
     private static func isGlass(_ label: String) -> Bool {

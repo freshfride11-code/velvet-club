@@ -96,7 +96,7 @@ final class CityAssetCatalog {
         found.subtract(VelvetPackStore.list(
             "catalog.excludedAssets", []))
         found = found.filter {
-            !$0.contains("coupe-classic")
+            !$0.contains("coupe")
                 && !VelvetPackStore.isBannedCar($0)
         }
         allNames = found
@@ -163,7 +163,7 @@ final class CityAssetCatalog {
         transits = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.transitsPrefix", "transit-")) }
         props = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.propsPrefix", "prop-")) }
         interiors = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.interiorsPrefix", "interior-")) }
-        trafficCars = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.trafficCarsPrefix", "traffic-")) && !$0.contains("coupe-classic") }
+        trafficCars = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.trafficCarsPrefix", "traffic-")) && !$0.contains("coupe") }
         seaVessels = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.seaVesselsPrefix", "sea-")) }
         skyCraft = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.skyCraftPrefix", "sky-")) }
     }

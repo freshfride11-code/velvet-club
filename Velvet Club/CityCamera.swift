@@ -16,15 +16,32 @@ import simd
 
 enum CityCamera {
 
-    static var streetDistance: Float { Float(VelvetPackStore.number("camera.distance", 6.2)) }
-    static var streetHeight: Float { Float(VelvetPackStore.number("camera.height", 2.05)) }
-    static var driveDistance: Float { Float(VelvetPackStore.number("camera.driveDistance", 8.4)) }
-    static var previewDistance: Float { Float(VelvetPackStore.number("camera.previewDistance", 6.2)) }
-    static var minPitch: Float { Float(VelvetPackStore.number("camera.minPitch", 0.08)) }
-    static var maxPitch: Float { Float(VelvetPackStore.number("camera.maxPitch", 0.22)) }
-    static var defaultPitch: Float { Float(VelvetPackStore.number("camera.defaultPitch", 0.12)) }
+    // Wide third-person framing (27 Dec fix): the old
+    // 6.2 m boom at 58 degrees vertical filled the
+    // screen with the character and the ground. Street
+    // boom is now 9.6 m, drive 11.5 m, lens 64 degrees
+    // vertical, so the space around the player reads.
+    static var streetDistance: Float { Float(VelvetPackStore.number("camera.distance", 9.6)) }
+    static var streetHeight: Float { Float(VelvetPackStore.number("camera.height", 2.9)) }
+    static var driveDistance: Float { Float(VelvetPackStore.number("camera.driveDistance", 11.5)) }
+    static var previewDistance: Float { Float(VelvetPackStore.number("camera.previewDistance", 9.6)) }
+    static var minPitch: Float { Float(VelvetPackStore.number("camera.minPitch", 0.04)) }
+    static var maxPitch: Float { Float(VelvetPackStore.number("camera.maxPitch", 0.40)) }
+    static var defaultPitch: Float { Float(VelvetPackStore.number("camera.defaultPitch", 0.20)) }
     static var clearance: Float { Float(VelvetPackStore.number("camera.clearance", 0.55)) }
-    static var minBoom: Float { Float(VelvetPackStore.number("camera.minBoom", 5.4)) }
+    static var minBoom: Float { Float(VelvetPackStore.number("camera.minBoom", 8.0)) }
+    /// Vertical field of view in degrees, pack-driven
+    /// so framing can widen from the server.
+    static var fovDegrees: Float {
+        min(80, max(45, Float(VelvetPackStore.number(
+            "camera.fovDegrees", 64))))
+    }
+    /// Indoor layout distances scale up by this so
+    /// venues frame as wide as the street.
+    static var indoorDistanceScale: Float {
+        Float(VelvetPackStore.number(
+            "camera.indoorDistanceScale", 1.25))
+    }
 
     struct Pose {
         var position: SIMD3<Float>
@@ -50,41 +67,100 @@ enum CityCamera {
             sin(clampedPitch),
             cos(yaw) * cos(clampedPitch)) * distance
         var position = target + offset
-        // Keep the authored over-shoulder height even if
-        // pitch is nudged, so the horizon stays readable.
-        let wantedY = targetY + (streetHeight - Float(VelvetPackStore.number("camera.targetHeightOffset", 1.45)))
-        if distance >= streetDistance - Float(VelvetPackStore.number("camera.heightBand", 0.2)) {
-            position.y = max(position.y, wantedY * Float(VelvetPackStore.number("camera.minHeightFactor", 0.92)))
-        }
+        // Floor on camera height so a low pitch drag
+        // never drops the lens to ground level and
+        // crops the view to the character's back.
+        position.y = max(position.y, streetHeight)
         return Pose(position: position, target: target)
     }
 
-    /// Gently pulls the camera along the 3D boom if a wall
-    /// is behind it, but NEVER closer than minBoom so it
-    /// cannot zoom into the player's chest or face.
+    /// Keeps the camera out of walls WITHOUT the old
+    /// close-up switch: pulling straight in along the
+    /// boom (down to 5.4 m) is what snapped the shot
+    /// onto the character whenever anything stood
+    /// behind them. Now the boom first swings sideways
+    /// and lifts at full length, and only shortens as
+    /// a last resort, never below minBoom or 84% of
+    /// the desired length, whichever is larger.
     static func resolveBoom(
         target: SIMD3<Float>,
         desired: SIMD3<Float>,
         colliders: [Collider],
         extra: [Collider] = []
     ) -> SIMD3<Float> {
-        if !hits(desired, colliders: colliders, extra: extra) {
+        if !segmentBlocked(from: target, to: desired,
+                           colliders: colliders, extra: extra) {
             return desired
         }
         let boom = desired - target
         let length = simd_length(boom)
         guard length > 0.001 else { return desired }
-        let minT = min(1, minBoom / length)
+        // Swing around the player at full length, then
+        // lift, then swing-and-lift. First clear shot
+        // wins, so the framing distance never changes.
+        let swings: [Float] = [0.20, -0.20, 0.42, -0.42,
+                               0.68, -0.68, 1.0, -1.0]
+        let lifts: [Float] = [0, 0.9, 1.8]
+        for lift in lifts {
+            for swing in swings {
+                let c = cos(swing)
+                let sn = sin(swing)
+                let rotated = SIMD3<Float>(
+                    boom.x * c + boom.z * sn,
+                    boom.y + lift,
+                    -boom.x * sn + boom.z * c)
+                let sample = target + rotated
+                if !segmentBlocked(from: target, to: sample,
+                                   colliders: colliders,
+                                   extra: extra) {
+                    return sample
+                }
+            }
+        }
+        // Last resort: shorten, but stay wide.
+        let floorLength = max(
+            length * Float(VelvetPackStore.number(
+                "camera.minBoomFraction", 0.84)),
+            min(minBoom, length * 0.92))
+        let minT = min(1, floorLength / length)
         let steps = max(1, Int(VelvetPackStore.number("camera.boomSteps", 12)))
         for step in 1...steps {
             let t = 1 - Float(step) / Float(steps) * (1 - minT)
             let sample = target + boom * t
             if !hits(sample, colliders: colliders, extra: extra) {
-                let finalT = max(minT, t)
-                return target + boom * finalT
+                return target + boom * max(minT, t)
             }
         }
         return target + boom * minT
+    }
+
+    /// True when the camera endpoint sits in an
+    /// obstacle or the boom segment crosses one, so a
+    /// tree or wall between lens and player also
+    /// triggers the swing instead of blocking the view.
+    static func segmentBlocked(
+        from target: SIMD3<Float>,
+        to desired: SIMD3<Float>,
+        colliders: [Collider],
+        extra: [Collider]
+    ) -> Bool {
+        if hits(desired, colliders: colliders, extra: extra) {
+            return true
+        }
+        let steps = max(2, Int(VelvetPackStore.number(
+            "camera.boomSegmentSteps", 8)))
+        for step in 1..<steps {
+            let t = Float(step) / Float(steps)
+            // Ignore the first stretch near the player:
+            // the player may stand beside a tree or car
+            // without the camera needing to swing.
+            if t < 0.30 { continue }
+            let sample = target + (desired - target) * t
+            if hits(sample, colliders: colliders, extra: extra) {
+                return true
+            }
+        }
+        return false
     }
 
     static func hits(

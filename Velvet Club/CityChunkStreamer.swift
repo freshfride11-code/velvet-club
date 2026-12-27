@@ -417,6 +417,7 @@ final class CityChunkStreamer {
             child.removeFromParent()
         }
         records.removeAll()
+        CityColliderRegistry.clearAll()
         baseGround = nil
         skylineRoot = nil
         hazeRoot = nil
@@ -576,6 +577,13 @@ final class CityChunkStreamer {
     private func apply(key: Int, lod: CityChunkLOD) {
         let ix = key / 1000
         let iz = key % 1000
+        // Footprints belong to the chunk holder being
+        // replaced; drop them before rebuilding so a
+        // downgraded chunk leaves no invisible walls.
+        CityColliderRegistry.clear(
+            owner: "cityChunkFull_\(ix)_\(iz)")
+        CityColliderRegistry.clear(
+            owner: "cityChunkShell_\(ix)_\(iz)")
         records[key]?.entity?.removeFromParent()
         if lod == .skyline || lod == .unloaded {
             records[key] = Record(lod: .skyline, entity: nil)
@@ -951,6 +959,10 @@ final class CityChunkStreamer {
         guard CityAssetCatalog.shared.exists(assetName) else {
             return
         }
+        VenueBuilder.registerCollider(
+            assetName: assetName, holder: holder,
+            local: local, yaw: yaw,
+            fitFootprint: targetFootprint)
         Task { @MainActor in
             guard holder.parent != nil,
                   let clone = await AssetLoader.loadRigidClone(named: assetName),

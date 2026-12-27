@@ -329,6 +329,114 @@ enum Collision {
     }
 }
 
+
+/// Registry of colliders for everything the streamed
+/// city actually places: trees, palms, lamps, benches,
+/// planters, buildings, signs, props. The hand-authored
+/// VenueLayout street list never matched the procedural
+/// placements (palms at z 2.8 / 18.8 vs discs at z -2.7 /
+/// 11.85), so the player walked through trunks. Every
+/// placement now registers its own footprint here, keyed
+/// by the chunk holder that owns it, and the street
+/// layout merges the nearby entries into every move,
+/// resolve and steer. Lock-guarded like VelvetPackStore
+/// so nonisolated collision code can read it.
+enum CityColliderRegistry {
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var byOwner:
+        [String: [Collider]] = [:]
+
+    static func register(owner: String, _ collider: Collider) {
+        lock.lock()
+        defer { lock.unlock() }
+        byOwner[owner, default: []].append(collider)
+    }
+
+    static func register(owner: String,
+                         _ colliders: [Collider]) {
+        guard !colliders.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        byOwner[owner, default: []].append(
+            contentsOf: colliders)
+    }
+
+    /// Drops one owner's colliders (chunk rebuilt or
+    /// unloaded) so stale footprints never block empty
+    /// pavement.
+    static func clear(owner: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        byOwner[owner] = nil
+    }
+
+    static func clear(prefix: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        for key in Array(byOwner.keys)
+        where key.hasPrefix(prefix) {
+            byOwner[key] = nil
+        }
+    }
+
+    static func clearAll() {
+        lock.lock()
+        defer { lock.unlock() }
+        byOwner.removeAll()
+    }
+
+    static var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return byOwner.values.reduce(0) { $0 + $1.count }
+    }
+
+    /// Colliders whose centre is within radius of a
+    /// point. Movement only ever needs the local set,
+    /// so resolve stays cheap with thousands resident.
+    static func near(_ point: SIMD3<Float>,
+                     radius: Float = Float(
+                        VelvetPackStore.number(
+                            "collision.registryRadius", 34)))
+        -> [Collider] {
+        lock.lock()
+        let snapshot = byOwner
+        lock.unlock()
+        var result: [Collider] = []
+        for colliders in snapshot.values {
+            for collider in colliders {
+                let centre: SIMD2<Float>
+                switch collider {
+                case let .box(minX, maxX, minZ, maxZ):
+                    centre = SIMD2<Float>(
+                        (minX + maxX) * 0.5,
+                        (minZ + maxZ) * 0.5)
+                    // Big building boxes count when the
+                    // point is near any edge, not just
+                    // near the centre.
+                    let reach = radius
+                        + max(maxX - minX, maxZ - minZ) * 0.5
+                    if simd_distance(
+                        centre,
+                        SIMD2<Float>(point.x, point.z))
+                        <= reach {
+                        result.append(collider)
+                    }
+                    continue
+                case let .circle(x, z, _):
+                    centre = SIMD2<Float>(x, z)
+                }
+                if simd_distance(
+                    centre, SIMD2<Float>(point.x, point.z))
+                    <= radius {
+                    result.append(collider)
+                }
+            }
+        }
+        return result
+    }
+}
+
 /// Grid A-star over the static colliders. Steering
 /// alone cannot thread a 0.9 m door gap or find the
 /// gap in a VIP rope, so NPCs plan a path on a 0.5 m

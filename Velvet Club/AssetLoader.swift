@@ -164,6 +164,10 @@ enum AssetLoader {
     /// Entity loading is asynchronous in RealityKit. Returns
     /// nil only when every candidate is absent or unparsable.
     static func load(named name: String) async -> Entity? {
+        // Banned white coupe never loads through any
+        // path: traffic, parked, showroom, owned, pack
+        // override or generic rigid clone.
+        if name.lowercased().contains("coupe") { return nil }
         if name.hasPrefix("traffic-"),
            VelvetPackStore.isBannedCar(name) { return nil }
         var candidates: [URL] = []
@@ -297,7 +301,7 @@ enum AssetLoader {
     static func loadCarInstance(named name: String) async -> Entity? {
         // Banned cars never load, pack override included.
         guard !VelvetPackStore.isBannedCar(name),
-              !name.contains("coupe-classic") else { return nil }
+              !name.contains("coupe") else { return nil }
         // carDefs asset redirect by def key, kind or
         // full asset name; cache key stays the caller's.
         let kindKey = name.hasPrefix("traffic-")
@@ -306,7 +310,7 @@ enum AssetLoader {
             ?? VelvetPackStore.config.carDefs[kindKey]
         let loadName: String = {
             if let asset = carDef?.asset, !asset.isEmpty,
-               !asset.contains("coupe-classic"),
+               !asset.contains("coupe"),
                !VelvetPackStore.isBannedCar(asset) {
                 return asset
             }

@@ -604,6 +604,11 @@ enum VenueBuilder {
             at: SIMD3<Float>(cx, lot.height * 0.5, cz),
             name: lot.style == .club ? "velvetClubShell" : "districtShell")
         holder.addChild(body)
+        registerBox(
+            holder: holder,
+            worldCentre: SIMD2<Float>(
+                origin.x + cx, origin.z + cz),
+            width: width, depth: depth)
         if full {
             addWindows(
                 to: holder, bank: bank,
@@ -879,6 +884,12 @@ enum VenueBuilder {
                     material: bank.water,
                     at: SIMD3<Float>(local.x, 0.52, local.z),
                     name: "fountainWater"))
+                registerDisc(
+                    holder: holder,
+                    worldCentre: SIMD2<Float>(
+                        origin.x + local.x,
+                        origin.z + local.z),
+                    radius: 3.2)
             }
         }
 
@@ -992,6 +1003,10 @@ enum VenueBuilder {
                     material: bank.bark,
                     at: SIMD3<Float>(local.x, 0.36, local.z),
                     name: "patioTable"))
+                registerDisc(
+                    holder: holder,
+                    worldCentre: SIMD2<Float>(table.x, table.y),
+                    radius: 0.85)
             }
         }
         if catalog.exists("prop-food-truck") {
@@ -1059,6 +1074,11 @@ enum VenueBuilder {
                     venue.counter.x - origin.x, 1.08,
                     venue.counter.z - origin.z),
                 name: "venueCounterGlow_\(venue.id)"))
+            registerBox(
+                holder: holder,
+                worldCentre: SIMD2<Float>(
+                    venue.counter.x, venue.counter.z),
+                width: 4.6, depth: 1.1)
         }
     }
 
@@ -1350,6 +1370,12 @@ enum VenueBuilder {
                 0.04)
             signRoot.addChild(textEntity)
             holder.addChild(signRoot)
+            registerDisc(
+                holder: holder,
+                worldCentre: SIMD2<Float>(
+                    sign.pos.x, sign.pos.z),
+                radius: Float(VelvetPackStore.number(
+                    "collision.signRadius", 0.35)))
         }
     }
 
@@ -1384,6 +1410,11 @@ enum VenueBuilder {
             name: "StreetLampHeads")
         holder.addChild(pole)
         holder.addChild(head)
+        registerDisc(
+            holder: holder,
+            worldCentre: SIMD2<Float>(world.x, world.z),
+            radius: Float(VelvetPackStore.number(
+                "collision.poleRadius", 0.32)))
     }
 
     static func addPalm(
@@ -1420,6 +1451,11 @@ enum VenueBuilder {
             name: "palmCrown")
         holder.addChild(trunk)
         holder.addChild(crown)
+        registerDisc(
+            holder: holder,
+            worldCentre: SIMD2<Float>(world.x, world.z),
+            radius: Float(VelvetPackStore.number(
+                "collision.treeRadius", 0.55)))
     }
 
     private static func addBench(
@@ -1446,6 +1482,160 @@ enum VenueBuilder {
             at: SIMD3<Float>(local.x, 0.22, local.z),
             name: "plazaBench")
         holder.addChild(fallback)
+        registerBox(
+            holder: holder,
+            worldCentre: SIMD2<Float>(world.x, world.z),
+            width: 1.8, depth: 0.55)
+    }
+
+
+    // MARK: - Placed-asset collision
+
+    /// Registers the footprint of one placed asset so
+    /// nobody walks through it. World position is the
+    /// chunk holder origin plus the local placement.
+    /// Size comes from the fit footprint when the
+    /// caller gave one (buildings), else from the
+    /// asset category. Pack numbers tune each radius.
+    static func registerCollider(
+        assetName: String,
+        holder: Entity,
+        local: SIMD3<Float>,
+        yaw: Float,
+        fitFootprint: SIMD2<Float>?
+    ) {
+        let worldX = holder.position.x + local.x
+        let worldZ = holder.position.z + local.z
+        let name = assetName.lowercased()
+        func num(_ key: String, _ def: Double) -> Float {
+            Float(VelvetPackStore.number(key, def))
+        }
+        func disc(_ radius: Float) -> Collider {
+            .circle(x: worldX, z: worldZ, radius: radius)
+        }
+        func box(_ width: Float, _ depth: Float) -> Collider {
+            // Rotate the footprint by yaw in 90 degree
+            // steps; diagonal yaws use the bounding
+            // square so corners never leak.
+            let quarter = abs(sin(yaw)) > 0.85
+            let diagonal = !quarter && abs(sin(yaw)) > 0.35
+            let w = diagonal ? max(width, depth)
+                : (quarter ? depth : width)
+            let d = diagonal ? max(width, depth)
+                : (quarter ? width : depth)
+            return .box(minX: worldX - w * 0.5,
+                        maxX: worldX + w * 0.5,
+                        minZ: worldZ - d * 0.5,
+                        maxZ: worldZ + d * 0.5)
+        }
+        // Flat or overhead dressing never blocks.
+        let flat = ["flowerbed", "carpet", "walkway",
+                    "bridge", "mural", "banner-pole"]
+        if flat.contains(where: { name.contains($0) }) {
+            return
+        }
+        let collider: Collider
+        if let fit = fitFootprint {
+            collider = box(fit.x, fit.y)
+        } else if name.contains("tree")
+                    || name.contains("palm")
+                    || name.contains("banyan")
+                    || name.contains("jacaranda") {
+            collider = disc(num("collision.treeRadius", 0.55))
+        } else if name.contains("lamp")
+                    || name.contains("traffic-light")
+                    || name.contains("signpost")
+                    || name.contains("hydrant")
+                    || name.contains("pilings") {
+            collider = disc(num("collision.poleRadius", 0.32))
+        } else if name.contains("fountain") {
+            collider = disc(num("collision.fountainRadius", 3.2))
+        } else if name.contains("gazebo")
+                    || name.contains("pergola")
+                    || name.contains("bandstand") {
+            collider = disc(num("collision.gazeboRadius", 3.0))
+        } else if name.contains("statue") {
+            collider = disc(num("collision.statueRadius", 1.1))
+        } else if name.contains("pond") {
+            collider = disc(num("collision.pondRadius", 3.4))
+        } else if name.contains("bench") {
+            collider = box(num("collision.benchWidth", 1.9),
+                           num("collision.benchDepth", 0.65))
+        } else if name.contains("bus-stop")
+                    || name.contains("shelter") {
+            collider = box(num("collision.busStopWidth", 4.2),
+                           num("collision.busStopDepth", 1.7))
+        } else if name.contains("hedge")
+                    || name.contains("planter")
+                    || name.contains("bush") {
+            collider = box(num("collision.hedgeWidth", 3.0),
+                           num("collision.hedgeDepth", 0.8))
+        } else if name.contains("umbrella")
+                    || name.contains("cafe-table")
+                    || name.contains("table") {
+            collider = disc(num("collision.tableRadius", 0.85))
+        } else if name.contains("food-truck")
+                    || name.contains("valet") {
+            collider = box(num("collision.truckWidth", 6.5),
+                           num("collision.truckDepth", 2.6))
+        } else if name.contains("billboard") {
+            collider = disc(num("collision.billboardRadius", 0.5))
+        } else if name.contains("ferris") {
+            collider = box(num("collision.ferrisWidth", 10),
+                           num("collision.ferrisDepth", 10))
+        } else if name.contains("building")
+                    || name.contains("landmark-")
+                    || name.contains("shop-")
+                    || name.contains("stadium")
+                    || name.contains("arena")
+                    || name.contains("villa-")
+                    || name.contains("skyscraper") {
+            collider = box(num("collision.buildingWidth", 14),
+                           num("collision.buildingDepth", 14))
+        } else if name.contains("seawall")
+                    || name.contains("rail")
+                    || name.contains("ropes") {
+            collider = box(num("collision.railWidth", 4.0),
+                           num("collision.railDepth", 0.5))
+        } else if name.hasPrefix("prop-")
+                    || name.hasPrefix("city-")
+                    || name.hasPrefix("park-")
+                    || name.hasPrefix("beach-")
+                    || name.hasPrefix("harbor-")
+                    || name.hasPrefix("transit-") {
+            collider = disc(num("collision.propRadius", 0.6))
+        } else {
+            return
+        }
+        CityColliderRegistry.register(
+            owner: holder.name, collider)
+    }
+
+    /// Procedural fallback footprint (no USDZ): same
+    /// registry, explicit size.
+    static func registerBox(
+        holder: Entity,
+        worldCentre: SIMD2<Float>,
+        width: Float,
+        depth: Float
+    ) {
+        CityColliderRegistry.register(
+            owner: holder.name,
+            .box(minX: worldCentre.x - width * 0.5,
+                 maxX: worldCentre.x + width * 0.5,
+                 minZ: worldCentre.y - depth * 0.5,
+                 maxZ: worldCentre.y + depth * 0.5))
+    }
+
+    static func registerDisc(
+        holder: Entity,
+        worldCentre: SIMD2<Float>,
+        radius: Float
+    ) {
+        CityColliderRegistry.register(
+            owner: holder.name,
+            .circle(x: worldCentre.x, z: worldCentre.y,
+                    radius: radius))
     }
 
     private static func upgradeWithUSDZ(
@@ -1460,6 +1650,11 @@ enum VenueBuilder {
         guard CityAssetCatalog.shared.exists(assetName) else {
             return
         }
+        // Solid from the moment it is placed, even
+        // while the USDZ is still streaming in.
+        registerCollider(assetName: assetName,
+                         holder: holder, local: local,
+                         yaw: yaw, fitFootprint: fitFootprint)
         Task { @MainActor in
             guard holder.parent != nil,
                   let clone = await AssetLoader.loadRigidClone(named: assetName),

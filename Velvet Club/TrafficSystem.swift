@@ -140,7 +140,7 @@ final class TrafficSystem {
     private static let authoredMovingSpecs: [MovingSpec] = [
         MovingSpec(kind: "supercar", direction: -1, x: 24,
                    cruise: 10.6, length: 4.70, wheelRadius: 0.35),
-        MovingSpec(kind: "coupe", direction: 1, x: -16,
+        MovingSpec(kind: "supercar", direction: 1, x: -16,
                    cruise: 10.2, length: 4.65, wheelRadius: 0.34),
         MovingSpec(kind: "luxury-sedan", direction: 1, x: 14,
                    cruise: 8.4, length: 5.10, wheelRadius: 0.355),
@@ -158,7 +158,7 @@ final class TrafficSystem {
                    cruise: 10.4, length: 4.70, wheelRadius: 0.35),
         MovingSpec(kind: "van-luxury", direction: 1, x: 82,
                    cruise: 6.8, length: 10.2, wheelRadius: 0.46),
-        MovingSpec(kind: "coupe", direction: 1, x: -82,
+        MovingSpec(kind: "race", direction: 1, x: -82,
                    cruise: 9.4, length: 4.70, wheelRadius: 0.35),
         MovingSpec(kind: "luxury-suv", direction: -1, x: -78,
                    cruise: 8.4, length: 5.05, wheelRadius: 0.40),
@@ -222,7 +222,7 @@ final class TrafficSystem {
             return specs
         }
         let kinds = VelvetPackStore.list("traffic.kinds", [])
-            .filter { !$0.contains("coupe-classic")
+            .filter { !$0.contains("coupe")
                 && !VelvetPackStore.isBannedCar($0) }
         specs = authored.enumerated().map { index, spec in
             var tuned = spec
@@ -247,7 +247,7 @@ final class TrafficSystem {
                 ? String(asset.dropFirst("traffic-".count))
                 : asset
         }
-        guard !kind.isEmpty, !kind.contains("coupe-classic"),
+        guard !kind.isEmpty, !kind.contains("coupe"),
               !VelvetPackStore.isBannedCar(kind)
         else { return nil }
         return kind
@@ -298,7 +298,9 @@ final class TrafficSystem {
             holder.name = "trafficCar_\(spec.kind)"
             if let model = await AssetLoader.loadCarInstance(
                 named: "traffic-\(spec.kind)") {
-                RenderPolish.preserveCarPaint(model)
+                RenderPolish.preserveCarPaint(
+                    model, kind: spec.kind,
+                    seed: Int(spec.x))
                 holder.addChild(model)
             } else {
                 // No boxy fallback cars ever: a missing
@@ -384,12 +386,12 @@ final class TrafficSystem {
             ("convertible-luxury", 62.0, 5.25, 0, 4.75),
             ("luxury-suv", 82.0, 5.25, 0, 5.05),
             ("luxury-sedan", -82.0, 5.25, 0, 5.10),
-            ("coupe", -104.0, 5.25, 0, 4.62),
-            ("coupe", -122.0, 5.25, 0, 4.70),
+            ("supercar", -104.0, 5.25, 0, 4.62),
+            ("luxury-sedan", -122.0, 5.25, 0, 4.70),
             ("supercar", 124.0, 5.25, 0, 4.70),
             ("convertible-luxury", 156.0, 5.25, 0, 4.65),
             ("taxi", -168.0, 5.25, 0, 4.95),
-            ("coupe", 124.0, 15.75, .pi, 4.65),
+            ("supercar", 124.0, 15.75, .pi, 4.65),
             ("luxury-sedan", 156.0, 15.75, .pi, 5.10),
             ("luxury-suv", -172.0, 15.75, .pi, 5.20)
         ]
@@ -404,7 +406,7 @@ final class TrafficSystem {
             }.filter { !$0.isEmpty }
             if !fromTable.isEmpty { return fromTable }
             return VelvetPackStore.list("traffic.parkedKinds", [])
-                .filter { !$0.contains("coupe-classic")
+                .filter { !$0.contains("coupe")
                     && !VelvetPackStore.isBannedCar($0) }
         }()
         let tunedSpots = spots.enumerated().map { index, spot in
@@ -430,7 +432,9 @@ final class TrafficSystem {
             holder.name = "parkedCar_\(spot.0)_\(nextParkedIndex)"
             if let model = await AssetLoader.loadCarInstance(
                 named: "traffic-\(spot.0)") {
-                RenderPolish.preserveCarPaint(model)
+                RenderPolish.preserveCarPaint(
+                    model, kind: spot.0,
+                    seed: Int(spot.1))
                 holder.addChild(model)
             } else {
                 nextParkedIndex += 1
@@ -795,7 +799,7 @@ final class TrafficSystem {
             // strict concurrency checking.
             let authored: [(x: Float, z: Float, dir: Float, cruise: Float, kind: String)] = [
                 (Self.southboundLaneX, -48, 1, 7.0, "luxury-sedan"),
-                (Self.northboundLaneX, 54, -1, 6.8, "coupe"),
+                (Self.northboundLaneX, 54, -1, 6.8, "supercar"),
                 (Self.stadiumSouthLaneX, -70, 1, 6.8, "luxury-suv"),
                 (Self.stadiumNorthLaneX, 62, -1, 6.6, "luxury-sedan")
             ]
@@ -829,7 +833,7 @@ final class TrafficSystem {
             } else {
                 let kinds = VelvetPackStore.list(
                     "traffic.crossKinds", []).filter {
-                    !$0.contains("coupe-classic")
+                    !$0.contains("coupe")
                         && !VelvetPackStore.isBannedCar($0)
                 }
                 specs = authored.enumerated().map { index, slot in
@@ -847,7 +851,8 @@ final class TrafficSystem {
                 guard let model = await AssetLoader.loadCarInstance(
                     named: "traffic-\(spec.kind)"),
                       generation == self.loadGeneration else { continue }
-                RenderPolish.preserveCarPaint(model)
+                RenderPolish.preserveCarPaint(
+                    model, kind: spec.kind, seed: index * 7)
                 let holder = Entity()
                 holder.name = "crossTraffic_\(index)"
                 holder.addChild(model)
