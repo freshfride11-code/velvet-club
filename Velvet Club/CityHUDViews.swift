@@ -747,18 +747,18 @@ struct EagleHUD: View {
         .frame(width:42,height:42).overlay(Circle().stroke(HUDTheme.rose,lineWidth:2))
        VStack(alignment:.leading,spacing:1){
         Text(name).font(.system(size:15,weight:.bold)).foregroundStyle(.white)
-        Text("Lv. \(level)").font(.system(size:11,weight:.semibold)).foregroundStyle(.white.opacity(.85))
-        Capsule().fill(.white.opacity(.25)).frame(width:82,height:4)
+        Text("Lv. \(level)").font(.system(size:11,weight:.semibold)).foregroundStyle(.white.opacity(0.85))
+        Capsule().fill(.white.opacity(0.25)).frame(width:82,height:4)
          .overlay(alignment:.leading){Capsule().fill(HUDTheme.rose).frame(width:82*CGFloat(min(100,max(0,viewModel.mood)))/100,height:4)}
        }
       }
       Text("Main Quest").font(.system(size:13,weight:.bold)).foregroundStyle(.white).padding(.top,4)
       Label(viewModel.jobBanner.isEmpty ? "Meet Mia at Velvet Club" : viewModel.jobBanner,systemImage:"diamond.fill")
        .font(.system(size:11,weight:.semibold)).foregroundStyle(.white).lineLimit(2)
-      Text("0 / 1").font(.system(size:11)).foregroundStyle(.white.opacity(.85))
+      Text("0 / 1").font(.system(size:11)).foregroundStyle(.white.opacity(0.85))
       Label("Social",systemImage:"heart.fill").font(.system(size:12,weight:.bold)).foregroundStyle(.white)
       Text(viewModel.nearestNPCName.isEmpty ? "Reputation: Rising" : "\(viewModel.nearestNPCName) · \(viewModel.nearestStage)")
-       .font(.system(size:11)).foregroundStyle(.white.opacity(.9))
+       .font(.system(size:11)).foregroundStyle(.white.opacity(0.9))
      }
      Spacer()
      VStack(alignment:.trailing,spacing:5){
@@ -770,8 +770,8 @@ struct EagleHUD: View {
        Button(action:onMenu){Image(systemName:"gearshape.fill").foregroundStyle(.white)}
       }.font(.system(size:14)).foregroundStyle(.white).buttonStyle(.plain)
       Text(viewModel.cityClockTime).font(.system(size:14,weight:.bold)).foregroundStyle(.white)
-      Text(viewModel.cityClockPhase).font(.system(size:11)).foregroundStyle(.white.opacity(.9))
-      Text(viewModel.hudLocationName).font(.system(size:11)).foregroundStyle(.white.opacity(.9))
+      Text(viewModel.cityClockPhase).font(.system(size:11)).foregroundStyle(.white.opacity(0.9))
+      Text(viewModel.hudLocationName).font(.system(size:11)).foregroundStyle(.white.opacity(0.9))
      }
     }
     Spacer()
@@ -785,7 +785,7 @@ struct EagleHUD: View {
      Spacer()
     }
    }.padding(.horizontal,14).padding(.top,8).padding(.bottom,8)
-    .shadow(color:.black.opacity(.75),radius:3,y:1)
+    .shadow(color:.black.opacity(0.75),radius:3,y:1)
   }
  }
  private func dock(_ t:String,_ s:String,_ c:Color,_ a:@escaping()->Void)->some View{
