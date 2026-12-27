@@ -25,7 +25,7 @@ struct ContentView: View {
     /// One sheet slot for chat, creator, shop, wallet,
     /// decor and jobs, so sheets never fight over presentation.
     enum ActiveSheet: Identifiable {
-        case chat, creator, shop, wallet, dealership, bag, decor
+        case chat, creator, shop, wallet, dealership, bag, decor, hdPacks
         case job(JobKind)
         case venue(String)
 
@@ -38,6 +38,7 @@ struct ContentView: View {
             case .dealership: return "dealership"
             case .bag: return "bag"
             case .decor: return "decor"
+            case .hdPacks: return "hdPacks"
             case .job(let kind): return "job-\(kind.rawValue)"
             case .venue(let id): return "venue-\(id)"
             }
@@ -97,6 +98,8 @@ struct ContentView: View {
                 return AnyView(BagSheetView(viewModel: viewModel))
             case .decor:
                 return AnyView(ApartmentDecorSheet(viewModel: viewModel))
+            case .hdPacks:
+                return AnyView(HDResourcePacksSheetView(viewModel: viewModel))
             case .job(let kind):
                 return AnyView(JobSheetView(
                     viewModel: viewModel, kind: kind))
@@ -289,6 +292,10 @@ struct ContentView: View {
                 onCars: {
                     showCityMenu = false
                     activeSheet = .dealership
+                },
+                onHDPacks: {
+                    showCityMenu = false
+                    activeSheet = .hdPacks
                 },
                 onClose: { showCityMenu = false }
             )

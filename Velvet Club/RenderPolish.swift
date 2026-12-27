@@ -146,6 +146,10 @@ enum RenderPolish {
             pbr.roughness = .init(floatLiteral: 0.78)
             pbr.metallic = .init(floatLiteral: 0.0)
             pbr.clearcoat = .init(floatLiteral: 0.0)
+            if HDAssetPackManager.shared.isInstalled(.vehiclesHD),
+               let treadTex = HDProceduralPBRBank.shared.texture(for: .tireTreadNormal) {
+                pbr.normal = .init(texture: .init(treadTex))
+            }
             return pbr
         }
         if label.contains("rim") || label.contains("alloy") || label.contains("chrome")
@@ -167,6 +171,10 @@ enum RenderPolish {
         pbr.specular = .init(floatLiteral: 0.88)
         pbr.clearcoat = .init(floatLiteral: 1.0)
         pbr.clearcoatRoughness = .init(floatLiteral: 0.05)
+        if HDAssetPackManager.shared.isInstalled(.vehiclesHD),
+           let flakeTex = HDProceduralPBRBank.shared.texture(for: .carFlakeNormal) {
+            pbr.normal = .init(texture: .init(flakeTex))
+        }
         return pbr
     }
 

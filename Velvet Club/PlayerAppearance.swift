@@ -320,7 +320,9 @@ enum AppearanceTint {
     /// Unknown material types pass through unchanged.
     private static func tinted(_ material: RealityKit.Material,
                                with colour: UIColor,
+                               category: Category,
                                dress: ShortBlackDressOption? = nil) -> RealityKit.Material {
+        let hdOutfits = HDAssetPackManager.shared.isInstalled(.outfitsHD)
         if var pbr = material as? PhysicallyBasedMaterial {
             if let dress {
                 pbr.baseColor.tint = colour
@@ -328,10 +330,31 @@ enum AppearanceTint {
                 pbr.metallic = .init(floatLiteral: dress.metallic)
                 pbr.clearcoat = .init(floatLiteral: dress.clearcoat)
                 pbr.clearcoatRoughness = .init(floatLiteral: 0.14)
+                if hdOutfits {
+                    let normKind: HDTextureKind
+                    switch dress.finish {
+                    case .velvet: normKind = .velvetNormal
+                    case .satin: normKind = .satinNormal
+                    case .sequin: normKind = .sequinNormal
+                    case .laceTrim: normKind = .laceNormal
+                    case .matteCrepe: normKind = .crepeNormal
+                    }
+                    if let nTex = HDProceduralPBRBank.shared.texture(for: normKind) {
+                        pbr.normal = .init(texture: .init(nTex))
+                    }
+                    if dress.finish == .sequin,
+                       let rTex = HDProceduralPBRBank.shared.texture(for: .sequinRoughness) {
+                        pbr.roughness = .init(scale: 1.0, texture: .init(rTex))
+                    }
+                }
             } else if pbr.baseColor.texture != nil {
                 pbr.baseColor.tint = blend(colour, towardWhite: 0.45)
             } else {
                 pbr.baseColor.tint = colour
+            }
+            if hdOutfits && category == .skin,
+               let poreTex = HDProceduralPBRBank.shared.texture(for: .skinPoreNormal) {
+                pbr.normal = .init(texture: .init(poreTex))
             }
             return pbr
         }
@@ -408,6 +431,7 @@ enum AppearanceTint {
                     guard let match else { return material }
                     changed = true
                     return tinted(material, with: colour(for: match),
+                                  category: match,
                                   dress: match == .outfit ? activeDress : nil)
                 }
                 if changed {

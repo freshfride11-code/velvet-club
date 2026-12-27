@@ -397,6 +397,7 @@ struct CityMenuPanel: View {
     var onBag: () -> Void
     var onWallet: () -> Void
     var onCars: () -> Void
+    var onHDPacks: () -> Void
     var onClose: () -> Void
 
     var body: some View {
@@ -458,6 +459,7 @@ struct CityMenuPanel: View {
                         }
                     }
                     menuSection("DISPLAY & AUDIO") {
+                        menuRow("HD Resource Packs", "arrow.down.circle.fill", onHDPacks)
                         Button {
                             viewModel.toggleAudioMute()
                         } label: {

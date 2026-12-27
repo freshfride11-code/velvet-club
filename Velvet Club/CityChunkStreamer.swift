@@ -74,6 +74,14 @@ final class CityMeshBank {
         darkAsphalt.baseColor.tint = UIColor(red: 0.32, green: 0.33, blue: 0.36, alpha: 1)
         darkAsphalt.clearcoat = .init(floatLiteral: 0.42)
         darkAsphalt.clearcoatRoughness = .init(floatLiteral: 0.18)
+        if HDAssetPackManager.shared.isInstalled(.cityRoadsHD) {
+            if let aNorm = HDProceduralPBRBank.shared.texture(for: .wetAsphaltNormal) {
+                darkAsphalt.normal = .init(texture: .init(aNorm))
+            }
+            if let aRough = HDProceduralPBRBank.shared.texture(for: .wetAsphaltRoughness) {
+                darkAsphalt.roughness = .init(scale: 1.0, texture: .init(aRough))
+            }
+        }
         asphalt = darkAsphalt
 
         var puddleMat = PhysicallyBasedMaterial()
@@ -90,13 +98,18 @@ final class CityMeshBank {
             UIColor(red: 1.0, green: 0.74, blue: 0.40, alpha: 1),
             glow: 1.65)
 
-        sidewalk = Self.texturedPBR(
+        var sidewalkMat = Self.texturedPBR(
             colorName: "tex-sidewalk-color",
             roughnessName: "tex-sidewalk-rough",
             normalName: "tex-sidewalk-normal",
             fallbackColor: UIColor(red: 0.72, green: 0.71, blue: 0.68, alpha: 1),
             fallbackRoughness: 0.62,
             metallic: 0.0)
+        if HDAssetPackManager.shared.isInstalled(.cityRoadsHD),
+           let sNorm = HDProceduralPBRBank.shared.texture(for: .limestoneNormal) {
+            sidewalkMat.normal = .init(texture: .init(sNorm))
+        }
+        sidewalk = sidewalkMat
         facadeWarm = Self.pbr(
             UIColor(red: 0.94, green: 0.86, blue: 0.78, alpha: 1),
             roughness: 0.65, metallic: 0)
