@@ -134,23 +134,50 @@ enum AssetLoader {
         }
     }
 
-    /// Loads one USDZ from the bundle root or Assets3D folder.
-    /// Entity loading is asynchronous in RealityKit. Returns nil
-    /// when the file is absent or RealityKit cannot parse it.
+    /// Bundle copy of a USDZ, root first then Assets3D.
+    static func bundleURL(named name: String) -> URL? {
+        Bundle.main.url(forResource: name, withExtension: "usdz")
+            ?? Bundle.main.url(forResource: name, withExtension: "usdz",
+                               subdirectory: "Assets3D")
+    }
+
+    /// The file a load will actually read: downloaded pack
+    /// override first, bundled copy second. Bounds caching
+    /// keys off this URL, never the bundle URL alone, so a
+    /// pack model never inherits the bundled model's bounds.
+    static func resolvedURL(named name: String) -> URL? {
+        VelvetPackStore.assetOverrideURL(named: name)
+            ?? bundleURL(named: name)
+    }
+
+    /// Loads one USDZ, pack override first. If the pack file
+    /// fails to parse, falls back to the bundled copy of the
+    /// same name instead of returning nil, so a corrupt pack
+    /// asset degrades to the shipped model, not a missing one.
+    /// Entity loading is asynchronous in RealityKit. Returns
+    /// nil only when every candidate is absent or unparsable.
     static func load(named name: String) async -> Entity? {
-        guard let url = VelvetPackStore.assetOverrideURL(named: name)
-                ?? Bundle.main.url(forResource: name, withExtension: "usdz")
-                ?? Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "Assets3D") else {
-            return nil
+        if name.hasPrefix("traffic-"),
+           VelvetPackStore.isBannedCar(name) { return nil }
+        var candidates: [URL] = []
+        if let pack = VelvetPackStore.assetOverrideURL(named: name) {
+            candidates.append(pack)
         }
-        do {
-            let entity = try await Entity(contentsOf: url)
-            // Brief yield so the render loop and Metal reclaim keep up.
-            try? await Task.sleep(nanoseconds: 24_000_000)
-            return entity
-        } catch {
-            return nil
+        if let bundle = bundleURL(named: name),
+           !candidates.contains(bundle) {
+            candidates.append(bundle)
         }
+        for url in candidates {
+            do {
+                let entity = try await Entity(contentsOf: url)
+                // Brief yield so the render loop and Metal reclaim keep up.
+                try? await Task.sleep(nanoseconds: 24_000_000)
+                return entity
+            } catch {
+                continue
+            }
+        }
+        return nil
     }
 
     /// Loads a venue USDZ, caching its prototype in RAM when
@@ -161,11 +188,14 @@ enum AssetLoader {
             venueCacheOrder.append(name)
             return cached.clone(recursive: true)
         }
+        let generation = VelvetPackStore.generation
         guard let loaded = await load(named: name) else { return nil }
         let available = MemoryBudget.availableMemoryMB()
         let keepWarm = available == 0
             || available >= Double(MemoryBudget.availableFloorMB + 140)
-        if keepWarm {
+        // A pack applied mid-parse must not let the old
+        // pack's prototype back into the purged cache.
+        if keepWarm, generation == VelvetPackStore.generation {
             venuePrototypes[name] = loaded
             venueCacheOrder.removeAll { $0 == name }
             venueCacheOrder.append(name)
@@ -186,8 +216,11 @@ enum AssetLoader {
         if let prototype = rigPrototypes[name] {
             return prototype.clone(recursive: true)
         }
+        let generation = VelvetPackStore.generation
         guard let loaded = await load(named: name) else { return nil }
-        rigPrototypes[name] = loaded
+        if generation == VelvetPackStore.generation {
+            rigPrototypes[name] = loaded
+        }
         return loaded.clone(recursive: true)
     }
 
@@ -224,7 +257,11 @@ enum AssetLoader {
                     rigidPrototypes[oldest] = nil
                 }
             }
+            let generation = VelvetPackStore.generation
             guard let loaded = await load(named: name) else { return nil }
+            guard generation == VelvetPackStore.generation else {
+                return loaded
+            }
             rigidPrototypes[name] = loaded
             rigidCacheOrder.removeAll { $0 == name }
             rigidCacheOrder.append(name)
@@ -241,16 +278,22 @@ enum AssetLoader {
     }
 
     static func loadCarInstance(named name: String) async -> Entity? {
+        // Banned cars never load, pack override included.
+        guard !VelvetPackStore.isBannedCar(name) else { return nil }
         if let prototype = carPrototypes[name] {
             carCacheOrder.removeAll { $0 == name }
             carCacheOrder.append(name)
             return prototype.clone(recursive: true)
         }
+        let generation = VelvetPackStore.generation
         await acquireRigidParseSlot()
         let loaded = await load(named: name)
         releaseRigidParseSlot()
         guard let loaded else { return nil }
         groundCar(loaded, assetName: name)
+        guard generation == VelvetPackStore.generation else {
+            return loaded.clone(recursive: true)
+        }
         carPrototypes[name] = loaded
         carCacheOrder.removeAll { $0 == name }
         carCacheOrder.append(name)
@@ -259,6 +302,73 @@ enum AssetLoader {
             carPrototypes[oldest] = nil
         }
         return loaded.clone(recursive: true)
+    }
+
+
+    /// One rolling wheel. Axle and up are converted from
+    /// car space (nose +x, up +y, axle +z) into the wheel
+    /// parent's space at collect time. Applying a car-space
+    /// axle directly in parent space is what made wheels
+    /// wobble like coins on assets whose USDZ hierarchy has
+    /// a rotated intermediate node. Roll is then a pure
+    /// rotation about the hub axle: angle = distance/radius.
+    struct WheelRig {
+        let entity: Entity
+        let base: simd_quatf
+        let axle: SIMD3<Float>
+        let up: SIMD3<Float>
+        let isFront: Bool
+
+        func apply(rollAngle: Float, steerAngle: Float = 0) {
+            let roll = simd_quatf(angle: rollAngle, axis: axle)
+            if isFront, steerAngle != 0 {
+                let steer = simd_quatf(angle: steerAngle, axis: up)
+                entity.orientation = steer * roll * base
+            } else {
+                entity.orientation = roll * base
+            }
+        }
+    }
+
+    /// Collect TrafficWheelFL/FR/RL/RR pivots under a car
+    /// holder and rig each axle in its parent space.
+    static func collectWheelRigs(in holder: Entity) -> [WheelRig] {
+        var rigs: [WheelRig] = []
+        func walk(_ entity: Entity) {
+            let names = ["TrafficWheelFL", "TrafficWheelFR",
+                         "TrafficWheelRL", "TrafficWheelRR"]
+            if names.contains(entity.name) {
+                // Parent orientation relative to holder:
+                // multiply ancestor orientations top-down,
+                // excluding the holder itself (its yaw is
+                // applied outside the whole car).
+                var chain: [simd_quatf] = []
+                var node = entity.parent
+                while let current = node, current !== holder {
+                    chain.append(current.orientation)
+                    node = current.parent
+                }
+                var parentQ = simd_quatf(angle: 0,
+                                         axis: SIMD3<Float>(0, 1, 0))
+                for q in chain.reversed() { parentQ = parentQ * q }
+                let inv = parentQ.inverse
+                let cfg = VelvetPackStore.config.car.wheelAxle
+                let carAxle = simd_normalize(SIMD3<Float>(
+                    cfg.count > 0 ? cfg[0] : 0,
+                    cfg.count > 1 ? cfg[1] : 0,
+                    cfg.count > 2 ? cfg[2] : 1))
+                rigs.append(WheelRig(
+                    entity: entity,
+                    base: entity.orientation,
+                    axle: simd_normalize(inv.act(carAxle)),
+                    up: simd_normalize(inv.act(SIMD3<Float>(0, 1, 0))),
+                    isFront: entity.name.hasSuffix("FL")
+                        || entity.name.hasSuffix("FR")))
+            }
+            for child in entity.children { walk(child) }
+        }
+        walk(holder)
+        return rigs
     }
 
     /// Drops a car so every tyre sits on y = 0. Uses persistent
@@ -304,6 +414,16 @@ enum AssetLoader {
         rigidCacheOrder.removeAll()
         carPrototypes.removeAll()
         carCacheOrder.removeAll()
+    }
+
+    /// Pack-apply purge: every prototype cache plus the
+    /// in-flight dedupe table. Loads already parsing finish
+    /// for their caller but the generation guards above keep
+    /// them out of the caches, so the next stream, venue
+    /// entry or car spawn re-parses from the new pack.
+    static func purgeAll() {
+        purgeAllCaches()
+        inFlightRigidLoads.removeAll()
     }
 
     /// Clears every in-memory prototype cache (used by Clear Cache).
@@ -379,9 +499,10 @@ enum AssetLoader {
         holder.name = "blenderClub"
         let extents: SIMD3<Float>
         let center: SIMD3<Float>
-        let url = Bundle.main.url(forResource: clubName, withExtension: "usdz")
+        let url = resolvedURL(named: clubName)
+        let boundsKey = url.map { "\(clubName)|\($0.path)" } ?? clubName
         if let url,
-           let cached = DeviceCache.shared.cachedBounds(for: clubName, bundleURL: url) {
+           let cached = DeviceCache.shared.cachedBounds(for: boundsKey, bundleURL: url) {
             extents = SIMD3<Float>(cached.extentX, cached.extentY, cached.extentZ)
             center = SIMD3<Float>(cached.centerX, cached.centerY, cached.centerZ)
         } else {
@@ -390,7 +511,7 @@ enum AssetLoader {
             center = bounds.center
             if let url {
                 DeviceCache.shared.storeBounds(
-                    for: clubName, bundleURL: url,
+                    for: boundsKey, bundleURL: url,
                     min: bounds.min, extents: bounds.extents, center: bounds.center)
             }
         }
@@ -416,28 +537,36 @@ enum AssetLoader {
         return (holder, note)
     }
 
+    /// assetName is the file the model actually loaded from,
+    /// which is the pack interior override when one is set
+    /// for this venue, else venue.assetName. Bounds resolve
+    /// against that file, pack first.
     static func makeVenueHolder(from model: Entity,
-                                venue: Venue)
+                                venue: Venue,
+                                assetName: String? = nil)
         -> (holder: Entity, boundsNote: String) {
         let holder = Entity()
         holder.name = "venueModel_\(venue.rawValue)"
         holder.addChild(model)
+        let resolvedName = assetName ?? venue.assetName
         let extents: SIMD3<Float>
-        let url = Bundle.main.url(forResource: venue.assetName, withExtension: "usdz")
+        let url = resolvedURL(named: resolvedName)
+        let boundsKey = url.map { "\(resolvedName)|\($0.path)" }
+            ?? resolvedName
         if let url,
-           let cached = DeviceCache.shared.cachedBounds(for: venue.assetName, bundleURL: url) {
+           let cached = DeviceCache.shared.cachedBounds(for: boundsKey, bundleURL: url) {
             extents = SIMD3<Float>(cached.extentX, cached.extentY, cached.extentZ)
         } else {
             let bounds = model.visualBounds(relativeTo: nil)
             extents = bounds.extents
             if let url {
                 DeviceCache.shared.storeBounds(
-                    for: venue.assetName, bundleURL: url,
+                    for: boundsKey, bundleURL: url,
                     min: bounds.min, extents: bounds.extents, center: bounds.center)
             }
         }
         let note = String(
-            format: "%@ %.0fx%.0fm", venue.assetName,
+            format: "%@ %.0fx%.0fm", resolvedName,
             extents.x, extents.z)
         return (holder, note)
     }

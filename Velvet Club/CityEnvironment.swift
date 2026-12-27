@@ -125,6 +125,7 @@ final class CityEnvironmentController {
         let opacity: Float
     }
 
+    private var cloudsRoot: Entity?
     private var cloudGroups: [CloudGroup] = []
     private var cloudSprites: [CloudSprite] = []
     private var textureCache: [String: TextureResource] = [:]
@@ -183,9 +184,11 @@ final class CityEnvironmentController {
         if let startHour {
             clock = CityClock(hours: startHour)
         } else {
-            // Open in vibrant sunlit 2:30 PM Miami afternoon so the blue tropical sky,
-            // fluffy white clouds, white-glass Brickell towers, and turquoise water shine immediately.
-            clock = CityClock(hours: 14.5)
+            // Open at golden hour, matching the reference:
+            // low warm sun, orange horizon, neon contrast.
+            // Pack config can move this hour by server pack.
+            clock = CityClock(
+                hours: VelvetPackStore.config.sky.preferredHour)
         }
         atmosphere = CityAtmosphere.sample(hours: clock.hours)
         root.name = "cityEnvironment"
@@ -245,7 +248,21 @@ final class CityEnvironmentController {
     func reloadPackTextures() {
         textureCache.removeAll()
         fallbackCloudTextures = nil
+        // Rebuild clouds so pack height, size and opacity
+        // apply live, and land on the pack golden hour.
+        cloudsRoot?.removeFromParent()
+        cloudsRoot = nil
+        cloudGroups = []
+        cloudSprites = []
+        buildClouds()
+        clock.setHours(VelvetPackStore.config.sky.preferredHour)
+        computeState()
+        placeBodies()
+        lastSunIntensity = -1
+        lastAmbientIntensity = -1
         refreshVisuals(force: true)
+        refreshVenueMaterials(force: true, dt: 0)
+        refreshImageBasedLighting(force: true)
     }
 
     func setTimeOfDay(hours: Float) {
@@ -582,13 +599,20 @@ final class CityEnvironmentController {
             || lastSunIntensity < 0
         if rewriteLights {
             lightRefreshTimer = 0
+            let skyCfg = VelvetPackStore.config.sky
             let sunStrength = atmosphere.sunIntensity * 0.92
+                * skyCfg.sunIntensity * skyCfg.exposure
             sunLight.isEnabled = sunStrength > 20 && sunSin > -0.04
             if abs(sunStrength - lastSunIntensity) > 8
                 || lastSunIntensity < 0 {
                 lastSunIntensity = sunStrength
+                let warmSun = Self.lerp(
+                    atmosphere.sunColor,
+                    SIMD3<Float>(1.0, 0.52, 0.24),
+                    skyCfg.sunWarmth * max(atmosphere.duskFactor,
+                                           atmosphere.dawnFactor))
                 sunLight.components.set(DirectionalLightComponent(
-                    color: Self.uiColour(atmosphere.sunColor),
+                    color: Self.uiColour(warmSun),
                     intensity: sunStrength,
                     isRealWorldProxy: false))
             }
@@ -598,7 +622,8 @@ final class CityEnvironmentController {
                 relativeTo: nil)
             skyFillLight.components.set(DirectionalLightComponent(
                 color: Self.uiColour(atmosphere.ambientColor),
-                intensity: 1400 + atmosphere.daylight * 2200,
+                intensity: (1400 + atmosphere.daylight * 2200)
+                    * skyCfg.skyFillScale * skyCfg.exposure,
                 isRealWorldProxy: false))
 
             let moonStrength = atmosphere.moonIntensity
@@ -619,7 +644,8 @@ final class CityEnvironmentController {
                 lastAmbientIntensity = atmosphere.ambientIntensity
                 ambientLight.components.set(PointLightComponent(
                     color: Self.uiColour(atmosphere.ambientColor),
-                    intensity: atmosphere.ambientIntensity * 0.55,
+                    intensity: atmosphere.ambientIntensity * 0.55
+                        * skyCfg.ambientScale * skyCfg.exposure,
                     attenuationRadius: 240))
             }
         }
@@ -1057,27 +1083,32 @@ final class CityEnvironmentController {
                      widthRange: ClosedRange<Float>,
                      sprites: Int, speed: Float,
                      opacity: Float)] = [
-            (.cirrus, 8,
+            // Heights clear the tallest towers: no cloud
+            // sprite bottom comes near a roofline. Widths
+            // and opacity are down from the old blanket.
+            (.cirrus, 7,
              ["cloud-cirrus-a", "cloud-cirrus-b"],
-             62...84, 120...190, 2, 1.1, 0.62),
-            (.cumulus, 18,
+             132...162, 84...132, 2, 0.9, 0.34),
+            (.cumulus, 14,
              ["cloud-cumulus-a", "cloud-cumulus-b",
               "cloud-cumulus-c"],
-             38...68, 74...128, 4, 1.9, 0.98),
-            (.stratus, 8,
+             112...142, 54...90, 3, 1.4, 0.52),
+            (.stratus, 6,
              ["cloud-stratus-a"],
-             34...52, 96...154, 3, 2.6, 0.72)
+             106...130, 70...108, 2, 1.8, 0.38)
         ]
 
         for spec in specs {
             for index in 0..<spec.count {
                 let group = Entity()
                 group.name = "cloud_\(spec.layer.rawValue)_\(index)"
-                let y = (spec.yRange.lowerBound
-                    + random.nextFloat()
-                    * (spec.yRange.upperBound
-                       - spec.yRange.lowerBound))
-                    * max(0.25, VelvetPackStore.config.sky.cloudHeightScale / 0.52)
+                let skyCfg = VelvetPackStore.config.sky
+                let y = max(skyCfg.cloudMinHeight,
+                    (spec.yRange.lowerBound
+                        + random.nextFloat()
+                        * (spec.yRange.upperBound
+                           - spec.yRange.lowerBound))
+                        * max(0.25, skyCfg.cloudHeightScale))
                 // Place evenly around the entire 360-degree horizon so every
                 // street, waterfront, and ocean view has rich Miami clouds.
                 let azimuth = Self.cloudAzimuth(
@@ -1113,7 +1144,7 @@ final class CityEnvironmentController {
                         spread * baseWidth * 0.20
                             + (random.nextFloat() - 0.5) * 5,
                         (random.nextFloat() - 0.5)
-                            * baseWidth * aspect * 0.34,
+                            * baseWidth * aspect * 0.16,
                         (random.nextFloat() - 0.5) * 14)
                     if random.nextFloat() > 0.5 {
                         sprite.scale.x = -abs(sprite.scale.x)
@@ -1140,6 +1171,7 @@ final class CityEnvironmentController {
                     layer: spec.layer))
             }
         }
+        cloudsRoot = clouds
         root.addChild(clouds)
     }
 
@@ -1446,12 +1478,26 @@ final class CityEnvironmentController {
 
     private static var cachedWhiteTexture: TextureResource?
 
-    /// Bundle lookup that still finds files when the
-    /// synchronized Xcode group copies AssetsSky into a
-    /// subdirectory instead of flattening to the root.
+    /// Pack-first lookup, then the bundle, which still
+    /// finds files when the synchronized Xcode group copies
+    /// AssetsSky into a subdirectory instead of flattening
+    /// to the root. Sky PNGs check the pack sky folder,
+    /// other textures the pack textures folder.
     private static func bundleURL(
         forResource name: String, withExtension ext: String
     ) -> URL? {
+        if ext == "png",
+           let url = VelvetPackStore.skyTextureURL(named: name) {
+            return url
+        }
+        if let url = VelvetPackStore.textureURL(named: name),
+           url.pathExtension.lowercased() == ext {
+            return url
+        }
+        if let url = VelvetPackStore.fileURL(
+            relativePath: "sky/\(name).\(ext)") {
+            return url
+        }
         if let url = Bundle.main.url(
             forResource: name, withExtension: ext) {
             return url
@@ -1554,6 +1600,7 @@ final class CityEnvironmentController {
         guard var ibl = sceneRoot.components[
             ImageBasedLightComponent.self] else { return }
         let exponent = atmosphere.iblExponent
+            * VelvetPackStore.config.sky.exposure
         guard force || abs(exponent - lastIBLExponent) > 0.015
         else { return }
         lastIBLExponent = exponent

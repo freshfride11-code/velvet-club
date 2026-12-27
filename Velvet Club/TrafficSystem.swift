@@ -32,7 +32,7 @@ final class TrafficSystem {
 
     private struct Car {
         var entity: Entity
-        var wheels: [(entity: Entity, base: simd_quatf)] = []
+        var wheels: [AssetLoader.WheelRig] = []
         var brakeLights: [ModelEntity] = []
         var headlight: Entity?
         var kind: String
@@ -160,8 +160,8 @@ final class TrafficSystem {
                    cruise: 9.8, length: 4.65, wheelRadius: 0.35),
         MovingSpec(kind: "van-luxury", direction: 1, x: -148,
                    cruise: 7.8, length: 5.40, wheelRadius: 0.38),
-        MovingSpec(kind: "coupe-classic", direction: 1, x: 148,
-                   cruise: 8.8, length: 4.60, wheelRadius: 0.34),
+        MovingSpec(kind: "luxury-sedan", direction: 1, x: 148,
+                   cruise: 8.8, length: 5.10, wheelRadius: 0.355),
         MovingSpec(kind: "gwagon", direction: -1, x: 188,
                    cruise: 8.2, length: 5.20, wheelRadius: 0.42),
         MovingSpec(kind: "van-luxury", direction: -1, x: -188,
@@ -195,6 +195,10 @@ final class TrafficSystem {
             guard generation == loadGeneration,
                   shouldContinue() else { break }
             let spec = order[nextMovingIndex]
+            if VelvetPackStore.isBannedCar(spec.kind) {
+                nextMovingIndex += 1
+                continue
+            }
             breadcrumb("Street traffic "
                 + "\(nextMovingIndex + 1)/\(order.count): "
                 + "traffic-\(spec.kind).usdz")
@@ -291,7 +295,7 @@ final class TrafficSystem {
             ("supercar", 124.0, 5.25, 0, 4.70),
             ("convertible-luxury", 156.0, 5.25, 0, 4.65),
             ("taxi", -168.0, 5.25, 0, 4.95),
-            ("coupe-classic", 124.0, 15.75, .pi, 4.60),
+            ("coupe", 124.0, 15.75, .pi, 4.65),
             ("luxury-sedan", 156.0, 15.75, .pi, 5.10),
             ("luxury-suv", -172.0, 15.75, .pi, 5.20)
         ]
@@ -300,6 +304,10 @@ final class TrafficSystem {
             guard generation == loadGeneration,
                   shouldContinue() else { break }
             let spot = spots[nextParkedIndex]
+            if VelvetPackStore.isBannedCar(spot.0) {
+                nextParkedIndex += 1
+                continue
+            }
             breadcrumb("Street parked "
                 + "\(nextParkedIndex + 1)/\(spots.count): "
                 + "traffic-\(spot.0).usdz")
@@ -341,16 +349,7 @@ final class TrafficSystem {
     }
 
     private func collectWheels(in root: Entity, into car: inout Car) {
-        func walk(_ entity: Entity) {
-            if entity.name == "TrafficWheelFL"
-                || entity.name == "TrafficWheelFR"
-                || entity.name == "TrafficWheelRL"
-                || entity.name == "TrafficWheelRR" {
-                car.wheels.append((entity, entity.orientation))
-            }
-            for child in entity.children { walk(child) }
-        }
-        walk(root)
+        car.wheels = AssetLoader.collectWheelRigs(in: root)
     }
 
     /// Headlight point light at the nose plus brake light
@@ -604,16 +603,10 @@ final class TrafficSystem {
             let radius = max(car.wheelRadius, 0.05)
             car.wheelSpin -= car.speed / radius * dt
             if !car.wheelSpin.isFinite { car.wheelSpin = 0 }
-            let axle = VelvetPackStore.config.car.wheelAxle
-            let spin = simd_quatf(
-                angle: car.wheelSpin
-                    * VelvetPackStore.config.car.wheelRollSign,
-                axis: simd_normalize(SIMD3<Float>(
-                    axle.count > 0 ? axle[0] : 0,
-                    axle.count > 1 ? axle[1] : 0,
-                    axle.count > 2 ? axle[2] : 1)))
+            let rollAngle = car.wheelSpin
+                * VelvetPackStore.config.car.wheelRollSign
             for wheel in car.wheels {
-                wheel.entity.orientation = spin * wheel.base
+                wheel.apply(rollAngle: rollAngle)
             }
 
             if let head = car.headlight {
@@ -648,7 +641,7 @@ final class TrafficSystem {
 
     private struct CrossCar {
         var entity: Entity
-        var wheels: [(entity: Entity, base: simd_quatf, isFront: Bool)] = []
+        var wheels: [AssetLoader.WheelRig] = []
         var wheelSpin: Float = 0
         var x: Float
         var z: Float
@@ -684,15 +677,7 @@ final class TrafficSystem {
                 let holder = Entity()
                 holder.name = "crossTraffic_\(index)"
                 holder.addChild(model)
-                var crossWheels: [(entity: Entity, base: simd_quatf, isFront: Bool)] = []
-                @MainActor func collect(_ e: Entity) {
-                    if e.name.hasPrefix("TrafficWheel") {
-                        crossWheels.append((e, e.orientation,
-                            e.name.hasSuffix("FL") || e.name.hasSuffix("FR")))
-                    }
-                    for c in e.children { collect(c) }
-                }
-                collect(holder)
+                let crossWheels = AssetLoader.collectWheelRigs(in: holder)
                 holder.position = SIMD3<Float>(spec.x, 0, spec.z)
                 holder.orientation = simd_quatf(
                     angle: spec.dir > 0 ? -.pi / 2 : .pi / 2,
@@ -779,23 +764,12 @@ final class TrafficSystem {
             // pair steers into the intersection approach.
             car.wheelSpin -= car.speed / 0.35 * dt
             if !car.wheelSpin.isFinite { car.wheelSpin = 0 }
-            let axle = VelvetPackStore.config.car.wheelAxle
-            let spin = simd_quatf(
-                angle: car.wheelSpin
-                    * VelvetPackStore.config.car.wheelRollSign,
-                axis: simd_normalize(SIMD3<Float>(
-                    axle.count > 0 ? axle[0] : 0,
-                    axle.count > 1 ? axle[1] : 0,
-                    axle.count > 2 ? axle[2] : 1)))
+            let rollAngle = car.wheelSpin
+                * VelvetPackStore.config.car.wheelRollSign
             let steerAngle: Float = car.speed > 0.5 && !nsGreen ? 0.12 : 0
             for wheel in car.wheels {
-                if wheel.isFront {
-                    let steer = simd_quatf(angle: steerAngle,
-                                           axis: SIMD3<Float>(0, 1, 0))
-                    wheel.entity.orientation = steer * spin * wheel.base
-                } else {
-                    wheel.entity.orientation = spin * wheel.base
-                }
+                wheel.apply(rollAngle: rollAngle,
+                            steerAngle: steerAngle)
             }
 
             let dist = simd_distance(

@@ -269,8 +269,7 @@ final class PlayerCarSystem {
     private var displayCars: [(kind: PlayerCarKind,
                                entity: Entity)] = []
     private var ownedEntity: Entity?
-    private var wheels: [(entity: Entity, base: simd_quatf,
-                          isFront: Bool)] = []
+    private var wheels: [AssetLoader.WheelRig] = []
     private var brakeLights: [ModelEntity] = []
     private var headlight: Entity?
     private var headlightDiscs: [ModelEntity] = []
@@ -466,19 +465,7 @@ final class PlayerCarSystem {
     }
 
     private func collectWheels(in root: Entity) {
-        func walk(_ entity: Entity) {
-            if entity.name == "TrafficWheelFL"
-                || entity.name == "TrafficWheelFR"
-                || entity.name == "TrafficWheelRL"
-                || entity.name == "TrafficWheelRR" {
-                wheels.append((
-                    entity, entity.orientation,
-                    entity.name == "TrafficWheelFL"
-                        || entity.name == "TrafficWheelFR"))
-            }
-            for child in entity.children { walk(child) }
-        }
-        walk(root)
+        wheels = AssetLoader.collectWheelRigs(in: root)
     }
 
     /// Headlight spotlight at the nose, glowing discs
@@ -905,24 +892,11 @@ final class PlayerCarSystem {
     /// spin on the inside, same axle contract traffic
     /// uses.
     private func syncWheels() {
-        let axle = VelvetPackStore.config.car.wheelAxle
-        let spin = simd_quatf(
-            angle: wheelSpin
-                * VelvetPackStore.config.car.wheelRollSign,
-            axis: simd_normalize(SIMD3<Float>(
-                axle.count > 0 ? axle[0] : 0,
-                axle.count > 1 ? axle[1] : 0,
-                axle.count > 2 ? axle[2] : 1)))
+        let rollAngle = wheelSpin
+            * VelvetPackStore.config.car.wheelRollSign
         for wheel in wheels {
-            if wheel.isFront {
-                let steer = simd_quatf(
-                    angle: -steeringAngle,
-                    axis: SIMD3<Float>(0, 1, 0))
-                wheel.entity.orientation = steer
-                    * spin * wheel.base
-            } else {
-                wheel.entity.orientation = spin * wheel.base
-            }
+            wheel.apply(rollAngle: rollAngle,
+                        steerAngle: -steeringAngle)
         }
     }
 

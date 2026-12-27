@@ -159,35 +159,50 @@ enum VelvetPackStore {
             var saturation: Float = 1.28
             var horizonWarmth: Float = 0.18
             var gradientSharpness: Float = 1.65
-            var cloudOpacity: Float = 1
-            var cloudHeightScale: Float = 0.52
-            var cloudSpeedScale: Float = 0.72
-            var cloudScale: Float = 1.18
-            var sunHaloScale: Float = 1.25
-            var godRayOpacity: Float = 0.20
-            var sunIntensity: Float = 1
-            var exposure: Float = 1
+            var cloudOpacity: Float = 0.55
+            var cloudHeightScale: Float = 1
+            var cloudMinHeight: Float = 108
+            var cloudSpeedScale: Float = 0.55
+            var cloudScale: Float = 0.72
+            var sunHaloScale: Float = 1.35
+            var godRayOpacity: Float = 0.28
+            var sunIntensity: Float = 0.82
+            var exposure: Float = 0.78
+            var preferredHour: Float = 18.05
+            var ambientScale: Float = 0.58
+            var skyFillScale: Float = 0.42
+            var sunWarmth: Float = 0.72
+            var neonScale: Float = 1.3
 
             init() {}
             init(from decoder: Decoder) throws {
                 let c = try decoder.container(keyedBy: CodingKeys.self)
-                saturation = velvetClamp(c.velvetValue(Float.self, forKey: .saturation, default: 1.28), 0, 4)
-                horizonWarmth = velvetClamp(c.velvetValue(Float.self, forKey: .horizonWarmth, default: 0.18), -1, 1)
-                gradientSharpness = velvetClamp(c.velvetValue(Float.self, forKey: .gradientSharpness, default: 1.65), 0.1, 8)
-                cloudOpacity = velvetClamp(c.velvetValue(Float.self, forKey: .cloudOpacity, default: 1), 0, 1)
-                cloudHeightScale = velvetClamp(c.velvetValue(Float.self, forKey: .cloudHeightScale, default: 0.52), 0, 8)
-                cloudSpeedScale = velvetClamp(c.velvetValue(Float.self, forKey: .cloudSpeedScale, default: 0.72), 0, 8)
-                cloudScale = velvetClamp(c.velvetValue(Float.self, forKey: .cloudScale, default: 1.18), 0, 8)
-                sunHaloScale = velvetClamp(c.velvetValue(Float.self, forKey: .sunHaloScale, default: 1.25), 0, 8)
-                godRayOpacity = velvetClamp(c.velvetValue(Float.self, forKey: .godRayOpacity, default: 0.20), 0, 1)
-                sunIntensity = velvetClamp(c.velvetValue(Float.self, forKey: .sunIntensity, default: 1), 0, 8)
-                exposure = velvetClamp(c.velvetValue(Float.self, forKey: .exposure, default: 1), 0, 4)
+                let d = Sky()
+                saturation = velvetClamp(c.velvetValue(Float.self, forKey: .saturation, default: d.saturation), 0, 4)
+                horizonWarmth = velvetClamp(c.velvetValue(Float.self, forKey: .horizonWarmth, default: d.horizonWarmth), -1, 1)
+                gradientSharpness = velvetClamp(c.velvetValue(Float.self, forKey: .gradientSharpness, default: d.gradientSharpness), 0.1, 8)
+                cloudOpacity = velvetClamp(c.velvetValue(Float.self, forKey: .cloudOpacity, default: d.cloudOpacity), 0, 1)
+                cloudHeightScale = velvetClamp(c.velvetValue(Float.self, forKey: .cloudHeightScale, default: d.cloudHeightScale), 0, 8)
+                cloudMinHeight = velvetClamp(c.velvetValue(Float.self, forKey: .cloudMinHeight, default: d.cloudMinHeight), 0, 240)
+                cloudSpeedScale = velvetClamp(c.velvetValue(Float.self, forKey: .cloudSpeedScale, default: d.cloudSpeedScale), 0, 8)
+                cloudScale = velvetClamp(c.velvetValue(Float.self, forKey: .cloudScale, default: d.cloudScale), 0, 8)
+                sunHaloScale = velvetClamp(c.velvetValue(Float.self, forKey: .sunHaloScale, default: d.sunHaloScale), 0, 8)
+                godRayOpacity = velvetClamp(c.velvetValue(Float.self, forKey: .godRayOpacity, default: d.godRayOpacity), 0, 1)
+                sunIntensity = velvetClamp(c.velvetValue(Float.self, forKey: .sunIntensity, default: d.sunIntensity), 0, 8)
+                exposure = velvetClamp(c.velvetValue(Float.self, forKey: .exposure, default: d.exposure), 0, 4)
+                preferredHour = velvetClamp(c.velvetValue(Float.self, forKey: .preferredHour, default: d.preferredHour), 0, 23.99)
+                ambientScale = velvetClamp(c.velvetValue(Float.self, forKey: .ambientScale, default: d.ambientScale), 0, 4)
+                skyFillScale = velvetClamp(c.velvetValue(Float.self, forKey: .skyFillScale, default: d.skyFillScale), 0, 4)
+                sunWarmth = velvetClamp(c.velvetValue(Float.self, forKey: .sunWarmth, default: d.sunWarmth), 0, 1)
+                neonScale = velvetClamp(c.velvetValue(Float.self, forKey: .neonScale, default: d.neonScale), 0, 4)
             }
             enum CodingKeys: String, CodingKey {
                 case saturation, horizonWarmth, gradientSharpness
-                case cloudOpacity, cloudHeightScale, cloudSpeedScale
-                case cloudScale, sunHaloScale, godRayOpacity
-                case sunIntensity, exposure
+                case cloudOpacity, cloudHeightScale, cloudMinHeight
+                case cloudSpeedScale, cloudScale, sunHaloScale
+                case godRayOpacity, sunIntensity, exposure
+                case preferredHour, ambientScale, skyFillScale
+                case sunWarmth, neonScale
             }
         }
 
@@ -208,6 +223,11 @@ enum VelvetPackStore {
             var groundOffset: Float = 0
             var wheelRollSign: Float = -1
             var wheelAxle: [Float] = [0, 0, 1]
+            // Permanent user ban: white classic coupe with
+            // red oval tail lights. Pack lists add to this;
+            // code default keeps it out even with no pack.
+            var bannedKinds: [String] = ["coupe-classic"]
+            var bannedAssets: [String] = ["traffic-coupe-classic"]
 
             init() {}
             init(from decoder: Decoder) throws {
@@ -229,6 +249,8 @@ enum VelvetPackStore {
                 groundOffset = velvetFinite(c.velvetValue(Float.self, forKey: .groundOffset, default: d.groundOffset), fallback: 0)
                 wheelRollSign = c.velvetValue(Float.self, forKey: .wheelRollSign, default: d.wheelRollSign) < 0 ? -1 : 1
                 wheelAxle = velvetVec3(c.velvetValue([Float].self, forKey: .wheelAxle, default: d.wheelAxle), fallback: d.wheelAxle)
+                bannedKinds = Array(Set(d.bannedKinds + c.velvetValue([String].self, forKey: .bannedKinds, default: []))).sorted()
+                bannedAssets = Array(Set(d.bannedAssets + c.velvetValue([String].self, forKey: .bannedAssets, default: []))).sorted()
             }
             enum CodingKeys: String, CodingKey {
                 case paintTint, paintRoughness, paintMetallic
@@ -236,7 +258,7 @@ enum VelvetPackStore {
                 case glassOpacity, glassRoughness, tireTint
                 case tireRoughness, rimTint, rimRoughness
                 case rimMetallic, groundOffset, wheelRollSign
-                case wheelAxle
+                case wheelAxle, bannedKinds, bannedAssets
             }
         }
 
@@ -623,6 +645,21 @@ enum VelvetPackStore {
     // MARK: - State
 
     private(set) static var config = Config()
+
+    /// Normalised ban check for a car kind or asset name.
+    /// Accepts "coupe-classic", "traffic-coupe-classic"
+    /// and "traffic-coupe-classic.usdz" alike.
+    static func isBannedCar(_ name: String) -> Bool {
+        func norm(_ value: String) -> String {
+            var v = value.lowercased()
+            if v.hasSuffix(".usdz") { v = String(v.dropLast(5)) }
+            if v.hasPrefix("traffic-") { v = String(v.dropFirst(8)) }
+            return v
+        }
+        let target = norm(name)
+        let banned = config.car.bannedKinds + config.car.bannedAssets
+        return banned.contains { norm($0) == target }
+    }
     private(set) static var generation = 0
     private(set) static var activePacks: [PackInfo] = []
     private(set) static var installedPacks: [PackInfo] = []
