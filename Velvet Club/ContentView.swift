@@ -15,6 +15,7 @@ import UIKit
 
 struct ContentView: View {
     @StateObject private var viewModel = GameViewModel()
+    @StateObject private var packDownloader = CloudflarePackDownloader()
     @State private var lastDragLocation: CGPoint?
     @State private var activeSheet: ActiveSheet?
     @State private var cityMapExpanded = false
@@ -60,6 +61,7 @@ struct ContentView: View {
                 cityMenuOverlay
             }
             loadingOverlay
+            PackDownloadOverlay(downloader: packDownloader)
             PlaceFadeOverlay(
                 opacity: viewModel.placeFadeOpacity,
                 label: viewModel.placeFadeLabel)
@@ -109,6 +111,7 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            packDownloader.startOnLaunch()
             // Pre-game creator: first launch opens the
             // creator before free play. Apply marks it done.
             if !creatorDone {
