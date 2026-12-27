@@ -1400,7 +1400,7 @@ enum VenueBuilder {
                     at: SIMD3<Float>(
                         fx - origin.x, 0, fz - origin.z),
                     yaw: Float(VelvetPackStore.number(
-                        "ferris.yaw", -Float.pi / 2)),
+                        "ferris.yaw", -Double.pi / 2)),
                     fitFootprint: SIMD2<Float>(fit, fit),
                     replacing: [])
             }
