@@ -54,7 +54,7 @@ final class HDProceduralPBRBank {
 
     private init() {}
 
-    static var cacheDirectory: URL {
+    nonisolated static var cacheDirectory: URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         return base.appendingPathComponent("VelvetHDPacks/textures", isDirectory: true)
@@ -104,7 +104,7 @@ final class HDProceduralPBRBank {
         return total
     }
 
-    static func fileURL(for kind: HDTextureKind) -> URL {
+    nonisolated static func fileURL(for kind: HDTextureKind) -> URL {
         cacheDirectory.appendingPathComponent("\(kind.rawValue).png")
     }
 
