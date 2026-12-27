@@ -179,7 +179,7 @@ struct GraphicsSettingsView: View {
                     .foregroundStyle(.white.opacity(0.62))
             }
 
-            ForEach(GraphicsEffect.allCases) { effect in
+            ForEach(GraphicsEffect.allCases, id: \.id) { effect in
                 let isOn = viewModel.graphicsQuality.isEnabled(effect)
                 HStack(spacing: 12) {
                     Image(systemName: effect.symbol)
