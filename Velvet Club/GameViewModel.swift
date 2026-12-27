@@ -3628,6 +3628,7 @@ extension GameViewModel {
     /// appearance. Safe before assets load: the capsule is
     /// tinted, and the USDZ player is tinted on install.
     func applyAppearanceTint() {
+        playerRig.root.scale = appearance.bodyScale
         AppearanceTint.apply(
             appearance, to: playerRig.root,
             originalMaterials: &tintOriginalMaterials,
@@ -4376,6 +4377,14 @@ extension GameViewModel {
     func playUITap() {
         cityAudio.playSFX(.uiTap, volume: 0.55)
         Haptics.tap()
+    }
+
+    /// Pop for a newly appeared Enter prompt: louder UI
+    /// pop plus a firmer haptic so the prompt is felt
+    /// as well as seen and heard.
+    func playUIPop() {
+        cityAudio.playSFX(.uiTap, volume: 0.72)
+        Haptics.medium()
     }
 
     func playUIClose() {

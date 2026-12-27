@@ -19,13 +19,13 @@ struct ContentView: View {
     @State private var activeSheet: ActiveSheet?
     @State private var cityMapExpanded = false
     @State private var showCityMenu = false
-    @State private var socialDockExpanded = false
     @State private var npcQuickExpanded = false
+    @AppStorage("vc.creator.done") private var creatorDone = false
 
     /// One sheet slot for chat, creator, shop, wallet,
     /// decor and jobs, so sheets never fight over presentation.
     enum ActiveSheet: Identifiable {
-        case chat, creator, shop, wallet, dealership, bag, decor, hdPacks
+        case chat, creator, shop, wallet, dealership, bag, decor
         case job(JobKind)
         case venue(String)
 
@@ -38,7 +38,6 @@ struct ContentView: View {
             case .dealership: return "dealership"
             case .bag: return "bag"
             case .decor: return "decor"
-            case .hdPacks: return "hdPacks"
             case .job(let kind): return "job-\(kind.rawValue)"
             case .venue(let id): return "venue-\(id)"
             }
@@ -51,10 +50,8 @@ struct ContentView: View {
             clubVignette
             cameraDragLayer
             hud
-            cityClockCorner
             jobBanner
             cityToastBanner
-            minimapCorner
             controls
             npcSpeechOverlay
             emotionBannerOverlay
@@ -87,7 +84,9 @@ struct ContentView: View {
             case .chat:
                 return AnyView(ChatSheetView(viewModel: viewModel))
             case .creator:
-                return AnyView(CreatorSheetView(viewModel: viewModel))
+                return AnyView(CreatorSheetView(
+                    viewModel: viewModel,
+                    onApply: { creatorDone = true }))
             case .shop:
                 return AnyView(ShopSheetView(viewModel: viewModel))
             case .wallet:
@@ -98,8 +97,6 @@ struct ContentView: View {
                 return AnyView(BagSheetView(viewModel: viewModel))
             case .decor:
                 return AnyView(ApartmentDecorSheet(viewModel: viewModel))
-            case .hdPacks:
-                return AnyView(HDResourcePacksSheetView(viewModel: viewModel))
             case .job(let kind):
                 return AnyView(JobSheetView(
                     viewModel: viewModel, kind: kind))
@@ -109,6 +106,16 @@ struct ContentView: View {
                         viewModel: viewModel, venue: venue))
                 }
                 return AnyView(BagSheetView(viewModel: viewModel))
+            }
+        }
+        .onAppear {
+            // Pre-game creator: first launch opens the
+            // creator before free play. Apply marks it done.
+            if !creatorDone {
+                DispatchQueue.main.asyncAfter(
+                    deadline: .now() + 0.6) {
+                    activeSheet = .creator
+                }
             }
         }
         .onChange(of: viewModel.showChat) { _, showing in
@@ -178,34 +185,13 @@ struct ContentView: View {
     // MARK: - HUD
 
     private var hud: some View {
-        VStack {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 6) {
-                    CityStatusPill(viewModel: viewModel) {
-                        viewModel.playUITap()
-                        activeSheet = .wallet
-                    }
-                    SimsNeedsWidget(viewModel: viewModel)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 8) {
-                    CityMenuButton {
-                        if showCityMenu {
-                            viewModel.playUIClose()
-                        } else {
-                            viewModel.playUITap()
-                        }
-                        showCityMenu.toggle()
-                    }
-                    if viewModel.showDebugHUD {
-                        debugReadout
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            Spacer()
-        }
+        EagleHUD(viewModel: viewModel,
+            onWallet: { activeSheet = .wallet },
+            onMenu: { showCityMenu.toggle() },
+            onChat: { viewModel.openChat() },
+            onCreator: { activeSheet = .creator },
+            onMap: { cityMapExpanded = true },
+            onShop: { activeSheet = .shop })
     }
 
     private var emotionBannerOverlay: some View {
@@ -292,10 +278,6 @@ struct ContentView: View {
                 onCars: {
                     showCityMenu = false
                     activeSheet = .dealership
-                },
-                onHDPacks: {
-                    showCityMenu = false
-                    activeSheet = .hdPacks
                 },
                 onClose: { showCityMenu = false }
             )
@@ -455,11 +437,6 @@ struct ContentView: View {
                     expanded: $npcQuickExpanded,
                     onOpenChat: { viewModel.openChat() })
                 contextualActionButton
-                CitySocialDock(
-                    expanded: $socialDockExpanded,
-                    onDance: { viewModel.startDance() },
-                    onEmote: { viewModel.startEmote() },
-                    onChat: { viewModel.openChat() })
             }
             .padding(.trailing, 20)
             .padding(.bottom, 16)
@@ -472,9 +449,8 @@ struct ContentView: View {
     @ViewBuilder
     private var contextualActionButton: some View {
         if !viewModel.nearbyDoorLabel.isEmpty {
-            actionButton(title: viewModel.nearbyDoorLabel,
-                         symbol: "arrow.right.circle.fill",
-                         width: 170) {
+            enterButton(title: viewModel.nearbyDoorLabel,
+                        symbol: "arrow.right.circle.fill") {
                 viewModel.enterNearbyDoor()
             }
         } else if !viewModel.nearbyDeliveryLabel.isEmpty {
@@ -485,15 +461,13 @@ struct ContentView: View {
             }
         } else if !viewModel.nearbyVenuePrompt.isEmpty,
                   let venue = viewModel.activeVenueSpot {
-            actionButton(title: viewModel.nearbyVenuePrompt,
-                         symbol: "fork.knife",
-                         width: 170) {
+            enterButton(title: viewModel.nearbyVenuePrompt,
+                        symbol: "fork.knife") {
                 activeSheet = .venue(venue.id)
             }
         } else if !viewModel.nearbyCarLabel.isEmpty {
-            actionButton(title: viewModel.nearbyCarLabel,
-                         symbol: "car.fill",
-                         width: 170) {
+            enterButton(title: viewModel.nearbyCarLabel,
+                        symbol: "car.fill") {
                 viewModel.enterCar()
             }
         } else if let kind = viewModel.nearbyShowroomKind {
@@ -642,6 +616,17 @@ struct ContentView: View {
         case .bartender: return "Job: Bartender"
         case .bottleService: return "Job: Bottle service"
         }
+    }
+
+    /// Enter prompts pop in with the Velvet rose/gold
+    /// theme, a pop sound and a haptic tap on appear.
+    /// The title id retriggers the pop for each new venue.
+    private func enterButton(title: String, symbol: String,
+                             action: @escaping () -> Void) -> some View {
+        AnimatedEnterButton(title: title, symbol: symbol,
+                            onAppear: { viewModel.playUIPop() },
+                            action: action)
+            .id(title)
     }
 
     private func actionButton(title: String, symbol: String,
@@ -801,5 +786,69 @@ private struct HoldButton: View {
                     onHeld(false)
                 }
         )
+    }
+}
+
+/// Theme-coloured Enter prompt. Springs in from a small
+/// offset with a soft repeating glow pulse so a new door
+/// prompt is impossible to miss, then settles still enough
+/// to tap. Sound and haptic fire once on appear.
+private struct AnimatedEnterButton: View {
+    let title: String
+    let symbol: String
+    let onAppear: () -> Void
+    let action: () -> Void
+    @State private var appeared = false
+    @State private var pulsing = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(Color.white.opacity(0.22))
+                    .clipShape(Circle())
+                Text(title)
+                    .font(.system(size: 14, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+            .padding(.horizontal, 12)
+            .frame(minWidth: 178, minHeight: 46, maxHeight: 46)
+            .background(
+                LinearGradient(
+                    colors: [HUDTheme.rose,
+                             Color(red: 0.62, green: 0.16, blue: 0.72),
+                             HUDTheme.gold],
+                    startPoint: .leading, endPoint: .trailing))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(Color.white.opacity(0.55), lineWidth: 1.25))
+            .shadow(color: HUDTheme.rose.opacity(pulsing ? 0.75 : 0.35),
+                    radius: pulsing ? 14 : 7, y: 3)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .scaleEffect(appeared ? (pulsing ? 1.03 : 1.0) : 0.72)
+        .opacity(appeared ? 1 : 0)
+        .offset(y: appeared ? 0 : 14)
+        .onAppear {
+            onAppear()
+            withAnimation(.spring(response: 0.38,
+                                  dampingFraction: 0.62)) {
+                appeared = true
+            }
+            withAnimation(.easeInOut(duration: 0.85)
+                .repeatForever(autoreverses: true)
+                .delay(0.38)) {
+                pulsing = true
+            }
+        }
     }
 }
