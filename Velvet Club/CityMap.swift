@@ -25,12 +25,13 @@ enum CityDistrict: String, Sendable, CaseIterable {
     case southRing
     case beachfront
     case downtown
+    case airport
 
     var displayName: String {
         switch self {
         case .boulevard: return "Velvet Strip"
         case .diningRow: return "Dining Plaza"
-        case .stadium: return "Velvet Arena"
+        case .stadium: return "Velvet Arena & Venues"
         case .plaza: return "Palms Bayfront Plaza"
         case .motorRow: return "Motor Row"
         case .styleDistrict: return "Style District"
@@ -38,6 +39,7 @@ enum CityDistrict: String, Sendable, CaseIterable {
         case .southRing: return "Ocean Drive"
         case .beachfront: return "Beachfront"
         case .downtown: return "Downtown"
+        case .airport: return "Velvet Airport (VLVT)"
         }
     }
 }
@@ -57,6 +59,8 @@ enum CityPinKind: String, Sendable {
     case fastFood
     case plaza
     case beach
+    case airport
+    case venue
 }
 
 struct CityVenueSpot: Sendable, Identifiable {
@@ -209,7 +213,13 @@ enum CityMap {
         CityPin(id: "plaza", name: "Bayfront",
                 position: SIMD3<Float>(-19, 0, 56), kind: .plaza),
         CityPin(id: "beach", name: "Beach",
-                position: SIMD3<Float>(0, 0, 176), kind: .beach)
+                position: SIMD3<Float>(0, 0, 176), kind: .beach),
+        CityPin(id: "airport", name: "Velvet Airport",
+                position: SIMD3<Float>(-60, 0, -196), kind: .airport),
+        CityPin(id: "symphony", name: "Symphony Hall",
+                position: SIMD3<Float>(142, 0, -138), kind: .venue),
+        CityPin(id: "playhouse", name: "Lumiere Playhouse",
+                position: SIMD3<Float>(142, 0, -68), kind: .venue)
     ]
 
     static let signposts: [CitySignpost] = [
@@ -481,6 +491,7 @@ enum CityMap {
     static func district(at position: SIMD3<Float>) -> CityDistrict {
         if position.z >= 156 { return .beachfront }
         if position.z > 136 { return .southRing }
+        if position.z < -172 && position.x < 148 { return .airport }
         if position.z < -150 { return .northRing }
         if position.x > 148 && position.z < -60 { return .stadium }
         if diningCourt.contains(x: position.x, z: position.z)
