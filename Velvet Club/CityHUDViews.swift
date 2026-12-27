@@ -130,10 +130,11 @@ enum HUDTheme {
 struct CityMinimapView: View {
     @ObservedObject var viewModel: GameViewModel
     var expanded: Bool
+    var compactSide: CGFloat = 112
     var onTap: () -> Void
 
     var body: some View {
-        let side: CGFloat = expanded ? 280 : 112
+        let side: CGFloat = expanded ? 280 : compactSide
         ZStack(alignment: .top) {
             RoundedRectangle(cornerRadius: expanded ? 14 : 10)
                 .fill(expanded ? HUDTheme.panelFill : Color.black.opacity(0.18))
@@ -395,7 +396,6 @@ struct CityMenuPanel: View {
     var onBag: () -> Void
     var onWallet: () -> Void
     var onCars: () -> Void
-    var onGraphics: () -> Void = {}
     var onClose: () -> Void
 
     var body: some View {
@@ -457,8 +457,6 @@ struct CityMenuPanel: View {
                         }
                     }
                     menuSection("DISPLAY & AUDIO") {
-                        menuRow("Graphics", "sparkles.rectangle.stack.fill", onGraphics)
-
                         Button {
                             viewModel.toggleAudioMute()
                         } label: {
@@ -571,80 +569,6 @@ struct CityMenuPanel: View {
             RoundedRectangle(cornerRadius: 9)
                 .stroke(Color.white.opacity(0.08), lineWidth: 1)
         )
-    }
-}
-
-/// Compact Dance / Emote / Chat dock styled as crisp
-/// mobile game action tiles rather than pale circles.
-struct CitySocialDock: View {
-    @Binding var expanded: Bool
-    var onDance: () -> Void
-    var onEmote: () -> Void
-    var onChat: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            if expanded {
-                socialTile("Dance", "music.note", onDance)
-                socialTile("Emote", "heart.fill", onEmote)
-                socialTile("Chat", "bubble.left.fill", onChat)
-            }
-            Button {
-                withAnimation(.easeOut(duration: 0.16)) {
-                    expanded.toggle()
-                }
-            } label: {
-                VStack(spacing: 2) {
-                    Image(systemName: expanded ? "xmark" : "person.2.fill")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(expanded ? Color.white : HUDTheme.gold)
-                    if !expanded {
-                        Text("SOCIAL")
-                            .font(.system(size: 8, weight: .heavy, design: .rounded))
-                            .tracking(0.4)
-                            .foregroundStyle(.white.opacity(0.85))
-                    }
-                }
-                .frame(width: 48, height: 48)
-                .background(HUDTheme.panelFill)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(
-                            expanded ? HUDTheme.rose : HUDTheme.borderGold,
-                            lineWidth: 1.25)
-                )
-                .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(expanded ? "Close social" : "Social")
-        }
-    }
-
-    private func socialTile(_ title: String, _ symbol: String,
-                            _ action: @escaping () -> Void)
-        -> some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
-                Text(title.uppercased())
-                    .font(.system(size: 8, weight: .heavy, design: .rounded))
-                    .tracking(0.3)
-                    .foregroundStyle(Color.white.opacity(0.82))
-            }
-            .frame(width: 48, height: 48)
-            .background(HUDTheme.surfaceFill)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(HUDTheme.border, lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
     }
 }
 
@@ -823,18 +747,18 @@ struct EagleHUD: View {
         .frame(width:42,height:42).overlay(Circle().stroke(HUDTheme.rose,lineWidth:2))
        VStack(alignment:.leading,spacing:1){
         Text(name).font(.system(size:15,weight:.bold)).foregroundStyle(.white)
-        Text("Lv. \(level)").font(.system(size:11,weight:.semibold)).foregroundStyle(.white.opacity(0.85))
-        Capsule().fill(.white.opacity(0.25)).frame(width:82,height:4)
+        Text("Lv. \(level)").font(.system(size:11,weight:.semibold)).foregroundStyle(.white.opacity(.85))
+        Capsule().fill(.white.opacity(.25)).frame(width:82,height:4)
          .overlay(alignment:.leading){Capsule().fill(HUDTheme.rose).frame(width:82*CGFloat(min(100,max(0,viewModel.mood)))/100,height:4)}
        }
       }
       Text("Main Quest").font(.system(size:13,weight:.bold)).foregroundStyle(.white).padding(.top,4)
       Label(viewModel.jobBanner.isEmpty ? "Meet Mia at Velvet Club" : viewModel.jobBanner,systemImage:"diamond.fill")
        .font(.system(size:11,weight:.semibold)).foregroundStyle(.white).lineLimit(2)
-      Text("0 / 1").font(.system(size:11)).foregroundStyle(.white.opacity(0.85))
+      Text("0 / 1").font(.system(size:11)).foregroundStyle(.white.opacity(.85))
       Label("Social",systemImage:"heart.fill").font(.system(size:12,weight:.bold)).foregroundStyle(.white)
       Text(viewModel.nearestNPCName.isEmpty ? "Reputation: Rising" : "\(viewModel.nearestNPCName) · \(viewModel.nearestStage)")
-       .font(.system(size:11)).foregroundStyle(.white.opacity(0.9))
+       .font(.system(size:11)).foregroundStyle(.white.opacity(.9))
      }
      Spacer()
      VStack(alignment:.trailing,spacing:5){
@@ -846,27 +770,33 @@ struct EagleHUD: View {
        Button(action:onMenu){Image(systemName:"gearshape.fill").foregroundStyle(.white)}
       }.font(.system(size:14)).foregroundStyle(.white).buttonStyle(.plain)
       Text(viewModel.cityClockTime).font(.system(size:14,weight:.bold)).foregroundStyle(.white)
-      Text(viewModel.cityClockPhase).font(.system(size:11)).foregroundStyle(.white.opacity(0.9))
-      Text(viewModel.hudLocationName).font(.system(size:11)).foregroundStyle(.white.opacity(0.9))
+      Text(viewModel.cityClockPhase).font(.system(size:11)).foregroundStyle(.white.opacity(.9))
+      Text(viewModel.hudLocationName).font(.system(size:11)).foregroundStyle(.white.opacity(.9))
      }
     }
     Spacer()
     HStack(alignment:.bottom){
-     VStack(alignment:.leading,spacing:3){
-      CityMinimapView(viewModel:viewModel,expanded:false,onTap:onMap)
-      Text(viewModel.hudLocationName).font(.system(size:12,weight:.bold)).foregroundStyle(.white)
-      Text("Downtown").font(.system(size:10)).foregroundStyle(.white.opacity(0.85))
-     }
      Spacer()
      HStack(spacing:18){
       dock("Phone","iphone",.cyan,onMenu);dock("Camera","camera.fill",.cyan,onMap)
       dock("Social","person.2.fill",.orange,onChat);dock("Outfit","tshirt.fill",.pink,onCreator)
       dock("Map","mappin.circle.fill",.green,onMap);dock("Shop","star.fill",.yellow,onShop)
      }.padding(.bottom,4)
-     Spacer().frame(width:90)
+     Spacer()
     }
    }.padding(.horizontal,14).padding(.top,8).padding(.bottom,8)
-    .shadow(color:.black.opacity(0.75),radius:3,y:1)
+    .shadow(color:.black.opacity(.75),radius:3,y:1)
+   // Minimap sits right of the thumbstick touch area
+   // (148pt wide from x=10), never underneath it, and
+   // clear of the centred dock on landscape phones.
+   VStack(alignment:.leading,spacing:3){
+    CityMinimapView(viewModel:viewModel,expanded:false,compactSide:92,onTap:onMap)
+    Text(viewModel.hudLocationName).font(.system(size:11,weight:.bold)).foregroundStyle(.white).lineLimit(1)
+   }
+   .frame(width:92,alignment:.leading)
+   .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
+   .padding(.leading,164).padding(.bottom,8)
+   .shadow(color:.black.opacity(.75),radius:3,y:1)
   }
  }
  private func dock(_ t:String,_ s:String,_ c:Color,_ a:@escaping()->Void)->some View{
