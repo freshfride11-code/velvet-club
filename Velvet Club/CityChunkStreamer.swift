@@ -59,57 +59,23 @@ final class CityMeshBank {
     let storefront: PhysicallyBasedMaterial
     let redCarpet: PhysicallyBasedMaterial
     let pergola: PhysicallyBasedMaterial
-    let wetPuddle: PhysicallyBasedMaterial
-    let lanternPaper: PhysicallyBasedMaterial
     let haze: UnlitMaterial
 
     init() {
-        var darkAsphalt = Self.texturedPBR(
+        asphalt = Self.texturedPBR(
             colorName: "tex-asphalt-color",
             roughnessName: "tex-asphalt-rough",
             normalName: "tex-asphalt-normal",
-            fallbackColor: UIColor(red: 0.11, green: 0.115, blue: 0.125, alpha: 1),
-            fallbackRoughness: 0.34,
+            fallbackColor: UIColor(red: 0.36, green: 0.37, blue: 0.39, alpha: 1),
+            fallbackRoughness: 0.72,
             metallic: 0.02)
-        darkAsphalt.baseColor.tint = UIColor(red: 0.32, green: 0.33, blue: 0.36, alpha: 1)
-        darkAsphalt.clearcoat = .init(floatLiteral: 0.42)
-        darkAsphalt.clearcoatRoughness = .init(floatLiteral: 0.18)
-        if HDAssetPackManager.shared.isInstalled(.cityRoadsHD) {
-            if let aNorm = HDProceduralPBRBank.shared.texture(for: .wetAsphaltNormal) {
-                darkAsphalt.normal = .init(texture: .init(aNorm))
-            }
-            if let aRough = HDProceduralPBRBank.shared.texture(for: .wetAsphaltRoughness) {
-                darkAsphalt.roughness = .init(scale: 1.0, texture: .init(aRough))
-            }
-        }
-        asphalt = darkAsphalt
-
-        var puddleMat = PhysicallyBasedMaterial()
-        puddleMat.baseColor = .init(tint: UIColor(red: 0.06, green: 0.065, blue: 0.075, alpha: 1))
-        puddleMat.roughness = .init(floatLiteral: 0.04)
-        puddleMat.metallic = .init(floatLiteral: 0.0)
-        puddleMat.specular = .init(floatLiteral: 0.95)
-        puddleMat.clearcoat = .init(floatLiteral: 1.0)
-        puddleMat.clearcoatRoughness = .init(floatLiteral: 0.03)
-        puddleMat.blending = .transparent(opacity: .init(scale: 0.78))
-        wetPuddle = puddleMat
-
-        lanternPaper = Self.emissive(
-            UIColor(red: 1.0, green: 0.74, blue: 0.40, alpha: 1),
-            glow: 1.65)
-
-        var sidewalkMat = Self.texturedPBR(
+        sidewalk = Self.texturedPBR(
             colorName: "tex-sidewalk-color",
             roughnessName: "tex-sidewalk-rough",
             normalName: "tex-sidewalk-normal",
-            fallbackColor: UIColor(red: 0.72, green: 0.71, blue: 0.68, alpha: 1),
-            fallbackRoughness: 0.62,
+            fallbackColor: UIColor(red: 0.85, green: 0.83, blue: 0.79, alpha: 1),
+            fallbackRoughness: 0.74,
             metallic: 0.0)
-        if HDAssetPackManager.shared.isInstalled(.cityRoadsHD),
-           let sNorm = HDProceduralPBRBank.shared.texture(for: .limestoneNormal) {
-            sidewalkMat.normal = .init(texture: .init(sNorm))
-        }
-        sidewalk = sidewalkMat
         facadeWarm = Self.pbr(
             UIColor(red: 0.94, green: 0.86, blue: 0.78, alpha: 1),
             roughness: 0.65, metallic: 0)
@@ -135,15 +101,15 @@ final class CityMeshBank {
             colorName: "tex-grass-color",
             roughnessName: nil,
             normalName: nil,
-            fallbackColor: UIColor(red: 0.14, green: 0.38, blue: 0.16, alpha: 1),
-            fallbackRoughness: 0.84,
+            fallbackColor: UIColor(red: 0.24, green: 0.58, blue: 0.24, alpha: 1),
+            fallbackRoughness: 0.86,
             metallic: 0.0)
         lotPad = Self.pbr(
-            UIColor(red: 0.74, green: 0.73, blue: 0.70, alpha: 1),
-            roughness: 0.76, metallic: 0)
+            UIColor(red: 0.80, green: 0.78, blue: 0.74, alpha: 1),
+            roughness: 0.80, metallic: 0)
         curb = Self.pbr(
-            UIColor(red: 0.82, green: 0.81, blue: 0.78, alpha: 1),
-            roughness: 0.68, metallic: 0)
+            UIColor(red: 0.88, green: 0.87, blue: 0.84, alpha: 1),
+            roughness: 0.74, metallic: 0)
         lanePaint = Self.pbr(
             UIColor(red: 0.96, green: 0.96, blue: 0.94, alpha: 1),
             roughness: 0.56, metallic: 0)
@@ -302,7 +268,8 @@ final class CityMeshBank {
     }
 
     private static func textureURL(named name: String) -> URL? {
-        Bundle.main.url(forResource: name, withExtension: "jpg")
+        VelvetPackStore.textureURL(named: name)
+            ?? Bundle.main.url(forResource: name, withExtension: "jpg")
             ?? Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "AssetsLook")
             ?? Bundle.main.url(forResource: name, withExtension: "png")
             ?? Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "AssetsLook")
@@ -332,7 +299,7 @@ final class CityChunkStreamer {
 
     private var records: [Int: Record] = [:]
     private var pending: [(key: Int, lod: CityChunkLOD, dist: Float)] = []
-    private let bank = CityMeshBank()
+    private var bank = CityMeshBank()
     private var baseGround: Entity?
     private var skylineRoot: Entity?
     private var hazeRoot: Entity?
@@ -379,14 +346,6 @@ final class CityChunkStreamer {
             baseHolder.addChild(seaHorizon)
             root.addChild(baseHolder)
             baseGround = baseHolder
-            let config = GraphicsQualityStore.current
-            WorldSurfaceShaders.applyWaterRipples(
-                to: baseHolder,
-                enabled: config.waterRipples,
-                wakeOrigin: SIMD2<Float>(0, 128),
-                wakeAge: 99,
-                wakeStrength: 0
-            )
         }
         if skylineRoot == nil {
             skylineRoot = makeSkyline()
@@ -403,13 +362,20 @@ final class CityChunkStreamer {
         skyLife.attach(to: root)
     }
 
+    /// Pack applied: rebuild the material bank so pack
+    /// textures load pack-first on the next chunk build.
+    /// Live chunk entities keep the materials they were
+    /// built with until they unload and restream.
+    func reloadPackMaterials() {
+        bank = CityMeshBank()
+    }
+
     func unload() {
         pending.removeAll()
         skyLife.unload()
         for child in Array(root.children) {
             child.removeFromParent()
         }
-        WorldSurfaceShaders.clearCache()
         records.removeAll()
         baseGround = nil
         skylineRoot = nil
@@ -562,10 +528,7 @@ final class CityChunkStreamer {
     private func apply(key: Int, lod: CityChunkLOD) {
         let ix = key / 1000
         let iz = key % 1000
-        if let old = records[key]?.entity {
-            WorldSurfaceShaders.evictCache(under: old)
-            old.removeFromParent()
-        }
+        records[key]?.entity?.removeFromParent()
         if lod == .skyline || lod == .unloaded {
             records[key] = Record(lod: .skyline, entity: nil)
             return
@@ -601,68 +564,7 @@ final class CityChunkStreamer {
         holder.position = origin
         VenueBuilder.buildChunk(
             holder: holder, origin: origin, bank: bank, full: true)
-        let config = GraphicsQualityStore.current
-        WorldSurfaceShaders.applyRoadParallax(to: holder, enabled: config.roadParallaxOcclusion)
-        WorldSurfaceShaders.applyLeafTranslucency(
-            to: holder,
-            enabled: config.leafTranslucency,
-            sunDirection: SIMD3<Float>(0.5, 0.6, 0.6)
-        )
-        WorldSurfaceShaders.applyWaterRipples(
-            to: holder,
-            enabled: config.waterRipples,
-            wakeOrigin: SIMD2<Float>(0, 128),
-            wakeAge: 99,
-            wakeStrength: 0
-        )
         return holder
-    }
-
-    func refreshSurfaceShaders(
-        config: GraphicsQualityConfig,
-        sunDirection: SIMD3<Float>,
-        wakeOrigin: SIMD2<Float>,
-        wakeAge: Float,
-        wakeStrength: Float
-    ) {
-        WorldSurfaceShaders.applyRoadParallax(to: root, enabled: config.roadParallaxOcclusion)
-        WorldSurfaceShaders.applyLeafTranslucency(
-            to: root,
-            enabled: config.leafTranslucency,
-            sunDirection: sunDirection
-        )
-        WorldSurfaceShaders.applyWaterRipples(
-            to: root,
-            enabled: config.waterRipples,
-            wakeOrigin: wakeOrigin,
-            wakeAge: wakeAge,
-            wakeStrength: wakeStrength
-        )
-    }
-
-    func refreshWaterWake(
-        enabled: Bool,
-        wakeOrigin: SIMD2<Float>,
-        wakeAge: Float,
-        wakeStrength: Float
-    ) {
-        guard let baseGround else { return }
-        if enabled {
-            WorldSurfaceShaders.updateWaterWakeUniforms(
-                in: baseGround,
-                wakeOrigin: wakeOrigin,
-                wakeAge: wakeAge,
-                wakeStrength: wakeStrength
-            )
-        } else {
-            WorldSurfaceShaders.applyWaterRipples(
-                to: baseGround,
-                enabled: false,
-                wakeOrigin: wakeOrigin,
-                wakeAge: wakeAge,
-                wakeStrength: wakeStrength
-            )
-        }
     }
 
     /// Long roads split every 6 m so evening asphalt
@@ -995,7 +897,7 @@ final class CityChunkStreamer {
         targetFootprint: SIMD2<Float>? = nil,
         replacing fallbacks: [Entity]
     ) {
-        guard Bundle.main.url(forResource: assetName, withExtension: "usdz") != nil else {
+        guard CityAssetCatalog.shared.exists(assetName) else {
             return
         }
         Task { @MainActor in

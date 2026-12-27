@@ -17,36 +17,58 @@ final class CityAssetCatalog {
 
     static let shared = CityAssetCatalog()
 
-    let allNames: Set<String>
-    let buildings: [String]
-    let skyscrapers: [String]
-    let miamiSkyscrapers: [String]
-    let miamiArtDeco: [String]
-    let miamiVillas: [String]
-    let shops: [String]
-    let landmarks: [String]
-    let villas: [String]
-    let parks: [String]
-    let parkTrees: [String]
-    let parkPalms: [String]
-    let beaches: [String]
-    let harbors: [String]
-    let airports: [String]
-    let campuses: [String]
-    let transits: [String]
-    let props: [String]
-    let interiors: [String]
-    let trafficCars: [String]
-    let seaVessels: [String]
-    let skyCraft: [String]
+    private(set) var allNames: Set<String> = []
+    private(set) var buildings: [String] = []
+    private(set) var skyscrapers: [String] = []
+    private(set) var miamiSkyscrapers: [String] = []
+    private(set) var miamiArtDeco: [String] = []
+    private(set) var miamiVillas: [String] = []
+    private(set) var shops: [String] = []
+    private(set) var landmarks: [String] = []
+    private(set) var villas: [String] = []
+    private(set) var parks: [String] = []
+    private(set) var parkTrees: [String] = []
+    private(set) var parkPalms: [String] = []
+    private(set) var beaches: [String] = []
+    private(set) var harbors: [String] = []
+    private(set) var airports: [String] = []
+    private(set) var campuses: [String] = []
+    private(set) var transits: [String] = []
+    private(set) var props: [String] = []
+    private(set) var interiors: [String] = []
+    private(set) var trafficCars: [String] = []
+    private(set) var seaVessels: [String] = []
+    private(set) var skyCraft: [String] = []
+    /// Pack config district pools, refreshed with the rest.
+    private(set) var districtAssets: [String: [String]] = [:]
+    /// Pack config venue raw value to interior asset name.
+    private(set) var interiorAssets: [String: String] = [:]
 
     private init() {
+        refresh()
+    }
+
+    /// Rebuilds every pool from bundle USDZ plus the
+    /// downloaded pack: pack asset names, district pool
+    /// members and interior overrides all join the index,
+    /// so pack-only buildings, props and interiors stream
+    /// like bundled ones. Call on pack apply; pools are
+    /// read fresh by each chunk/venue build, so live
+    /// chunks keep their picks until they restream.
+    func refresh() {
         var found = Set<String>()
         let rootURLs = Bundle.main.urls(forResourcesWithExtension: "usdz", subdirectory: nil) ?? []
         let subURLs = Bundle.main.urls(forResourcesWithExtension: "usdz", subdirectory: "Assets3D") ?? []
         for url in rootURLs + subURLs {
             found.insert(url.deletingPathExtension().lastPathComponent)
         }
+        found.formUnion(VelvetPackStore.assetNames)
+        districtAssets = VelvetPackStore.config.districtAssets
+        interiorAssets = VelvetPackStore.config.interiorAssets
+        for pool in districtAssets.values {
+            found.formUnion(pool)
+        }
+        found.formUnion(interiorAssets.values)
         allNames = found
 
         let sorted = found.sorted()
@@ -110,8 +132,11 @@ final class CityAssetCatalog {
         skyCraft = sorted.filter { $0.hasPrefix("sky-") }
     }
 
+    /// Pack-aware even before refresh() runs: a pack asset
+    /// counts as present the moment the store sees it.
     func exists(_ name: String) -> Bool {
         allNames.contains(name)
+            || VelvetPackStore.assetNames.contains(name)
     }
 
     /// Deterministic hash pick so the same world lot always gets

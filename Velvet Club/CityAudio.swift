@@ -220,6 +220,19 @@ final class CityAudio: @unchecked Sendable {
         }
     }
 
+    /// Pack applied: rebuild every loop and one-shot pool
+    /// from pack-first files. Volumes, mute and background
+    /// state carry over; loops restart from the top.
+    func reloadPackAudio() {
+        stop()
+        sfxPools.removeAll()
+        loadPlayers()
+        if !backgrounded {
+            startLoops()
+        }
+        applyLoopVolumes()
+    }
+
     func toggleMuted() -> Bool {
         setMuted(!muted)
         return muted
@@ -603,7 +616,13 @@ final class CityAudio: @unchecked Sendable {
         return player
     }
 
+    /// Pack audio first; a pack file AVFoundation cannot
+    /// open falls back to the bundled wav of the same name.
     private static func player(named name: String) -> AVAudioPlayer? {
+        if let url = VelvetPackStore.audioURL(named: name),
+           let player = try? AVAudioPlayer(contentsOf: url) {
+            return player
+        }
         guard let url = Bundle.main.url(forResource: name,
                                         withExtension: "wav")
         else { return nil }

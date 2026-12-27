@@ -1,13 +1,161 @@
+//
+//  VelvetPackStore.swift
+//  Velvet City
+//
+//  Downloaded content packs, format v3. One app build
+//  installs this loader; after that, pack.json plus
+//  replacement assets, interiors, outfits, districts,
+//  textures, sky images and audio in a zip update in
+//  app with no new build. Code and shaders still need
+//  a build.
+//
+//  API for other systems (all @MainActor):
+//    VelvetPackStore.config            merged pack config
+//    VelvetPackStore.generation        bumps when the
+//                                      active set or any
+//                                      extracted pack
+//                                      changes; drop
+//                                      caches keyed on it
+//    VelvetPackStore.activePacks       [PackInfo], newest
+//                                      version first
+//    VelvetPackStore.installedPacks    incl. disabled
+//    VelvetPackStore.activeRecords     [PackRecord] from
+//                                      the active list
+//    VelvetPackStore.statusLine        human status
+//    VelvetPackStore.lastError         last pack error
+//    VelvetPackStore.refreshFromDownloads()
+//                                      extract new or
+//                                      changed zips in
+//                                      Application
+//                                      Support/Packs and
+//                                      rebuild config.
+//                                      Never prunes.
+//    VelvetPackStore.fileURL(relativePath:)
+//                                      exact relative
+//                                      path, highest pack
+//                                      version first
+//    VelvetPackStore.assetOverrideURL(named:)
+//                                      assets/, interiors/,
+//                                      outfits/, districts/,
+//                                      then pack root
+//                                      (.usdz)
+//    VelvetPackStore.interiorAssetURL(venueID:)
+//                                      config.interiorAssets
+//                                      mapping, then
+//                                      interiors/, assets/
+//    VelvetPackStore.outfitAssetURL(named:)
+//    VelvetPackStore.districtAssetURL(named:)
+//    VelvetPackStore.textureURL(named:)
+//                                      textures/, sky/
+//                                      (png/jpg/jpeg/heic)
+//    VelvetPackStore.skyTextureURL(named:)
+//                                      sky/, textures/
+//    VelvetPackStore.audioURL(named:)
+//                                      audio/, sounds/
+//                                      (m4a/mp3/wav/caf/aac)
+//    VelvetPackStore.assetNames        [String] .usdz
+//                                      basenames in active
+//                                      packs plus catalog
+//                                      additions, sorted
+//    VelvetPackStore.assetNames(in:)   one subdirectory
+//    VelvetPackStore.textureNames / audioNames
+//    VelvetPackStore.setActivePacks([PackRecord])
+//                                      persist the active
+//                                      list (the only way
+//                                      packs get disabled
+//                                      or pruned)
+//    VelvetPackStore.pruneInactivePacks() -> Int
+//                                      delete zip and
+//                                      extracted files for
+//                                      packs not on the
+//                                      active list. Only
+//                                      call after a
+//                                      successful manifest.
+//    VelvetPackStore.rollbackPack(id:) -> Bool
+//                                      swap in the kept
+//                                      previous extraction
+//    VelvetPackStore.sha256Hex(ofFileAt:) -> String?
+//
+//  Config sections (every field optional in pack.json;
+//  missing or wrong-typed fields keep the lower pack's
+//  value, then the bundled default):
+//    config.id / version / schema / minBuild
+//    config.sky.*            saturation, warmth, clouds
+//    config.car.*            paint, glass, tyres, rims,
+//                            groundOffset, wheelAxle
+//    config.interior.*       light/emissive/ambient
+//                            scales, tints, fog
+//    config.outfit.*         saturation, roughness, ...
+//    config.district.*       prop density, light, fog
+//    config.water.*          tint, roughness, opacity,
+//                            wave and caustics scales
+//    config.materials        [name: MaterialOverride]
+//                            tint/roughness/metallic/
+//                            clearcoat/emissive/
+//                            opacity/texture, all
+//                            optional per material
+//    config.outfitColourways [{id, label, rgb:[r,g,b]}]
+//    config.interiorAssets   [venueID: assetName]
+//    config.districtAssets   [district: [assetName]]
+//                            pools; a flat [assetName]
+//                            array in pack.json is
+//                            accepted as the "all"
+//                            pool. districtAssetNames
+//                            is the flat [String].
+//    config.outfitAssets     [outfitID: assetName]
+//    config.assetGroundOffsets [assetName: Float]
+//    config.assetScales      [assetName: Float]
+//    config.catalogAdditions [assetName]
+//    config.catalog          {additions, buildings,
+//                            interiors, outfits,
+//                            props, cars, districts}
+//
+//  Pack zip layout (stored or deflate entries; a single
+//  wrapping folder is unwrapped):
+//    pack.json
+//    assets/<name>.usdz     interiors/<name>.usdz
+//    outfits/<name>.usdz    districts/<name>.usdz
+//    textures/<name>.png    sky/<name>.png
+//    audio/<name>.m4a
+//
+//  Safety: central-directory parsing (data descriptors
+//  and ZIP64 sizes supported), CRC32 per entry, path
+//  traversal and symlink entries rejected, entry count
+//  and uncompressed size capped, extraction staged and
+//  validated before an atomic swap that keeps the
+//  previous extraction as a rollback backup. A pack
+//  whose schema is newer than supportedSchema, whose
+//  minBuild exceeds this build, or whose pack.json is
+//  malformed is rejected and the previous extraction
+//  stays live. Config dictionaries merge field by
+//  field from the lowest active version up, so a small
+//  high-version pack can override one sky value without
+//  restating everything. Arrays replace, not append.
+//
+
+import Compression
+import CryptoKit
 import Foundation
 
-/// Downloaded content packs. One app build installs this
-/// loader; after that, pack.json, sky PNGs and replacement
-/// USDZ files in a stored-entry zip update in app with no
-/// new build. Code and shaders still need a build.
 @MainActor
 enum VelvetPackStore {
-    struct Config: Decodable {
-        struct Sky: Decodable {
+
+    /// Highest pack.json schema this build understands.
+    nonisolated static let supportedSchema = 3
+
+    /// This build's CFBundleVersion as an integer, for
+    /// minBuild checks. 0 when unparseable.
+    nonisolated static var currentBuild: Int {
+        let raw = Bundle.main.object(
+            forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        let digits = raw.prefix { $0.isNumber }
+        return Int(digits) ?? 0
+    }
+
+    // MARK: - Config
+
+    struct Config: Decodable, Equatable {
+        struct Sky: Decodable, Equatable {
             var saturation: Float = 1.28
             var horizonWarmth: Float = 0.18
             var gradientSharpness: Float = 1.65
@@ -17,8 +165,33 @@ enum VelvetPackStore {
             var cloudScale: Float = 1.18
             var sunHaloScale: Float = 1.25
             var godRayOpacity: Float = 0.20
+            var sunIntensity: Float = 1
+            var exposure: Float = 1
+
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                saturation = velvetClamp(c.velvetValue(Float.self, forKey: .saturation, default: 1.28), 0, 4)
+                horizonWarmth = velvetClamp(c.velvetValue(Float.self, forKey: .horizonWarmth, default: 0.18), -1, 1)
+                gradientSharpness = velvetClamp(c.velvetValue(Float.self, forKey: .gradientSharpness, default: 1.65), 0.1, 8)
+                cloudOpacity = velvetClamp(c.velvetValue(Float.self, forKey: .cloudOpacity, default: 1), 0, 1)
+                cloudHeightScale = velvetClamp(c.velvetValue(Float.self, forKey: .cloudHeightScale, default: 0.52), 0, 8)
+                cloudSpeedScale = velvetClamp(c.velvetValue(Float.self, forKey: .cloudSpeedScale, default: 0.72), 0, 8)
+                cloudScale = velvetClamp(c.velvetValue(Float.self, forKey: .cloudScale, default: 1.18), 0, 8)
+                sunHaloScale = velvetClamp(c.velvetValue(Float.self, forKey: .sunHaloScale, default: 1.25), 0, 8)
+                godRayOpacity = velvetClamp(c.velvetValue(Float.self, forKey: .godRayOpacity, default: 0.20), 0, 1)
+                sunIntensity = velvetClamp(c.velvetValue(Float.self, forKey: .sunIntensity, default: 1), 0, 8)
+                exposure = velvetClamp(c.velvetValue(Float.self, forKey: .exposure, default: 1), 0, 4)
+            }
+            enum CodingKeys: String, CodingKey {
+                case saturation, horizonWarmth, gradientSharpness
+                case cloudOpacity, cloudHeightScale, cloudSpeedScale
+                case cloudScale, sunHaloScale, godRayOpacity
+                case sunIntensity, exposure
+            }
         }
-        struct Car: Decodable {
+
+        struct Car: Decodable, Equatable {
             var paintTint: [Float] = [0.72, 0.74, 0.78]
             var paintRoughness: Float = 0.24
             var paintMetallic: Float = 0.08
@@ -35,15 +208,432 @@ enum VelvetPackStore {
             var groundOffset: Float = 0
             var wheelRollSign: Float = -1
             var wheelAxle: [Float] = [0, 0, 1]
+
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                let d = Car()
+                paintTint = velvetRGB(c.velvetValue([Float].self, forKey: .paintTint, default: d.paintTint), fallback: d.paintTint)
+                paintRoughness = velvetClamp(c.velvetValue(Float.self, forKey: .paintRoughness, default: d.paintRoughness), 0, 1)
+                paintMetallic = velvetClamp(c.velvetValue(Float.self, forKey: .paintMetallic, default: d.paintMetallic), 0, 1)
+                clearcoat = velvetClamp(c.velvetValue(Float.self, forKey: .clearcoat, default: d.clearcoat), 0, 1)
+                clearcoatRoughness = velvetClamp(c.velvetValue(Float.self, forKey: .clearcoatRoughness, default: d.clearcoatRoughness), 0, 1)
+                glassTint = velvetRGB(c.velvetValue([Float].self, forKey: .glassTint, default: d.glassTint), fallback: d.glassTint)
+                glassOpacity = velvetClamp(c.velvetValue(Float.self, forKey: .glassOpacity, default: d.glassOpacity), 0, 1)
+                glassRoughness = velvetClamp(c.velvetValue(Float.self, forKey: .glassRoughness, default: d.glassRoughness), 0, 1)
+                tireTint = velvetRGB(c.velvetValue([Float].self, forKey: .tireTint, default: d.tireTint), fallback: d.tireTint)
+                tireRoughness = velvetClamp(c.velvetValue(Float.self, forKey: .tireRoughness, default: d.tireRoughness), 0, 1)
+                rimTint = velvetRGB(c.velvetValue([Float].self, forKey: .rimTint, default: d.rimTint), fallback: d.rimTint)
+                rimRoughness = velvetClamp(c.velvetValue(Float.self, forKey: .rimRoughness, default: d.rimRoughness), 0, 1)
+                rimMetallic = velvetClamp(c.velvetValue(Float.self, forKey: .rimMetallic, default: d.rimMetallic), 0, 1)
+                groundOffset = velvetFinite(c.velvetValue(Float.self, forKey: .groundOffset, default: d.groundOffset), fallback: 0)
+                wheelRollSign = c.velvetValue(Float.self, forKey: .wheelRollSign, default: d.wheelRollSign) < 0 ? -1 : 1
+                wheelAxle = velvetVec3(c.velvetValue([Float].self, forKey: .wheelAxle, default: d.wheelAxle), fallback: d.wheelAxle)
+            }
+            enum CodingKeys: String, CodingKey {
+                case paintTint, paintRoughness, paintMetallic
+                case clearcoat, clearcoatRoughness, glassTint
+                case glassOpacity, glassRoughness, tireTint
+                case tireRoughness, rimTint, rimRoughness
+                case rimMetallic, groundOffset, wheelRollSign
+                case wheelAxle
+            }
         }
-        var version: Int = 2
+
+        struct Interior: Decodable, Equatable {
+            var lightIntensityScale: Float = 1
+            var emissiveScale: Float = 1
+            var ambientScale: Float = 1
+            var fogDensity: Float = 0
+            var wallTint: [Float] = [1, 1, 1]
+            var floorTint: [Float] = [1, 1, 1]
+            var floorRoughness: Float = 0.35
+
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                let d = Interior()
+                lightIntensityScale = velvetClamp(c.velvetValue(Float.self, forKey: .lightIntensityScale, default: d.lightIntensityScale), 0, 8)
+                emissiveScale = velvetClamp(c.velvetValue(Float.self, forKey: .emissiveScale, default: d.emissiveScale), 0, 8)
+                ambientScale = velvetClamp(c.velvetValue(Float.self, forKey: .ambientScale, default: d.ambientScale), 0, 8)
+                fogDensity = velvetClamp(c.velvetValue(Float.self, forKey: .fogDensity, default: d.fogDensity), 0, 1)
+                wallTint = velvetRGB(c.velvetValue([Float].self, forKey: .wallTint, default: d.wallTint), fallback: d.wallTint)
+                floorTint = velvetRGB(c.velvetValue([Float].self, forKey: .floorTint, default: d.floorTint), fallback: d.floorTint)
+                floorRoughness = velvetClamp(c.velvetValue(Float.self, forKey: .floorRoughness, default: d.floorRoughness), 0, 1)
+            }
+            enum CodingKeys: String, CodingKey {
+                case lightIntensityScale, emissiveScale, ambientScale
+                case fogDensity, wallTint, floorTint, floorRoughness
+            }
+        }
+
+        struct Outfit: Decodable, Equatable {
+            var saturation: Float = 1
+            var roughness: Float = 0.85
+            var metallic: Float = 0
+            var tintScale: Float = 1
+            var emissiveScale: Float = 1
+
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                let d = Outfit()
+                saturation = velvetClamp(c.velvetValue(Float.self, forKey: .saturation, default: d.saturation), 0, 4)
+                roughness = velvetClamp(c.velvetValue(Float.self, forKey: .roughness, default: d.roughness), 0, 1)
+                metallic = velvetClamp(c.velvetValue(Float.self, forKey: .metallic, default: d.metallic), 0, 1)
+                tintScale = velvetClamp(c.velvetValue(Float.self, forKey: .tintScale, default: d.tintScale), 0, 4)
+                emissiveScale = velvetClamp(c.velvetValue(Float.self, forKey: .emissiveScale, default: d.emissiveScale), 0, 8)
+            }
+            enum CodingKeys: String, CodingKey {
+                case saturation, roughness, metallic, tintScale, emissiveScale
+            }
+        }
+
+        struct District: Decodable, Equatable {
+            var propDensityScale: Float = 1
+            var lightIntensityScale: Float = 1
+            var assetScale: Float = 1
+            var fogDensity: Float = 0
+            var saturation: Float = 1
+            var groundTint: [Float] = [1, 1, 1]
+
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                let d = District()
+                propDensityScale = velvetClamp(c.velvetValue(Float.self, forKey: .propDensityScale, default: d.propDensityScale), 0, 4)
+                lightIntensityScale = velvetClamp(c.velvetValue(Float.self, forKey: .lightIntensityScale, default: d.lightIntensityScale), 0, 8)
+                assetScale = velvetClamp(c.velvetValue(Float.self, forKey: .assetScale, default: d.assetScale), 0.01, 100)
+                fogDensity = velvetClamp(c.velvetValue(Float.self, forKey: .fogDensity, default: d.fogDensity), 0, 1)
+                saturation = velvetClamp(c.velvetValue(Float.self, forKey: .saturation, default: d.saturation), 0, 4)
+                groundTint = velvetRGB(c.velvetValue([Float].self, forKey: .groundTint, default: d.groundTint), fallback: d.groundTint)
+            }
+            enum CodingKeys: String, CodingKey {
+                case propDensityScale, lightIntensityScale, assetScale
+                case fogDensity, saturation, groundTint
+            }
+        }
+
+        struct Water: Decodable, Equatable {
+            var tint: [Float] = [0.03, 0.42, 0.52]
+            var roughness: Float = 0.06
+            var metallic: Float = 0
+            var clearcoat: Float = 1
+            var clearcoatRoughness: Float = 0.08
+            var opacity: Float = 0.88
+            var waveHeightScale: Float = 1
+            var waveSpeedScale: Float = 1
+            var causticsOpacity: Float = 0.16
+            var normalScale: Float = 1
+
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                let d = Water()
+                tint = velvetRGB(c.velvetValue([Float].self, forKey: .tint, default: d.tint), fallback: d.tint)
+                roughness = velvetClamp(c.velvetValue(Float.self, forKey: .roughness, default: d.roughness), 0, 1)
+                metallic = velvetClamp(c.velvetValue(Float.self, forKey: .metallic, default: d.metallic), 0, 1)
+                clearcoat = velvetClamp(c.velvetValue(Float.self, forKey: .clearcoat, default: d.clearcoat), 0, 1)
+                clearcoatRoughness = velvetClamp(c.velvetValue(Float.self, forKey: .clearcoatRoughness, default: d.clearcoatRoughness), 0, 1)
+                opacity = velvetClamp(c.velvetValue(Float.self, forKey: .opacity, default: d.opacity), 0, 1)
+                waveHeightScale = velvetClamp(c.velvetValue(Float.self, forKey: .waveHeightScale, default: d.waveHeightScale), 0, 8)
+                waveSpeedScale = velvetClamp(c.velvetValue(Float.self, forKey: .waveSpeedScale, default: d.waveSpeedScale), 0, 8)
+                causticsOpacity = velvetClamp(c.velvetValue(Float.self, forKey: .causticsOpacity, default: d.causticsOpacity), 0, 1)
+                normalScale = velvetClamp(c.velvetValue(Float.self, forKey: .normalScale, default: d.normalScale), 0, 8)
+            }
+            enum CodingKeys: String, CodingKey {
+                case tint, roughness, metallic, clearcoat
+                case clearcoatRoughness, opacity, waveHeightScale
+                case waveSpeedScale, causticsOpacity, normalScale
+            }
+        }
+
+        /// One named material override. Every field is
+        /// optional: only the named properties change.
+        struct MaterialOverride: Decodable, Equatable {
+            var tint: [Float]?
+            var roughness: Float?
+            var metallic: Float?
+            var clearcoat: Float?
+            var clearcoatRoughness: Float?
+            var emissive: [Float]?
+            var emissiveIntensity: Float?
+            var opacity: Float?
+            var texture: String?
+
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                tint = c.velvetOptional([Float].self, forKey: .tint)
+                    .map { velvetRGB($0, fallback: [1, 1, 1]) }
+                roughness = c.velvetOptional(Float.self, forKey: .roughness)
+                    .map { velvetClamp($0, 0, 1) }
+                metallic = c.velvetOptional(Float.self, forKey: .metallic)
+                    .map { velvetClamp($0, 0, 1) }
+                clearcoat = c.velvetOptional(Float.self, forKey: .clearcoat)
+                    .map { velvetClamp($0, 0, 1) }
+                clearcoatRoughness = c.velvetOptional(Float.self, forKey: .clearcoatRoughness)
+                    .map { velvetClamp($0, 0, 1) }
+                emissive = c.velvetOptional([Float].self, forKey: .emissive)
+                    .map { velvetRGB($0, fallback: [0, 0, 0]) }
+                emissiveIntensity = c.velvetOptional(Float.self, forKey: .emissiveIntensity)
+                    .map { velvetClamp($0, 0, 64) }
+                opacity = c.velvetOptional(Float.self, forKey: .opacity)
+                    .map { velvetClamp($0, 0, 1) }
+                texture = c.velvetOptional(String.self, forKey: .texture)
+            }
+            enum CodingKeys: String, CodingKey {
+                case tint, roughness, metallic, clearcoat
+                case clearcoatRoughness, emissive
+                case emissiveIntensity, opacity, texture
+            }
+        }
+
+        struct OutfitColourway: Decodable, Equatable, Identifiable {
+            var id: String
+            var label: String
+            var rgb: [Float]
+            var red: Float { rgb.count > 0 ? rgb[0] : 1 }
+            var green: Float { rgb.count > 1 ? rgb[1] : 1 }
+            var blue: Float { rgb.count > 2 ? rgb[2] : 1 }
+
+            init(id: String, label: String, rgb: [Float]) {
+                self.id = id
+                self.label = label
+                self.rgb = velvetRGB(rgb, fallback: [1, 1, 1])
+            }
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = c.velvetValue(String.self, forKey: .id, default: "")
+                label = c.velvetValue(String.self, forKey: .label, default: id)
+                let raw = c.velvetOptional([Float].self, forKey: .rgb)
+                    ?? c.velvetOptional([Float].self, forKey: .color)
+                    ?? c.velvetOptional([Float].self, forKey: .colour)
+                    ?? [1, 1, 1]
+                rgb = velvetRGB(raw, fallback: [1, 1, 1])
+            }
+            enum CodingKeys: String, CodingKey {
+                case id, label, rgb, color, colour
+            }
+        }
+
+        struct Catalog: Decodable, Equatable {
+            var additions: [String] = []
+            var buildings: [String] = []
+            var interiors: [String] = []
+            var outfits: [String] = []
+            var props: [String] = []
+            var cars: [String] = []
+            var districts: [String] = []
+
+            var allAdditions: [String] {
+                additions + buildings + interiors + outfits
+                    + props + cars + districts
+            }
+
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                additions = c.velvetValue([String].self, forKey: .additions, default: [])
+                buildings = c.velvetValue([String].self, forKey: .buildings, default: [])
+                interiors = c.velvetValue([String].self, forKey: .interiors, default: [])
+                outfits = c.velvetValue([String].self, forKey: .outfits, default: [])
+                props = c.velvetValue([String].self, forKey: .props, default: [])
+                cars = c.velvetValue([String].self, forKey: .cars, default: [])
+                districts = c.velvetValue([String].self, forKey: .districts, default: [])
+            }
+            enum CodingKeys: String, CodingKey {
+                case additions, buildings, interiors, outfits
+                case props, cars, districts
+            }
+        }
+
+        /// Pack id from the highest active pack.json.
+        var id: String?
+        var name: String?
+        /// Highest active pack version. 0 = defaults only.
+        var version: Int = 0
+        /// pack.json schema. Supported up to
+        /// VelvetPackStore.supportedSchema.
+        var schema: Int = VelvetPackStore.supportedSchema
+        /// Minimum CFBundleVersion this pack needs.
+        var minBuild: Int = 0
         var sky: Sky = Sky()
         var car: Car = Car()
+        var interior: Interior = Interior()
+        var outfit: Outfit = Outfit()
+        var district: District = District()
+        var water: Water = Water()
+        var materials: [String: MaterialOverride] = [:]
+        var outfitColourways: [OutfitColourway] = []
+        var interiorAssets: [String: String] = [:]
+        var districtAssets: [String: [String]] = [:]
+        var outfitAssets: [String: String] = [:]
         var assetGroundOffsets: [String: Float] = [:]
+        var assetScales: [String: Float] = [:]
+        var catalogAdditions: [String] = []
+        var catalog: Catalog = Catalog()
+
+        var allCatalogAdditions: [String] {
+            catalogAdditions + catalog.allAdditions
+        }
+
+        /// Flat district asset names across every pool.
+        var districtAssetNames: [String] {
+            Array(Set(districtAssets.values.flatMap { $0 })).sorted()
+        }
+
+        init() {}
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = c.velvetOptional(String.self, forKey: .id)
+            name = c.velvetOptional(String.self, forKey: .name)
+            version = max(0, c.velvetValue(Int.self, forKey: .version, default: 0))
+            schema = c.velvetValue(Int.self, forKey: .schema, default: VelvetPackStore.supportedSchema)
+            minBuild = max(0, c.velvetValue(Int.self, forKey: .minBuild, default: 0))
+            sky = c.velvetValue(Sky.self, forKey: .sky, default: Sky())
+            car = c.velvetValue(Car.self, forKey: .car, default: Car())
+            interior = c.velvetValue(Interior.self, forKey: .interior, default: Interior())
+            outfit = c.velvetValue(Outfit.self, forKey: .outfit, default: Outfit())
+            district = c.velvetValue(District.self, forKey: .district, default: District())
+            water = c.velvetValue(Water.self, forKey: .water, default: Water())
+            materials = c.velvetValue([String: MaterialOverride].self, forKey: .materials, default: [:])
+            outfitColourways = c.velvetValue([OutfitColourway].self, forKey: .outfitColourways, default: [])
+                .filter { !$0.id.isEmpty }
+            interiorAssets = c.velvetValue([String: String].self, forKey: .interiorAssets, default: [:])
+            if let pools = c.velvetOptional([String: [String]].self, forKey: .districtAssets) {
+                districtAssets = pools
+            } else if let flat = c.velvetOptional([String].self, forKey: .districtAssets),
+                      !flat.isEmpty {
+                districtAssets = ["all": flat]
+            } else {
+                districtAssets = [:]
+            }
+            outfitAssets = c.velvetValue([String: String].self, forKey: .outfitAssets, default: [:])
+            assetGroundOffsets = c.velvetValue([String: Float].self, forKey: .assetGroundOffsets, default: [:])
+                .filter { $0.value.isFinite }
+            assetScales = c.velvetValue([String: Float].self, forKey: .assetScales, default: [:])
+                .filter { $0.value.isFinite && $0.value > 0 }
+            catalogAdditions = c.velvetValue([String].self, forKey: .catalogAdditions, default: [])
+            catalog = c.velvetValue(Catalog.self, forKey: .catalog, default: Catalog())
+        }
+        enum CodingKeys: String, CodingKey {
+            case id, name, version, schema, minBuild
+            case sky, car, interior, outfit, district, water
+            case materials, outfitColourways, interiorAssets
+            case districtAssets, outfitAssets
+            case assetGroundOffsets, assetScales
+            case catalogAdditions, catalog
+        }
     }
+
+    // MARK: - Pack metadata
+
+    /// One entry of the persisted active list, as sent
+    /// by the manifest. Also the etag/size/sha256 cache
+    /// record the downloader compares against.
+    struct PackRecord: Codable, Equatable, Identifiable {
+        var id: String
+        var key: String
+        var version: Int = 0
+        var schema: Int = VelvetPackStore.supportedSchema
+        var minBuild: Int = 0
+        var size: Int64 = 0
+        var etag: String?
+        var sha256: String?
+
+        init(id: String, key: String, version: Int = 0,
+             schema: Int = VelvetPackStore.supportedSchema,
+             minBuild: Int = 0, size: Int64 = 0,
+             etag: String? = nil, sha256: String? = nil) {
+            self.id = id
+            self.key = key
+            self.version = version
+            self.schema = schema
+            self.minBuild = minBuild
+            self.size = size
+            self.etag = etag
+            self.sha256 = sha256?.lowercased()
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            key = c.velvetValue(String.self, forKey: .key, default: "")
+            id = c.velvetValue(String.self, forKey: .id,
+                               default: VelvetPackStore.packID(forKey: key))
+            version = max(0, c.velvetValue(Int.self, forKey: .version, default: 0))
+            schema = c.velvetValue(Int.self, forKey: .schema, default: VelvetPackStore.supportedSchema)
+            minBuild = max(0, c.velvetValue(Int.self, forKey: .minBuild, default: 0))
+            size = max(0, c.velvetValue(Int64.self, forKey: .size, default: 0))
+            etag = c.velvetOptional(String.self, forKey: .etag)
+            sha256 = c.velvetOptional(String.self, forKey: .sha256)?.lowercased()
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case id, key, version, schema, minBuild, size, etag, sha256
+        }
+
+        /// Every name this record can be matched by.
+        var aliases: Set<String> {
+            var names: Set<String> = [id]
+            if !key.isEmpty {
+                names.insert(VelvetPackStore.packID(forKey: key))
+                names.insert((key as NSString).lastPathComponent)
+            }
+            return names
+        }
+    }
+
+    /// An extracted pack on disk.
+    struct PackInfo: Equatable, Identifiable {
+        var id: String
+        var aliases: Set<String>
+        var version: Int
+        var schema: Int
+        var minBuild: Int
+        var directory: URL
+        var zipURL: URL?
+        var isActive: Bool
+        var isCompatible: Bool
+        var fileCount: Int
+        var totalBytes: Int64
+        var modifiedAt: Date
+    }
+
+    enum PackError: Error, LocalizedError {
+        case invalidZip(String)
+        case unsafePath(String)
+        case unsupported(String)
+        case incompatible(String)
+        case hashMismatch(String)
+        case io(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidZip(let m): return "Invalid pack zip: \(m)"
+            case .unsafePath(let m): return "Unsafe pack path: \(m)"
+            case .unsupported(let m): return "Unsupported pack: \(m)"
+            case .incompatible(let m): return "Incompatible pack: \(m)"
+            case .hashMismatch(let m): return "Pack hash mismatch: \(m)"
+            case .io(let m): return "Pack file error: \(m)"
+            }
+        }
+    }
+
+    // MARK: - State
 
     private(set) static var config = Config()
     private(set) static var generation = 0
+    private(set) static var activePacks: [PackInfo] = []
+    private(set) static var installedPacks: [PackInfo] = []
+    private(set) static var activeRecords: [PackRecord] = []
+    private(set) static var hasActivePackList = false
+    private(set) static var statusLine = "No downloaded packs"
+    private(set) static var lastError: String?
+
+    private static var lastFingerprint: String?
+    private static var cachedAssetNames: [String]?
+    private static var rolledBackFingerprints: [String: String] = [:]
 
     static var packsDirectory: URL {
         let base = FileManager.default.urls(
@@ -59,102 +649,1390 @@ enum VelvetPackStore {
         packsDirectory.appendingPathComponent("Extracted", isDirectory: true)
     }
 
-    /// Extract every downloaded stored-entry zip, then reload
-    /// the newest pack.json. Deflated entries are skipped:
-    /// pack zips are written stored because PNG and USDZ
-    /// payloads are already compressed.
+    private static var previousDirectory: URL {
+        extractedDirectory.appendingPathComponent(".previous", isDirectory: true)
+    }
+
+    private static var activeListURL: URL {
+        packsDirectory.appendingPathComponent("active-packs.json")
+    }
+
+    private static var storeStateURL: URL {
+        packsDirectory.appendingPathComponent("pack-store-state.json")
+    }
+
+    /// Pack id for a manifest key, matching the legacy
+    /// on-disk naming: "packs/city-v3.zip" is stored as
+    /// "packs_city-v3.zip" and extracted to "city-v3".
+    nonisolated static func packID(forKey key: String) -> String {
+        let file = (key as NSString).lastPathComponent
+        return packID(forZipFilename: file)
+    }
+
+    nonisolated static func packID(forZipFilename filename: String) -> String {
+        var base = (filename as NSString).deletingPathExtension
+        if base.hasPrefix("packs_") { base = String(base.dropFirst(6)) }
+        if base.hasPrefix("pack_") { base = String(base.dropFirst(5)) }
+        let cleaned = base.map { ch -> Character in
+            ch.isLetter || ch.isNumber || ch == "-" || ch == "_" || ch == "."
+                ? ch : "_"
+        }
+        let id = String(cleaned).trimmingCharacters(
+            in: CharacterSet(charactersIn: "."))
+        return id.isEmpty ? "pack" : id
+    }
+
+    /// Version parsed from a name like "city-v12" or
+    /// "city_12". 0 when the name carries no version.
+    nonisolated static func version(inName name: String) -> Int {
+        let parts = name.split(whereSeparator: { $0 == "-" || $0 == "_" })
+        guard let last = parts.last else { return 0 }
+        if let value = Int(last) { return max(0, value) }
+        if (last.hasPrefix("v") || last.hasPrefix("V")),
+           let value = Int(last.dropFirst()) {
+            return max(0, value)
+        }
+        return 0
+    }
+
+    nonisolated static func sha256Hex(of data: Data) -> String {
+        SHA256.hash(data: data)
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    nonisolated static func sha256Hex(ofFileAt url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            return nil
+        }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while true {
+            let chunk: Data?
+            do { chunk = try handle.read(upToCount: 1 << 20) }
+            catch { return nil }
+            guard let chunk, !chunk.isEmpty else { break }
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize()
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    // MARK: - Refresh and active list
+
+    /// Extract every new or changed zip in the packs
+    /// directory, then rebuild the active set and merged
+    /// config. Unchanged packs are skipped via their
+    /// extraction state (zip size, mtime, etag), so a
+    /// cached launch does no extraction work. Inactive
+    /// packs (not on the active list) are not extracted.
+    /// This never deletes anything: removal only happens
+    /// through setActivePacks + pruneInactivePacks after
+    /// a successful manifest fetch.
     static func refreshFromDownloads() {
         let fm = FileManager.default
         try? fm.createDirectory(at: extractedDirectory,
                                 withIntermediateDirectories: true)
-        let files = (try? fm.contentsOfDirectory(
-            at: packsDirectory, includingPropertiesForKeys: nil)) ?? []
-        for file in files where file.pathExtension.lowercased() == "zip" {
-            extractStoredZip(file)
+        loadActiveListFromDisk()
+        loadStoreState()
+        lastError = nil
+        let files = ((try? fm.contentsOfDirectory(
+            at: packsDirectory, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension.lowercased() == "zip" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for zip in files {
+            let id = packID(forZipFilename: zip.lastPathComponent)
+            if hasActivePackList, record(matching: [id]) == nil {
+                continue
+            }
+            if rolledBackFingerprints[id] == zipFingerprint(zip) {
+                continue
+            }
+            do {
+                try extractIfNeeded(zip: zip, id: id)
+            } catch {
+                // Previous extraction (if any) stays live.
+                lastError = "\(id): \(error.localizedDescription)"
+            }
         }
-        loadConfig()
+        rebuildState()
     }
 
-    static func fileURL(relativePath: String) -> URL? {
-        let fm = FileManager.default
-        let packs = (try? fm.contentsOfDirectory(
-            at: extractedDirectory, includingPropertiesForKeys: nil)) ?? []
-        // Newest extracted pack first.
-        let sorted = packs.sorted {
-            let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?
-                .contentModificationDate ?? .distantPast
-            let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]))?
-                .contentModificationDate ?? .distantPast
-            return a > b
+    /// Persist the active list and rebuild. Packs not on
+    /// the list are disabled immediately; their files
+    /// stay until pruneInactivePacks. Call only with a
+    /// list from a successful manifest fetch, never on
+    /// a network failure, so offline cache survives.
+    static func setActivePacks(_ records: [PackRecord]) {
+        activeRecords = records
+        hasActivePackList = true
+        let payload: [String: Any] = [
+            "schema": supportedSchema,
+            "packs": records.map { record -> [String: Any] in
+                var dict: [String: Any] = [
+                    "id": record.id, "key": record.key,
+                    "version": record.version,
+                    "schema": record.schema,
+                    "minBuild": record.minBuild,
+                    "size": record.size,
+                ]
+                if let etag = record.etag { dict["etag"] = etag }
+                if let sha = record.sha256 { dict["sha256"] = sha }
+                return dict
+            },
+        ]
+        if let data = try? JSONSerialization.data(
+            withJSONObject: payload, options: [.sortedKeys]) {
+            try? data.write(to: activeListURL, options: .atomic)
         }
-        for pack in sorted {
-            let candidate = pack.appendingPathComponent(relativePath)
-            if fm.fileExists(atPath: candidate.path) { return candidate }
+        rebuildState()
+    }
+
+    /// Forget the active list: every extracted pack
+    /// becomes active again. Debug and recovery only.
+    static func clearActivePackList() {
+        activeRecords = []
+        hasActivePackList = false
+        try? FileManager.default.removeItem(at: activeListURL)
+        rebuildState()
+    }
+
+    /// Enable or disable one pack by rewriting the
+    /// active list. Materialises the list from the
+    /// currently active packs when none exists yet.
+    static func setPackEnabled(_ id: String, enabled: Bool) {
+        var records = hasActivePackList ? activeRecords
+            : activePacks.map {
+                PackRecord(id: $0.id, key: $0.zipURL?.lastPathComponent ?? "",
+                           version: $0.version, schema: $0.schema,
+                           minBuild: $0.minBuild)
+            }
+        if enabled {
+            if record(matching: [id], in: records) == nil {
+                let known = installedPacks.first { $0.aliases.contains(id) }
+                records.append(PackRecord(
+                    id: known?.id ?? id,
+                    key: known?.zipURL?.lastPathComponent ?? "",
+                    version: known?.version ?? 0,
+                    schema: known?.schema ?? supportedSchema,
+                    minBuild: known?.minBuild ?? 0))
+            }
+        } else {
+            records.removeAll { $0.aliases.contains(id) }
+        }
+        setActivePacks(records)
+    }
+
+    /// Delete zip, extracted files, previous backup and
+    /// partial download for every pack not on the active
+    /// list. No-op without an active list, so a missing
+    /// or failed manifest can never prune the cache.
+    /// Returns how many packs were removed.
+    @discardableResult
+    static func pruneInactivePacks() -> Int {
+        guard hasActivePackList else { return 0 }
+        let fm = FileManager.default
+        var removed = 0
+        var handled: Set<String> = []
+        for pack in installedPacks where !pack.isActive {
+            try? fm.removeItem(at: pack.directory)
+            try? fm.removeItem(at: previousDirectory
+                .appendingPathComponent(pack.directory.lastPathComponent,
+                                        isDirectory: true))
+            if let zip = pack.zipURL {
+                try? fm.removeItem(at: zip)
+                try? fm.removeItem(at: zip.appendingPathExtension("part"))
+                handled.insert(zip.lastPathComponent)
+            }
+            removed += 1
+        }
+        // Zips that were never extracted (or whose pack
+        // was already gone) and are not on the list.
+        let files = (try? fm.contentsOfDirectory(
+            at: packsDirectory, includingPropertiesForKeys: nil)) ?? []
+        for file in files
+        where file.pathExtension.lowercased() == "zip"
+            && !handled.contains(file.lastPathComponent) {
+            let id = packID(forZipFilename: file.lastPathComponent)
+            if record(matching: [id]) == nil {
+                try? fm.removeItem(at: file)
+                try? fm.removeItem(at: file.appendingPathExtension("part"))
+                removed += 1
+            }
+        }
+        if removed > 0 { rebuildState() }
+        return removed
+    }
+
+    /// Swap the live extraction with the kept previous
+    /// one. The current zip is fingerprinted so the next
+    /// refresh does not immediately re-extract the
+    /// rolled-back version; a newly downloaded zip (new
+    /// size or mtime) extracts normally.
+    @discardableResult
+    static func rollbackPack(id: String) -> Bool {
+        guard let pack = installedPacks.first(
+            where: { $0.aliases.contains(id) }) else { return false }
+        let previous = previousDirectory.appendingPathComponent(
+            pack.directory.lastPathComponent, isDirectory: true)
+        guard FileManager.default.fileExists(atPath: previous.path)
+        else { return false }
+        do {
+            try swapDirectories(pack.directory, previous)
+        } catch {
+            lastError = "Rollback failed: \(error.localizedDescription)"
+            return false
+        }
+        if let zip = pack.zipURL {
+            rolledBackFingerprints[pack.directory.lastPathComponent] =
+                zipFingerprint(zip)
+            saveStoreState()
+        }
+        rebuildState()
+        return true
+    }
+
+    private static func record(
+        matching aliases: Set<String>,
+        in records: [PackRecord]? = nil
+    ) -> PackRecord? {
+        (records ?? activeRecords).first {
+            !$0.aliases.isDisjoint(with: aliases)
+        }
+    }
+
+    private struct ActiveListFile: Decodable {
+        var packs: [PackRecord] = []
+        init(from decoder: Decoder) throws {
+            if var unkeyed = try? decoder.unkeyedContainer() {
+                while !unkeyed.isAtEnd {
+                    if let pack = try? unkeyed.decode(PackRecord.self) {
+                        packs.append(pack)
+                    } else {
+                        break
+                    }
+                }
+                return
+            }
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            packs = c.velvetValue([PackRecord].self, forKey: .packs, default: [])
+            if packs.isEmpty {
+                packs = c.velvetValue([PackRecord].self, forKey: .active, default: [])
+            }
+        }
+        enum CodingKeys: String, CodingKey { case packs, active }
+    }
+
+    private static func loadActiveListFromDisk() {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: activeListURL.path) else {
+            if !hasActivePackList { activeRecords = [] }
+            return
+        }
+        let rawCount: Int? = {
+            guard let data = try? Data(contentsOf: activeListURL),
+                  let object = try? JSONSerialization.jsonObject(with: data)
+            else { return nil }
+            if let array = object as? [Any] { return array.count }
+            if let dict = object as? [String: Any] {
+                if let packs = dict["packs"] as? [Any] { return packs.count }
+                if let active = dict["active"] as? [Any] { return active.count }
+            }
+            return nil
+        }()
+        guard let data = try? Data(contentsOf: activeListURL),
+              let decoded = try? JSONDecoder().decode(
+                ActiveListFile.self, from: data),
+              rawCount == decoded.packs.count,
+              decoded.packs.allSatisfy({ !$0.id.isEmpty })
+        else {
+            // Corrupt list: keep everything cached and
+            // active rather than disabling the game.
+            hasActivePackList = false
+            activeRecords = []
+            lastError = "Active pack list unreadable; using cached packs"
+            return
+        }
+        hasActivePackList = true
+        activeRecords = decoded.packs
+    }
+
+    private struct StoreState: Codable {
+        var rolledBackFingerprints: [String: String] = [:]
+    }
+
+    private static func loadStoreState() {
+        guard let data = try? Data(contentsOf: storeStateURL),
+              let state = try? JSONDecoder().decode(
+                StoreState.self, from: data)
+        else { return }
+        rolledBackFingerprints = state.rolledBackFingerprints
+    }
+
+    private static func saveStoreState() {
+        let state = StoreState(
+            rolledBackFingerprints: rolledBackFingerprints)
+        if let data = try? JSONEncoder().encode(state) {
+            try? data.write(to: storeStateURL, options: .atomic)
+        }
+    }
+
+    private static func zipFingerprint(_ zip: URL) -> String {
+        let attrs = try? FileManager.default
+            .attributesOfItem(atPath: zip.path)
+        let size = (attrs?[.size] as? NSNumber)?.int64Value ?? -1
+        let modified = (attrs?[.modificationDate] as? Date)?
+            .timeIntervalSince1970 ?? -1
+        return "\(zip.lastPathComponent)|\(size)|\(modified)"
+    }
+
+    // MARK: - Rebuild active set and merged config
+
+    private static func rebuildState() {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: extractedDirectory,
+                                withIntermediateDirectories: true)
+        let dirs = ((try? fm.contentsOfDirectory(
+            at: extractedDirectory,
+            includingPropertiesForKeys: [.isDirectoryKey,
+                                         .contentModificationDateKey])) ?? [])
+            .filter {
+                !$0.lastPathComponent.hasPrefix(".")
+                    && ((try? $0.resourceValues(forKeys: [.isDirectoryKey]))?
+                        .isDirectory ?? false)
+            }
+        let zips = ((try? fm.contentsOfDirectory(
+            at: packsDirectory, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension.lowercased() == "zip" }
+        var packs: [PackInfo] = []
+        var configDicts: [(pack: PackInfo, dict: [String: Any])] = []
+        for dir in dirs {
+            let dirName = dir.lastPathComponent
+            var aliases: Set<String> = [dirName]
+            var packConfig: Config?
+            var configDict: [String: Any]?
+            var compatible = true
+            let configURL = dir.appendingPathComponent("pack.json")
+            if let data = try? Data(contentsOf: configURL) {
+                if let object = try? JSONSerialization.jsonObject(with: data),
+                   let dict = object as? [String: Any],
+                   let decoded = try? JSONDecoder().decode(
+                    Config.self, from: data) {
+                    configDict = dict
+                    packConfig = decoded
+                    if let id = decoded.id, !id.isEmpty {
+                        aliases.insert(id)
+                    }
+                    if decoded.schema > supportedSchema
+                        || (decoded.minBuild > 0
+                            && currentBuild > 0
+                            && decoded.minBuild > currentBuild) {
+                        compatible = false
+                    }
+                } else {
+                    compatible = false
+                    if lastError == nil {
+                        lastError = "\(dirName): pack.json is malformed"
+                    }
+                }
+            }
+            let zip = zips.first {
+                packID(forZipFilename: $0.lastPathComponent) == dirName
+            }
+            if let zip { aliases.insert(zip.lastPathComponent) }
+            let matchedRecord = record(matching: aliases)
+            if let matchedRecord { aliases.formUnion(matchedRecord.aliases) }
+            let state = extractState(in: dir)
+            let modified = (try? dir.resourceValues(
+                forKeys: [.contentModificationDateKey]))?
+                .contentModificationDate ?? .distantPast
+            let packVersion = [matchedRecord?.version ?? 0,
+                               packConfig?.version ?? 0,
+                               version(inName: dirName)].max() ?? 0
+            let isActive = compatible
+                && (!hasActivePackList || matchedRecord != nil)
+            let info = PackInfo(
+                id: packConfig?.id.flatMap { $0.isEmpty ? nil : $0 }
+                    ?? matchedRecord?.id ?? dirName,
+                aliases: aliases,
+                version: packVersion,
+                schema: packConfig?.schema ?? matchedRecord?.schema
+                    ?? supportedSchema,
+                minBuild: packConfig?.minBuild ?? matchedRecord?.minBuild ?? 0,
+                directory: dir,
+                zipURL: zip,
+                isActive: isActive,
+                isCompatible: compatible,
+                fileCount: state?.fileCount ?? 0,
+                totalBytes: state?.totalBytes ?? 0,
+                modifiedAt: modified)
+            packs.append(info)
+            if isActive, let configDict {
+                configDicts.append((info, configDict))
+            }
+        }
+        let order: (PackInfo, PackInfo) -> Bool = { a, b in
+            if a.version != b.version { return a.version > b.version }
+            if a.schema != b.schema { return a.schema > b.schema }
+            if a.modifiedAt != b.modifiedAt {
+                return a.modifiedAt > b.modifiedAt
+            }
+            return a.id < b.id
+        }
+        installedPacks = packs.sorted(by: order)
+        activePacks = installedPacks.filter { $0.isActive }
+
+        // Merge config dictionaries lowest version first
+        // so higher packs override field by field.
+        var merged: [String: Any] = [:]
+        for entry in configDicts.sorted(by: { order($1.pack, $0.pack) }) {
+            merged = mergeConfigDicts(base: merged, overlay: entry.dict)
+        }
+        var newConfig = Config()
+        if !merged.isEmpty,
+           let data = try? JSONSerialization.data(withJSONObject: merged),
+           let decoded = try? JSONDecoder().decode(Config.self, from: data) {
+            newConfig = decoded
+        }
+        if newConfig.version == 0 {
+            newConfig.version = activePacks.map { $0.version }.max() ?? 0
+        }
+        if newConfig.id == nil {
+            newConfig.id = activePacks.first?.id
+        }
+        config = newConfig
+
+        let fingerprint = activePacks.map { pack -> String in
+            let stateData = (try? Data(contentsOf: pack.directory
+                .appendingPathComponent(Self.extractStateName))) ?? Data()
+            let configData = (try? Data(contentsOf: pack.directory
+                .appendingPathComponent("pack.json"))) ?? Data()
+            return "\(pack.id)|\(pack.version)|"
+                + "\(sha256Hex(of: stateData))|\(sha256Hex(of: configData))"
+        }.joined(separator: ";")
+        if let last = lastFingerprint {
+            if last != fingerprint {
+                generation += 1
+                cachedAssetNames = nil
+            }
+        } else if !activePacks.isEmpty {
+            generation += 1
+            cachedAssetNames = nil
+        }
+        lastFingerprint = fingerprint
+
+        if let lastError {
+            statusLine = lastError
+        } else if activePacks.isEmpty {
+            statusLine = hasActivePackList
+                ? "No active packs" : "No downloaded packs"
+        } else {
+            let names = activePacks.map {
+                $0.version > 0 ? "\($0.id) v\($0.version)" : $0.id
+            }.joined(separator: ", ")
+            statusLine = "Active packs: \(names)"
+        }
+    }
+
+    private static func mergeConfigDicts(
+        base: [String: Any], overlay: [String: Any]
+    ) -> [String: Any] {
+        var result = base
+        for (key, value) in overlay {
+            if let baseDict = result[key] as? [String: Any],
+               let overlayDict = value as? [String: Any] {
+                result[key] = mergeConfigDicts(
+                    base: baseDict, overlay: overlayDict)
+            } else {
+                result[key] = value
+            }
+        }
+        return result
+    }
+
+    // MARK: - File lookup
+
+    /// Exact relative path inside a pack, highest active
+    /// version first. Traversal outside the pack is
+    /// rejected.
+    static func fileURL(relativePath: String) -> URL? {
+        fileURLs(relativePath: relativePath).first
+    }
+
+    /// Every active pack's copy, highest version first.
+    static func fileURLs(relativePath: String) -> [URL] {
+        guard let safe = sanitizedRelativePath(relativePath) else {
+            return []
+        }
+        return activePacks.compactMap { pack in
+            let candidate = pack.directory
+                .appendingPathComponent(safe)
+            return isRegularFile(candidate) ? candidate : nil
+        }
+    }
+
+    static func assetOverrideURL(named name: String) -> URL? {
+        namedFileURL(name: name,
+                     subdirectories: ["assets", "interiors",
+                                      "outfits", "districts", ""],
+                     extensions: ["usdz"])
+    }
+
+    /// Interior for a venue: config.interiorAssets maps
+    /// venueID to an asset name; unmapped venues use
+    /// their own id as the asset name.
+    static func interiorAssetURL(venueID: String) -> URL? {
+        let asset = config.interiorAssets[venueID] ?? venueID
+        return namedFileURL(name: asset,
+                            subdirectories: ["interiors", "assets", ""],
+                            extensions: ["usdz"])
+    }
+
+    static func outfitAssetURL(named name: String) -> URL? {
+        let asset = config.outfitAssets[name] ?? name
+        return namedFileURL(name: asset,
+                            subdirectories: ["outfits", "assets", ""],
+                            extensions: ["usdz"])
+    }
+
+    static func districtAssetURL(named name: String) -> URL? {
+        namedFileURL(name: name,
+                     subdirectories: ["districts", "assets", ""],
+                     extensions: ["usdz"])
+    }
+
+    static func textureURL(named name: String) -> URL? {
+        namedFileURL(name: name,
+                     subdirectories: ["textures", "sky", "assets"],
+                     extensions: ["png", "jpg", "jpeg", "heic"])
+    }
+
+    static func skyTextureURL(named name: String) -> URL? {
+        namedFileURL(name: name,
+                     subdirectories: ["sky", "textures"],
+                     extensions: ["png", "jpg", "jpeg", "heic"])
+    }
+
+    static func audioURL(named name: String) -> URL? {
+        namedFileURL(name: name,
+                     subdirectories: ["audio", "sounds", ""],
+                     extensions: ["m4a", "mp3", "wav", "caf", "aac"])
+    }
+
+    /// .usdz basenames across active packs (assets,
+    /// interiors, outfits, districts) plus catalog
+    /// additions from config, deduplicated and sorted.
+    /// Cached until the active set changes.
+    static var assetNames: [String] {
+        if let cachedAssetNames { return cachedAssetNames }
+        var names = Set<String>()
+        for sub in ["assets", "interiors", "outfits", "districts"] {
+            names.formUnion(namesIn(subdirectory: sub,
+                                    extensions: ["usdz"]))
+        }
+        for addition in config.allCatalogAdditions {
+            names.insert((addition as NSString)
+                .deletingPathExtension
+                .components(separatedBy: "/").last ?? addition)
+        }
+        for name in config.districtAssetNames {
+            names.insert((name as NSString).deletingPathExtension)
+        }
+        let sorted = names.filter { !$0.isEmpty }.sorted()
+        cachedAssetNames = sorted
+        return sorted
+    }
+
+    static func assetNames(in subdirectory: String) -> [String] {
+        namesIn(subdirectory: subdirectory, extensions: ["usdz"]).sorted()
+    }
+
+    static var textureNames: [String] {
+        var names = Set<String>()
+        for sub in ["textures", "sky"] {
+            names.formUnion(namesIn(
+                subdirectory: sub,
+                extensions: ["png", "jpg", "jpeg", "heic"]))
+        }
+        return names.sorted()
+    }
+
+    static var audioNames: [String] {
+        var names = Set<String>()
+        for sub in ["audio", "sounds"] {
+            names.formUnion(namesIn(
+                subdirectory: sub,
+                extensions: ["m4a", "mp3", "wav", "caf", "aac"]))
+        }
+        return names.sorted()
+    }
+
+    static func hasAsset(named name: String) -> Bool {
+        assetOverrideURL(named: name) != nil
+            || assetNames.contains(
+                (name as NSString).deletingPathExtension)
+    }
+
+    private static func namedFileURL(
+        name: String, subdirectories: [String], extensions: [String]
+    ) -> URL? {
+        guard let safeName = sanitizedRelativePath(name),
+              !safeName.isEmpty else { return nil }
+        let hasExtension = !(safeName as NSString).pathExtension.isEmpty
+        // Highest pack version wins over category order:
+        // a newer pack's districts/ beats an older
+        // pack's assets/.
+        for pack in activePacks {
+            for sub in subdirectories {
+                let base = sub.isEmpty ? pack.directory
+                    : pack.directory.appendingPathComponent(sub, isDirectory: true)
+                if hasExtension {
+                    let candidate = base.appendingPathComponent(safeName)
+                    if isRegularFile(candidate) { return candidate }
+                } else {
+                    for ext in extensions {
+                        let candidate = base.appendingPathComponent(
+                            "\(safeName).\(ext)")
+                        if isRegularFile(candidate) { return candidate }
+                    }
+                }
+            }
         }
         return nil
     }
 
-    static func assetOverrideURL(named name: String) -> URL? {
-        fileURL(relativePath: "assets/\(name).usdz")
-    }
-
-    static func skyTextureURL(named name: String) -> URL? {
-        fileURL(relativePath: "sky/\(name).png")
-    }
-
-    private static func loadConfig() {
-        guard let url = fileURL(relativePath: "pack.json"),
-              let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode(Config.self, from: data)
-        else { return }
-        config = decoded
-        generation += 1
-    }
-
-    private static func extractStoredZip(_ zip: URL) {
-        guard let data = try? Data(contentsOf: zip) else { return }
-        let name = zip.deletingPathExtension().lastPathComponent
-            .replacingOccurrences(of: "packs_", with: "")
-        let destination = extractedDirectory
-            .appendingPathComponent(name, isDirectory: true)
+    private static func namesIn(
+        subdirectory: String, extensions: [String]
+    ) -> Set<String> {
+        guard let safe = sanitizedRelativePath(subdirectory) else {
+            return []
+        }
+        var names = Set<String>()
         let fm = FileManager.default
-        try? fm.createDirectory(at: destination,
-                                withIntermediateDirectories: true)
-        var offset = 0
-        while offset + 30 <= data.count {
-            guard read32(data, offset) == 0x04034b50 else { break }
-            let method = read16(data, offset + 8)
-            let compressedSize = Int(read32(data, offset + 18))
-            let nameLength = Int(read16(data, offset + 26))
-            let extraLength = Int(read16(data, offset + 28))
-            let nameStart = offset + 30
-            let dataStart = nameStart + nameLength + extraLength
-            guard dataStart + compressedSize <= data.count,
-                  let entry = String(
-                    data: data[nameStart..<(nameStart + nameLength)],
-                    encoding: .utf8)
-            else { break }
-            if method == 0, !entry.hasSuffix("/"),
-               !entry.contains("..") {
-                let out = destination.appendingPathComponent(entry)
-                try? fm.createDirectory(
-                    at: out.deletingLastPathComponent(),
-                    withIntermediateDirectories: true)
-                try? data[dataStart..<(dataStart + compressedSize)]
-                    .write(to: out, options: .atomic)
+        for pack in activePacks {
+            let root = pack.directory.appendingPathComponent(
+                safe, isDirectory: true)
+            guard let enumerator = fm.enumerator(
+                at: root, includingPropertiesForKeys: [.isRegularFileKey])
+            else { continue }
+            for case let url as URL in enumerator {
+                if extensions.contains(url.pathExtension.lowercased()) {
+                    names.insert(url.deletingPathExtension()
+                        .lastPathComponent)
+                }
             }
-            offset = dataStart + compressedSize
+        }
+        return names
+    }
+
+    private static func isRegularFile(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(
+            atPath: url.path, isDirectory: &isDirectory)
+            && !isDirectory.boolValue
+    }
+
+    /// Normalised relative path, or nil when it would
+    /// escape the pack (absolute, "..", drive, NUL).
+    nonisolated static func sanitizedRelativePath(
+        _ path: String
+    ) -> String? {
+        if path.contains("\0") { return nil }
+        let unified = path.replacingOccurrences(of: "\\", with: "/")
+        if unified.hasPrefix("/") { return nil }
+        var parts: [String] = []
+        for part in unified.split(separator: "/", omittingEmptySubsequences: true) {
+            let component = String(part)
+            if component == "." { continue }
+            if component == ".." || component.contains(":") {
+                return nil
+            }
+            parts.append(component)
+        }
+        return parts.joined(separator: "/")
+    }
+
+    // MARK: - Extraction
+
+    private static let extractStateName = ".velvet-extracted.json"
+    private static let maxEntries = 20_000
+    private static let maxTotalUncompressed: Int64 = 8 << 30
+    private static let maxEntryUncompressed: Int64 = 2 << 30
+    private static let maxDeflateEntry: Int64 = 512 << 20
+
+    private struct ExtractState: Codable {
+        var zipName: String
+        var zipSize: Int64
+        var zipModified: TimeInterval
+        var etag: String?
+        var sha256: String?
+        var fileCount: Int
+        var totalBytes: Int64
+    }
+
+    private static func extractState(in directory: URL) -> ExtractState? {
+        guard let data = try? Data(contentsOf: directory
+            .appendingPathComponent(extractStateName)) else { return nil }
+        return try? JSONDecoder().decode(ExtractState.self, from: data)
+    }
+
+    private static func extractIfNeeded(zip: URL, id: String) throws {
+        let fm = FileManager.default
+        let destination = extractedDirectory
+            .appendingPathComponent(id, isDirectory: true)
+        let attrs = try fm.attributesOfItem(atPath: zip.path)
+        let zipSize = (attrs[.size] as? NSNumber)?.int64Value ?? -1
+        let zipModified = (attrs[.modificationDate] as? Date)?
+            .timeIntervalSince1970 ?? -1
+        let activeRecord = record(matching: [id])
+        if let state = extractState(in: destination),
+           state.zipName == zip.lastPathComponent,
+           state.zipSize == zipSize,
+           abs(state.zipModified - zipModified) < 0.001,
+           activeRecord?.etag == nil || state.etag == activeRecord?.etag,
+           activeRecord?.sha256 == nil || state.sha256 == activeRecord?.sha256 {
+            return
+        }
+        if let expected = activeRecord?.sha256 {
+            guard let actual = sha256Hex(ofFileAt: zip),
+                  actual == expected.lowercased()
+            else {
+                throw PackError.hashMismatch(
+                    "\(zip.lastPathComponent) does not match manifest sha256")
+            }
+        }
+        if let expectedSize = activeRecord?.size, expectedSize > 0,
+           zipSize != expectedSize {
+            throw PackError.invalidZip(
+                "\(zip.lastPathComponent) is \(zipSize) bytes, "
+                + "manifest says \(expectedSize)")
+        }
+        try extractZip(zip, id: id, destination: destination,
+                       record: activeRecord, zipSize: zipSize,
+                       zipModified: zipModified)
+        // A fresh extraction supersedes any rollback.
+        if rolledBackFingerprints.removeValue(forKey: id) != nil {
+            saveStoreState()
         }
     }
 
-    private static func read16(_ data: Data, _ offset: Int) -> UInt16 {
-        UInt16(data[offset]) | UInt16(data[offset + 1]) << 8
+    /// Extract to a staging directory, validate, then
+    /// swap into place keeping the previous extraction
+    /// under Extracted/.previous/<id> for rollback. Any
+    /// failure leaves the live extraction untouched.
+    private static func extractZip(
+        _ zip: URL, id: String, destination: URL,
+        record: PackRecord?, zipSize: Int64, zipModified: TimeInterval
+    ) throws {
+        let fm = FileManager.default
+        let staging = extractedDirectory.appendingPathComponent(
+            ".staging-\(id)-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        do {
+            let result = try unzip(zip, into: staging)
+            try unwrapSingleFolder(in: staging)
+            try validateExtractedPack(in: staging, id: id)
+            let state = ExtractState(
+                zipName: zip.lastPathComponent, zipSize: zipSize,
+                zipModified: zipModified, etag: record?.etag,
+                sha256: record?.sha256,
+                fileCount: result.fileCount,
+                totalBytes: result.totalBytes)
+            let stateData = try JSONEncoder().encode(state)
+            try stateData.write(
+                to: staging.appendingPathComponent(extractStateName),
+                options: .atomic)
+            try swapIntoPlace(staging: staging, destination: destination)
+        } catch {
+            try? fm.removeItem(at: staging)
+            throw error
+        }
     }
 
-    private static func read32(_ data: Data, _ offset: Int) -> UInt32 {
-        UInt32(data[offset])
-            | UInt32(data[offset + 1]) << 8
-            | UInt32(data[offset + 2]) << 16
-            | UInt32(data[offset + 3]) << 24
+    private static func swapIntoPlace(
+        staging: URL, destination: URL
+    ) throws {
+        let fm = FileManager.default
+        let previous = previousDirectory.appendingPathComponent(
+            destination.lastPathComponent, isDirectory: true)
+        try fm.createDirectory(at: previousDirectory,
+                               withIntermediateDirectories: true)
+        var backup: URL?
+        if fm.fileExists(atPath: destination.path) {
+            let temp = extractedDirectory.appendingPathComponent(
+                ".backup-\(UUID().uuidString)", isDirectory: true)
+            try fm.moveItem(at: destination, to: temp)
+            backup = temp
+        }
+        do {
+            try fm.moveItem(at: staging, to: destination)
+        } catch {
+            if let backup {
+                try? fm.moveItem(at: backup, to: destination)
+            }
+            throw PackError.io(
+                "could not install extracted pack: "
+                + error.localizedDescription)
+        }
+        if let backup {
+            try? fm.removeItem(at: previous)
+            try? fm.moveItem(at: backup, to: previous)
+        }
+    }
+
+    private static func swapDirectories(_ a: URL, _ b: URL) throws {
+        let fm = FileManager.default
+        let temp = extractedDirectory.appendingPathComponent(
+            ".swap-\(UUID().uuidString)", isDirectory: true)
+        try fm.moveItem(at: a, to: temp)
+        do {
+            try fm.moveItem(at: b, to: a)
+            try fm.moveItem(at: temp, to: b)
+        } catch {
+            if !fm.fileExists(atPath: a.path) {
+                try? fm.moveItem(at: temp, to: a)
+            }
+            throw error
+        }
+    }
+
+    /// Zips sometimes wrap everything in one folder.
+    /// Unwrap when the root holds only that folder and
+    /// it contains pack.json or a known content folder.
+    private static func unwrapSingleFolder(in staging: URL) throws {
+        let fm = FileManager.default
+        let children = try fm.contentsOfDirectory(
+            at: staging, includingPropertiesForKeys: [.isDirectoryKey])
+            .filter { $0.lastPathComponent != "__MACOSX" }
+        guard children.count == 1, let only = children.first,
+              (try? only.resourceValues(forKeys: [.isDirectoryKey]))?
+                .isDirectory == true
+        else { return }
+        let known: Set<String> = ["assets", "interiors", "outfits",
+                                  "districts", "textures", "sky", "audio"]
+        let inner = (try? fm.contentsOfDirectory(
+            at: only, includingPropertiesForKeys: nil)) ?? []
+        let looksLikePack = inner.contains {
+            $0.lastPathComponent == "pack.json"
+                || known.contains($0.lastPathComponent)
+        }
+        guard looksLikePack else { return }
+        for child in inner {
+            try fm.moveItem(
+                at: child,
+                to: staging.appendingPathComponent(child.lastPathComponent))
+        }
+        try fm.removeItem(at: only)
+    }
+
+    private static func validateExtractedPack(
+        in staging: URL, id: String
+    ) throws {
+        let fm = FileManager.default
+        let children = (try? fm.contentsOfDirectory(
+            at: staging, includingPropertiesForKeys: nil)) ?? []
+        guard !children.isEmpty else {
+            throw PackError.invalidZip("\(id) extracted to nothing")
+        }
+        let configURL = staging.appendingPathComponent("pack.json")
+        guard fm.fileExists(atPath: configURL.path) else { return }
+        guard let data = try? Data(contentsOf: configURL),
+              let object = try? JSONSerialization.jsonObject(with: data),
+              object is [String: Any],
+              let decoded = try? JSONDecoder().decode(Config.self, from: data)
+        else {
+            throw PackError.invalidZip("\(id) has a malformed pack.json")
+        }
+        if decoded.schema > supportedSchema {
+            throw PackError.incompatible(
+                "\(id) needs pack schema \(decoded.schema), "
+                + "this build supports \(supportedSchema)")
+        }
+        if decoded.minBuild > 0, currentBuild > 0,
+           decoded.minBuild > currentBuild {
+            throw PackError.incompatible(
+                "\(id) needs build \(decoded.minBuild), "
+                + "this is build \(currentBuild)")
+        }
+    }
+
+    // MARK: - Zip reader (stored + deflate)
+
+    private struct ZipEntry {
+        var path: String
+        var method: UInt16
+        var flags: UInt16
+        var crc: UInt32
+        var compressedSize: Int64
+        var uncompressedSize: Int64
+        var localHeaderOffset: Int64
+        var externalAttributes: UInt32
+        var versionMadeBy: UInt16
+    }
+
+    private static func unzip(
+        _ zip: URL, into staging: URL
+    ) throws -> (fileCount: Int, totalBytes: Int64) {
+        let fm = FileManager.default
+        let handle: FileHandle
+        do {
+            handle = try FileHandle(forReadingFrom: zip)
+        } catch {
+            throw PackError.io("cannot open \(zip.lastPathComponent)")
+        }
+        defer { try? handle.close() }
+        let fileSize = Int64((try? fm.attributesOfItem(
+            atPath: zip.path)[.size] as? NSNumber)?.int64Value ?? 0)
+        guard fileSize > 0 else {
+            throw PackError.invalidZip("\(zip.lastPathComponent) is empty")
+        }
+        let entries = try readCentralDirectory(
+            handle: handle, fileSize: fileSize)
+            ?? readLocalHeaders(handle: handle, fileSize: fileSize)
+        guard entries.count <= maxEntries else {
+            throw PackError.unsupported(
+                "\(entries.count) entries exceeds \(maxEntries)")
+        }
+        var total: Int64 = 0
+        var seen: Set<String> = []
+        var fileCount = 0
+        for entry in entries {
+            if entry.path.hasSuffix("/") { continue }
+            let base = (entry.path as NSString).lastPathComponent
+            if entry.path.hasPrefix("__MACOSX/") || base == ".DS_Store" {
+                continue
+            }
+            guard let safe = sanitizedRelativePath(entry.path),
+                  !safe.isEmpty
+            else {
+                throw PackError.unsafePath(entry.path)
+            }
+            // Unix symlink entries must never be created.
+            if entry.versionMadeBy >> 8 == 3,
+               entry.externalAttributes >> 16 & 0o170000 == 0o120000 {
+                throw PackError.unsafePath("symlink entry \(entry.path)")
+            }
+            guard seen.insert(safe).inserted else {
+                throw PackError.invalidZip("duplicate entry \(safe)")
+            }
+            guard entry.flags & 0x1 == 0 else {
+                throw PackError.unsupported("encrypted entry \(safe)")
+            }
+            guard entry.method == 0 || entry.method == 8 else {
+                throw PackError.unsupported(
+                    "compression method \(entry.method) for \(safe)")
+            }
+            guard entry.uncompressedSize >= 0,
+                  entry.uncompressedSize <= maxEntryUncompressed,
+                  entry.compressedSize >= 0
+            else {
+                throw PackError.unsupported("entry too large: \(safe)")
+            }
+            total += entry.uncompressedSize
+            guard total <= maxTotalUncompressed else {
+                throw PackError.unsupported("pack expands past size cap")
+            }
+            if entry.method == 8,
+               entry.compressedSize > maxDeflateEntry + (1 << 20) {
+                throw PackError.unsupported(
+                    "deflate entry too large: \(safe)")
+            }
+            if entry.method == 8, entry.uncompressedSize > 10 << 20,
+               entry.compressedSize > 0,
+               entry.uncompressedSize / entry.compressedSize > 200 {
+                throw PackError.unsupported(
+                    "suspicious compression ratio for \(safe)")
+            }
+            let output = staging.appendingPathComponent(safe)
+            let stagingPath = staging.standardizedFileURL.path + "/"
+            guard output.standardizedFileURL.path.hasPrefix(stagingPath)
+            else {
+                throw PackError.unsafePath(entry.path)
+            }
+            try fm.createDirectory(
+                at: output.deletingLastPathComponent(),
+                withIntermediateDirectories: true)
+            try extractEntry(entry, handle: handle,
+                             fileSize: fileSize, to: output)
+            fileCount += 1
+        }
+        guard fileCount > 0 else {
+            throw PackError.invalidZip("no files in \(zip.lastPathComponent)")
+        }
+        return (fileCount, total)
+    }
+
+    private static func extractEntry(
+        _ entry: ZipEntry, handle: FileHandle,
+        fileSize: Int64, to output: URL
+    ) throws {
+        let header = try readExact(handle, offset: entry.localHeaderOffset,
+                                   length: 30)
+        guard header.velvetU32(0) == 0x04034b50 else {
+            throw PackError.invalidZip("bad local header for \(entry.path)")
+        }
+        let nameLength = Int(header.velvetU16(26) ?? 0)
+        let extraLength = Int(header.velvetU16(28) ?? 0)
+        let dataStart = entry.localHeaderOffset + 30
+            + Int64(nameLength) + Int64(extraLength)
+        guard dataStart >= 0,
+              dataStart + entry.compressedSize <= fileSize
+        else {
+            throw PackError.invalidZip("entry overruns zip: \(entry.path)")
+        }
+        var crc = CRC32()
+        if entry.method == 0 {
+            guard entry.compressedSize == entry.uncompressedSize else {
+                throw PackError.invalidZip(
+                    "stored entry size mismatch: \(entry.path)")
+            }
+            _ = FileManager.default.createFile(atPath: output.path, contents: nil)
+            let out = try FileHandle(forWritingTo: output)
+            defer { try? out.close() }
+            var remaining = entry.compressedSize
+            var offset = dataStart
+            while remaining > 0 {
+                let chunk = try readExact(
+                    handle, offset: offset,
+                    length: Int(min(remaining, 1 << 20)))
+                crc.update(chunk)
+                try out.write(contentsOf: chunk)
+                offset += Int64(chunk.count)
+                remaining -= Int64(chunk.count)
+            }
+        } else {
+            guard entry.uncompressedSize <= maxDeflateEntry else {
+                throw PackError.unsupported(
+                    "deflate entry too large: \(entry.path)")
+            }
+            let compressed = try readExact(
+                handle, offset: dataStart,
+                length: Int(entry.compressedSize))
+            let plain = try inflate(compressed,
+                                    expected: Int(entry.uncompressedSize),
+                                    path: entry.path)
+            crc.update(plain)
+            try plain.write(to: output, options: .atomic)
+        }
+        guard crc.value == entry.crc else {
+            throw PackError.invalidZip("CRC mismatch for \(entry.path)")
+        }
+    }
+
+    /// Raw DEFLATE (zip method 8) via the Compression
+    /// framework. COMPRESSION_ZLIB is the raw deflate
+    /// stream, without a zlib header, which is exactly
+    /// what zip stores.
+    private static func inflate(
+        _ compressed: Data, expected: Int, path: String
+    ) throws -> Data {
+        if expected == 0 { return Data() }
+        var destination = [UInt8](repeating: 0, count: expected)
+        let written = destination.withUnsafeMutableBufferPointer {
+            dest -> Int in
+            guard let destBase = dest.baseAddress else { return 0 }
+            return compressed.withUnsafeBytes { sourceRaw -> Int in
+                guard let source = sourceRaw
+                    .bindMemory(to: UInt8.self).baseAddress
+                else { return 0 }
+                return compression_decode_buffer(
+                    destBase, expected, source, compressed.count,
+                    nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard written == expected else {
+            throw PackError.invalidZip(
+                "deflate failed for \(path): got \(written) of \(expected) bytes")
+        }
+        return Data(destination)
+    }
+
+    private static func readExact(
+        _ handle: FileHandle, offset: Int64, length: Int
+    ) throws -> Data {
+        guard offset >= 0, length >= 0 else {
+            throw PackError.invalidZip("negative read")
+        }
+        if length == 0 { return Data() }
+        do {
+            try handle.seek(toOffset: UInt64(offset))
+            var data = Data()
+            data.reserveCapacity(length)
+            while data.count < length {
+                guard let chunk = try handle.read(
+                    upToCount: length - data.count), !chunk.isEmpty
+                else {
+                    throw PackError.invalidZip("unexpected end of zip")
+                }
+                data.append(chunk)
+            }
+            return data
+        } catch let error as PackError {
+            throw error
+        } catch {
+            throw PackError.io(error.localizedDescription)
+        }
+    }
+
+    /// Central directory parse: authoritative sizes and
+    /// offsets, so data-descriptor entries work. Returns
+    /// nil when there is no end-of-central-directory
+    /// record, letting the caller fall back to a local
+    /// header scan for hand-written zips.
+    private static func readCentralDirectory(
+        handle: FileHandle, fileSize: Int64
+    ) throws -> [ZipEntry]? {
+        let tailLength = Int(min(fileSize, 65_557 + 22))
+        let tail = try readExact(
+            handle, offset: fileSize - Int64(tailLength),
+            length: tailLength)
+        var eocdOffset: Int?
+        if tail.count >= 22 {
+            for index in stride(from: tail.count - 22, through: 0, by: -1)
+            where tail.velvetU32(index) == 0x06054b50 {
+                let comment = Int(tail.velvetU16(index + 20) ?? 0)
+                if index + 22 + comment == tail.count {
+                    eocdOffset = index
+                    break
+                }
+            }
+        }
+        guard let eocd = eocdOffset else { return nil }
+        let disk = tail.velvetU16(eocd + 4) ?? 0
+        let cdDisk = tail.velvetU16(eocd + 6) ?? 0
+        guard disk == 0, cdDisk == 0 else {
+            throw PackError.unsupported("multi-disk zip")
+        }
+        var entryCount = Int64(tail.velvetU16(eocd + 10) ?? 0)
+        var cdSize = Int64(tail.velvetU32(eocd + 12) ?? 0)
+        var cdOffset = Int64(tail.velvetU32(eocd + 16) ?? 0)
+        if entryCount == 0xFFFF || cdSize == 0xFFFF_FFFF
+            || cdOffset == 0xFFFF_FFFF {
+            // ZIP64 end of central directory, located by
+            // the locator record just before the EOCD.
+            let eocdAbsolute = fileSize - Int64(tailLength) + Int64(eocd)
+            guard eocdAbsolute >= 20 else {
+                throw PackError.invalidZip("missing ZIP64 locator")
+            }
+            let locator = try readExact(
+                handle, offset: eocdAbsolute - 20, length: 20)
+            guard locator.velvetU32(0) == 0x07064b50,
+                  let zip64Offset = locator.velvetU64(8)
+            else {
+                throw PackError.invalidZip("bad ZIP64 locator")
+            }
+            let record = try readExact(
+                handle, offset: Int64(clamping: zip64Offset), length: 56)
+            guard record.velvetU32(0) == 0x06064b50 else {
+                throw PackError.invalidZip("bad ZIP64 record")
+            }
+            entryCount = Int64(clamping: record.velvetU64(32) ?? 0)
+            cdSize = Int64(clamping: record.velvetU64(40) ?? 0)
+            cdOffset = Int64(clamping: record.velvetU64(48) ?? 0)
+        }
+        guard entryCount >= 0, entryCount <= Int64(maxEntries),
+              cdSize >= 0, cdSize <= 64 << 20,
+              cdOffset >= 0, cdOffset + cdSize <= fileSize
+        else {
+            throw PackError.invalidZip("central directory out of bounds")
+        }
+        let directory = try readExact(
+            handle, offset: cdOffset, length: Int(cdSize))
+        var entries: [ZipEntry] = []
+        var offset = 0
+        while offset + 46 <= directory.count {
+            guard directory.velvetU32(offset) == 0x02014b50 else {
+                throw PackError.invalidZip("bad central directory entry")
+            }
+            let nameLength = Int(directory.velvetU16(offset + 28) ?? 0)
+            let extraLength = Int(directory.velvetU16(offset + 30) ?? 0)
+            let commentLength = Int(directory.velvetU16(offset + 32) ?? 0)
+            let nameStart = offset + 46
+            let extraStart = nameStart + nameLength
+            let next = extraStart + extraLength + commentLength
+            guard next <= directory.count,
+                  let path = String(
+                    data: directory[nameStart..<extraStart],
+                    encoding: .utf8)
+            else {
+                throw PackError.invalidZip("bad entry name")
+            }
+            var uncompressed = Int64(directory.velvetU32(offset + 24) ?? 0)
+            var compressed = Int64(directory.velvetU32(offset + 20) ?? 0)
+            var localOffset = Int64(directory.velvetU32(offset + 42) ?? 0)
+            // ZIP64 extra field carries the real values
+            // for any field left at the sentinel.
+            var extra = extraStart
+            let extraEnd = extraStart + extraLength
+            while extra + 4 <= extraEnd {
+                let tag = directory.velvetU16(extra) ?? 0
+                let size = Int(directory.velvetU16(extra + 2) ?? 0)
+                let body = extra + 4
+                guard body + size <= extraEnd else { break }
+                if tag == 0x0001 {
+                    var cursor = body
+                    if uncompressed == 0xFFFF_FFFF {
+                        uncompressed = Int64(clamping: directory.velvetU64(cursor) ?? 0)
+                        cursor += 8
+                    }
+                    if compressed == 0xFFFF_FFFF {
+                        compressed = Int64(clamping: directory.velvetU64(cursor) ?? 0)
+                        cursor += 8
+                    }
+                    if localOffset == 0xFFFF_FFFF {
+                        localOffset = Int64(clamping: directory.velvetU64(cursor) ?? 0)
+                    }
+                }
+                extra = body + size
+            }
+            entries.append(ZipEntry(
+                path: path,
+                method: directory.velvetU16(offset + 10) ?? 0,
+                flags: directory.velvetU16(offset + 8) ?? 0,
+                crc: directory.velvetU32(offset + 16) ?? 0,
+                compressedSize: compressed,
+                uncompressedSize: uncompressed,
+                localHeaderOffset: localOffset,
+                externalAttributes: directory.velvetU32(offset + 38) ?? 0,
+                versionMadeBy: directory.velvetU16(offset + 4) ?? 0))
+            offset = next
+        }
+        guard Int64(entries.count) == entryCount else {
+            throw PackError.invalidZip(
+                "central directory count mismatch")
+        }
+        return entries
+    }
+
+    /// Fallback for zips without a central directory.
+    /// Entries using data descriptors carry no sizes in
+    /// the local header and are rejected here; normal
+    /// writers always emit a central directory.
+    private static func readLocalHeaders(
+        handle: FileHandle, fileSize: Int64
+    ) throws -> [ZipEntry] {
+        var entries: [ZipEntry] = []
+        var offset: Int64 = 0
+        while offset + 30 <= fileSize {
+            let header = try readExact(handle, offset: offset, length: 30)
+            guard header.velvetU32(0) == 0x04034b50 else { break }
+            let flags = header.velvetU16(6) ?? 0
+            let nameLength = Int(header.velvetU16(26) ?? 0)
+            let extraLength = Int(header.velvetU16(28) ?? 0)
+            let nameData = try readExact(
+                handle, offset: offset + 30, length: nameLength)
+            guard let path = String(data: nameData, encoding: .utf8) else {
+                throw PackError.invalidZip("bad entry name")
+            }
+            let compressed = Int64(header.velvetU32(18) ?? 0)
+            if flags & 0x8 != 0, compressed == 0 {
+                throw PackError.unsupported(
+                    "data descriptor entry without central directory")
+            }
+            entries.append(ZipEntry(
+                path: path,
+                method: header.velvetU16(8) ?? 0,
+                flags: flags,
+                crc: header.velvetU32(14) ?? 0,
+                compressedSize: compressed,
+                uncompressedSize: Int64(header.velvetU32(22) ?? 0),
+                localHeaderOffset: offset,
+                externalAttributes: 0,
+                versionMadeBy: 0))
+            offset += 30 + Int64(nameLength) + Int64(extraLength)
+                + compressed
+        }
+        guard !entries.isEmpty else {
+            throw PackError.invalidZip("no zip entries found")
+        }
+        return entries
+    }
+}
+
+// MARK: - Decoding and value helpers
+
+fileprivate extension KeyedDecodingContainer {
+    /// Partial decode: missing or wrong-typed values
+    /// fall back instead of failing the whole config.
+    func velvetValue<T: Decodable>(
+        _ type: T.Type, forKey key: Key, default fallback: T
+    ) -> T {
+        ((try? decodeIfPresent(type, forKey: key)) ?? nil) ?? fallback
+    }
+
+    func velvetOptional<T: Decodable>(
+        _ type: T.Type, forKey key: Key
+    ) -> T? {
+        ((try? decodeIfPresent(type, forKey: key)) ?? nil) ?? nil
+    }
+}
+
+private func velvetFinite(_ value: Float, fallback: Float) -> Float {
+    value.isFinite ? value : fallback
+}
+
+private func velvetClamp(_ value: Float, _ low: Float, _ high: Float) -> Float {
+    guard value.isFinite else { return low }
+    return min(high, max(low, value))
+}
+
+private func velvetRGB(_ values: [Float], fallback: [Float]) -> [Float] {
+    (0..<3).map { index in
+        let value = index < values.count ? values[index] : fallback[index]
+        return velvetClamp(value, 0, 1)
+    }
+}
+
+private func velvetVec3(_ values: [Float], fallback: [Float]) -> [Float] {
+    let padded = (0..<3).map { index in
+        velvetFinite(index < values.count ? values[index] : fallback[index],
+                     fallback: fallback[index])
+    }
+    let length = sqrt(padded.reduce(Float(0)) { $0 + $1 * $1 })
+    guard length > 0.0001 else { return fallback }
+    return padded.map { $0 / length }
+}
+
+extension Data {
+    fileprivate func velvetU16(_ offset: Int) -> UInt16? {
+        guard offset >= 0, offset + 2 <= count else { return nil }
+        return UInt16(self[offset]) | UInt16(self[offset + 1]) << 8
+    }
+
+    fileprivate func velvetU32(_ offset: Int) -> UInt32? {
+        guard offset >= 0, offset + 4 <= count else { return nil }
+        return UInt32(self[offset])
+            | UInt32(self[offset + 1]) << 8
+            | UInt32(self[offset + 2]) << 16
+            | UInt32(self[offset + 3]) << 24
+    }
+
+    fileprivate func velvetU64(_ offset: Int) -> UInt64? {
+        guard offset >= 0, offset + 8 <= count else { return nil }
+        var value: UInt64 = 0
+        for index in 0..<8 {
+            value |= UInt64(self[offset + index]) << UInt64(index * 8)
+        }
+        return value
+    }
+}
+
+/// Incremental CRC32 (IEEE) for zip entry checks.
+private struct CRC32 {
+    private static let table: [UInt32] = (0..<256).map { seed in
+        var crc = UInt32(seed)
+        for _ in 0..<8 {
+            crc = crc & 1 != 0 ? 0xEDB88320 ^ (crc >> 1) : crc >> 1
+        }
+        return crc
+    }
+
+    private var state: UInt32 = 0xFFFF_FFFF
+    var value: UInt32 { state ^ 0xFFFF_FFFF }
+
+    mutating func update(_ data: Data) {
+        for byte in data {
+            let index = Int((state ^ UInt32(byte)) & 0xFF)
+            state = Self.table[index] ^ (state >> 8)
+        }
     }
 }
