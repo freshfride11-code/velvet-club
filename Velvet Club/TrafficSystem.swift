@@ -604,10 +604,16 @@ final class TrafficSystem {
             let radius = max(car.wheelRadius, 0.05)
             car.wheelSpin -= car.speed / radius * dt
             if !car.wheelSpin.isFinite { car.wheelSpin = 0 }
-            let spin = simd_quatf(angle: car.wheelSpin,
-                                  axis: SIMD3<Float>(0, 0, 1))
+            let axle = VelvetPackStore.config.car.wheelAxle
+            let spin = simd_quatf(
+                angle: car.wheelSpin
+                    * VelvetPackStore.config.car.wheelRollSign,
+                axis: simd_normalize(SIMD3<Float>(
+                    axle.count > 0 ? axle[0] : 0,
+                    axle.count > 1 ? axle[1] : 0,
+                    axle.count > 2 ? axle[2] : 1)))
             for wheel in car.wheels {
-                wheel.entity.orientation = wheel.base * spin
+                wheel.entity.orientation = spin * wheel.base
             }
 
             if let head = car.headlight {
@@ -773,16 +779,22 @@ final class TrafficSystem {
             // pair steers into the intersection approach.
             car.wheelSpin -= car.speed / 0.35 * dt
             if !car.wheelSpin.isFinite { car.wheelSpin = 0 }
-            let spin = simd_quatf(angle: car.wheelSpin,
-                                  axis: SIMD3<Float>(0, 0, 1))
+            let axle = VelvetPackStore.config.car.wheelAxle
+            let spin = simd_quatf(
+                angle: car.wheelSpin
+                    * VelvetPackStore.config.car.wheelRollSign,
+                axis: simd_normalize(SIMD3<Float>(
+                    axle.count > 0 ? axle[0] : 0,
+                    axle.count > 1 ? axle[1] : 0,
+                    axle.count > 2 ? axle[2] : 1)))
             let steerAngle: Float = car.speed > 0.5 && !nsGreen ? 0.12 : 0
             for wheel in car.wheels {
                 if wheel.isFront {
                     let steer = simd_quatf(angle: steerAngle,
                                            axis: SIMD3<Float>(0, 1, 0))
-                    wheel.entity.orientation = steer * wheel.base * spin
+                    wheel.entity.orientation = steer * spin * wheel.base
                 } else {
-                    wheel.entity.orientation = wheel.base * spin
+                    wheel.entity.orientation = spin * wheel.base
                 }
             }
 

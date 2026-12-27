@@ -138,7 +138,8 @@ enum AssetLoader {
     /// Entity loading is asynchronous in RealityKit. Returns nil
     /// when the file is absent or RealityKit cannot parse it.
     static func load(named name: String) async -> Entity? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "usdz")
+        guard let url = VelvetPackStore.assetOverrideURL(named: name)
+                ?? Bundle.main.url(forResource: name, withExtension: "usdz")
                 ?? Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "Assets3D") else {
             return nil
         }
@@ -263,21 +264,12 @@ enum AssetLoader {
     /// Drops a car so every tyre sits on y = 0. Uses persistent
     /// DeviceCache bounds when available to skip vertex walks.
     static func groundCar(_ entity: Entity, assetName: String? = nil) {
-        if let assetName,
-           let url = Bundle.main.url(forResource: assetName, withExtension: "usdz"),
-           let cached = DeviceCache.shared.cachedBounds(for: assetName, bundleURL: url) {
-            entity.position.y -= cached.minY
-            return
-        }
         let bounds = entity.visualBounds(relativeTo: nil)
         guard bounds.min.y.isFinite else { return }
-        if let assetName,
-           let url = Bundle.main.url(forResource: assetName, withExtension: "usdz") {
-            DeviceCache.shared.storeBounds(
-                for: assetName, bundleURL: url,
-                min: bounds.min, extents: bounds.extents, center: bounds.center)
-        }
-        entity.position.y -= bounds.min.y
+        let offset = assetName.flatMap {
+            VelvetPackStore.config.assetGroundOffsets[$0]
+        } ?? VelvetPackStore.config.car.groundOffset
+        entity.position.y += offset - bounds.min.y
     }
 
     /// Drops rigid car prototypes.

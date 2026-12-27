@@ -905,17 +905,23 @@ final class PlayerCarSystem {
     /// spin on the inside, same axle contract traffic
     /// uses.
     private func syncWheels() {
-        let spin = simd_quatf(angle: wheelSpin,
-                              axis: SIMD3<Float>(0, 0, 1))
+        let axle = VelvetPackStore.config.car.wheelAxle
+        let spin = simd_quatf(
+            angle: wheelSpin
+                * VelvetPackStore.config.car.wheelRollSign,
+            axis: simd_normalize(SIMD3<Float>(
+                axle.count > 0 ? axle[0] : 0,
+                axle.count > 1 ? axle[1] : 0,
+                axle.count > 2 ? axle[2] : 1)))
         for wheel in wheels {
             if wheel.isFront {
                 let steer = simd_quatf(
                     angle: -steeringAngle,
                     axis: SIMD3<Float>(0, 1, 0))
                 wheel.entity.orientation = steer
-                    * wheel.base * spin
+                    * spin * wheel.base
             } else {
-                wheel.entity.orientation = wheel.base * spin
+                wheel.entity.orientation = spin * wheel.base
             }
         }
     }

@@ -80,15 +80,8 @@ enum RenderPolish {
     /// Cars ship with authored CarPaint. Keep that colour, metal
     /// and roughness. The cast-skin pass keys off the USD body
     /// name and would otherwise flatten luxury paint to matte grey.
-    static func preserveCarPaint(_ root: Entity, isHero: Bool = false) {
+    static func preserveCarPaint(_ root: Entity) {
         polishLoadedAsset(root, venue: .street, vehicle: true)
-        let config = GraphicsQualityStore.current
-        CarPaintShader.apply(
-            to: root,
-            clearcoatFlake: config.clearcoatFlakePaint,
-            dynamicReflections: config.dynamicReflections,
-            isHeroCar: isHero
-        )
     }
 
     private static func polish(_ material: RealityKit.Material,
@@ -98,7 +91,7 @@ enum RenderPolish {
         let label = (entityName + " " + materialName(material)).lowercased()
         if var pbr = material as? PhysicallyBasedMaterial {
             if vehicle || isVehicleSurface(label) {
-                return polishVehicleMaterial(pbr, label: label)
+                return polishVehicle(pbr, label: label)
             }
             if isGlass(label) {
                 pbr.blending = .transparent(
@@ -113,18 +106,15 @@ enum RenderPolish {
                 return pbr
             }
             if isAsphalt(label) {
-                // Dark wet evening asphalt with subtle clearcoat puddle sheen
-                // (neutral dark base so neon reflections never turn purple).
-                pbr.roughness = .init(floatLiteral: 0.34)
+                // Wet evening asphalt sits in 0.58...0.68 so
+                // stretched road quads stop throwing harsh
+                // diagonal white streaks.
+                pbr.roughness = .init(floatLiteral: 0.62)
                 pbr.metallic = .init(floatLiteral: 0.02)
-                pbr.clearcoat = .init(floatLiteral: 0.42)
-                pbr.clearcoatRoughness = .init(floatLiteral: 0.18)
                 return pbr
             }
             if isWetFloor(label) {
-                pbr.roughness = .init(floatLiteral: 0.08)
-                pbr.clearcoat = .init(floatLiteral: 0.85)
-                pbr.clearcoatRoughness = .init(floatLiteral: 0.05)
+                pbr.roughness = .init(floatLiteral: 0.12)
                 return pbr
             }
             return pbr
@@ -132,55 +122,60 @@ enum RenderPolish {
         return material
     }
 
-    /// Automotive clearcoat paint, smoked reflective windshield/windows,
-    /// bright alloy rims/grille, and satin-dark rubber tires.
-    private static func polishVehicleMaterial(
-        _ material: PhysicallyBasedMaterial,
-        label: String
+    /// Reel car recipe in RealityKit terms: detailed model,
+    /// smooth clearcoat paint (no glitter texture), dark
+    /// translucent glass, rough tyres, metallic rims. Values
+    /// come from the downloaded pack config.
+    private static func polishVehicle(
+        _ material: PhysicallyBasedMaterial, label: String
     ) -> PhysicallyBasedMaterial {
         var pbr = material
-        if label.contains("glass") || label.contains("window") || label.contains("windshield") {
-            pbr.baseColor = .init(tint: UIColor(red: 0.04, green: 0.06, blue: 0.10, alpha: 1))
-            pbr.roughness = .init(floatLiteral: 0.04)
-            pbr.metallic = .init(floatLiteral: 0.14)
-            pbr.clearcoat = .init(floatLiteral: 1.0)
-            pbr.clearcoatRoughness = .init(floatLiteral: 0.03)
-            pbr.blending = .transparent(opacity: .init(scale: 0.72))
+        let car = VelvetPackStore.config.car
+        func colour(_ values: [Float]) -> UIColor {
+            UIColor(red: CGFloat(values.count > 0 ? values[0] : 1),
+                    green: CGFloat(values.count > 1 ? values[1] : 1),
+                    blue: CGFloat(values.count > 2 ? values[2] : 1),
+                    alpha: 1)
+        }
+        if label.contains("glass") || label.contains("window")
+            || label.contains("windshield") {
+            pbr.baseColor = .init(tint: colour(car.glassTint))
+            pbr.roughness = .init(floatLiteral: car.glassRoughness)
+            pbr.metallic = .init(floatLiteral: 0)
+            pbr.clearcoat = .init(floatLiteral: 1)
+            pbr.clearcoatRoughness = .init(floatLiteral: 0.04)
+            pbr.blending = .transparent(
+                opacity: .init(scale: car.glassOpacity))
             return pbr
         }
-        if label.contains("tire") || label.contains("rubber") {
-            pbr.baseColor = .init(tint: UIColor(red: 0.08, green: 0.085, blue: 0.095, alpha: 1))
-            pbr.roughness = .init(floatLiteral: 0.78)
-            pbr.metallic = .init(floatLiteral: 0.0)
-            pbr.clearcoat = .init(floatLiteral: 0.0)
-            if HDAssetPackManager.shared.isInstalled(.vehiclesHD),
-               let treadTex = HDProceduralPBRBank.shared.texture(for: .tireTreadNormal) {
-                pbr.normal = .init(texture: .init(treadTex))
-            }
+        if label.contains("tire") || label.contains("tyre")
+            || label.contains("rubber") {
+            pbr.baseColor = .init(tint: colour(car.tireTint))
+            pbr.roughness = .init(floatLiteral: car.tireRoughness)
+            pbr.metallic = .init(floatLiteral: 0)
+            pbr.clearcoat = .init(floatLiteral: 0)
             return pbr
         }
-        if label.contains("rim") || label.contains("alloy") || label.contains("chrome")
-            || label.contains("grille") || label.contains("exhaust") || label.contains("trim") {
-            pbr.roughness = .init(floatLiteral: 0.16)
-            pbr.metallic = .init(floatLiteral: 0.92)
+        if label.contains("rim") || label.contains("alloy")
+            || label.contains("hub") || label.contains("chrome") {
+            pbr.baseColor = .init(tint: colour(car.rimTint))
+            pbr.roughness = .init(floatLiteral: car.rimRoughness)
+            pbr.metallic = .init(floatLiteral: car.rimMetallic)
             pbr.clearcoat = .init(floatLiteral: 0.6)
-            pbr.clearcoatRoughness = .init(floatLiteral: 0.08)
+            pbr.clearcoatRoughness = .init(floatLiteral: 0.12)
             return pbr
         }
-        if label.contains("headlight") || label.contains("taillight") || label.contains("lamp") {
-            pbr.roughness = .init(floatLiteral: 0.08)
-            pbr.clearcoat = .init(floatLiteral: 1.0)
+        if label.contains("paint") || label.contains("body")
+            || label.contains("carpaint") {
+            // Solid tint removes the authored glitter/flake
+            // texture that read as gold foil in sunlight.
+            pbr.baseColor = .init(tint: colour(car.paintTint))
+            pbr.roughness = .init(floatLiteral: car.paintRoughness)
+            pbr.metallic = .init(floatLiteral: car.paintMetallic)
+            pbr.clearcoat = .init(floatLiteral: car.clearcoat)
+            pbr.clearcoatRoughness = .init(
+                floatLiteral: car.clearcoatRoughness)
             return pbr
-        }
-        // Car paint body panels: glossy metallic-flake basecoat + crisp automotive clearcoat
-        pbr.roughness = .init(floatLiteral: 0.18)
-        pbr.metallic = .init(floatLiteral: 0.62)
-        pbr.specular = .init(floatLiteral: 0.88)
-        pbr.clearcoat = .init(floatLiteral: 1.0)
-        pbr.clearcoatRoughness = .init(floatLiteral: 0.05)
-        if HDAssetPackManager.shared.isInstalled(.vehiclesHD),
-           let flakeTex = HDProceduralPBRBank.shared.texture(for: .carFlakeNormal) {
-            pbr.normal = .init(texture: .init(flakeTex))
         }
         return pbr
     }

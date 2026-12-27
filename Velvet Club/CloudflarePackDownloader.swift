@@ -81,6 +81,7 @@ final class CloudflarePackDownloader: ObservableObject {
                 let have = (attrs?[.size] as? NSNumber)?.int64Value
                 if have != pack.size { pending.append(pack) }
             }
+            VelvetPackStore.refreshFromDownloads()
             if pending.isEmpty {
                 statusLine = "Game content up to date"
                 progress = 1
@@ -99,6 +100,7 @@ final class CloudflarePackDownloader: ObservableObject {
                     base: doneBytes, total: total)
                 doneBytes += bytes
             }
+            VelvetPackStore.refreshFromDownloads()
             progress = 1
             statusLine = "Download complete"
             phase = .done

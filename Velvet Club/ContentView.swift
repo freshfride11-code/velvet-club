@@ -110,6 +110,11 @@ struct ContentView: View {
                 return AnyView(BagSheetView(viewModel: viewModel))
             }
         }
+        .onChange(of: packDownloader.phase) { _, phase in
+            if phase == .done {
+                viewModel.applyDownloadedPack()
+            }
+        }
         .onAppear {
             packDownloader.startOnLaunch()
             // Pre-game creator: first launch opens the

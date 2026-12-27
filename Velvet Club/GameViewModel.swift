@@ -457,6 +457,11 @@ final class GameViewModel: NSObject, ObservableObject {
     // moving traffic with dynamic colliders, and city
     // ambience audio. Updated every frame in step.
     private let cityEnvironment = CityEnvironmentController()
+
+    func applyDownloadedPack() {
+        cityEnvironment.reloadPackTextures()
+        AssetLoader.purgeCarCache()
+    }
     private let traffic = TrafficSystem()
     private let playerCar = PlayerCarSystem()
     private let cityAudio = CityAudio()

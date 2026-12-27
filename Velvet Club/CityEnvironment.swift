@@ -162,9 +162,6 @@ final class CityEnvironmentController {
     private var skyPixels: [UInt8] = []
     private weak var sceneRoot: Entity?
     private var lastIBLExponent: Float = -1
-    private(set) var sunDirection: SIMD3<Float> = SIMD3<Float>(0.5, 0.6, 0.6)
-    var enhancedSunShadows: Bool = GraphicsQualityStore.current.cascadedShadows
-    var dynamicReflectionsEnabled: Bool = GraphicsQualityStore.current.dynamicReflections
 
     private enum TrafficState: Int {
         case eastWestGreen
@@ -242,6 +239,15 @@ final class CityEnvironmentController {
 
     /// Jumps the clock, for testing a time of day
     /// without waiting out the cycle.
+    /// Downloaded pack arrived: drop cached sky/cloud
+    /// textures so pack PNGs and config apply without
+    /// relaunching the app.
+    func reloadPackTextures() {
+        textureCache.removeAll()
+        fallbackCloudTextures = nil
+        refreshVisuals(force: true)
+    }
+
     func setTimeOfDay(hours: Float) {
         clock.setHours(hours)
         computeState()
@@ -539,10 +545,6 @@ final class CityEnvironmentController {
             Self.centre.z - 48)
         sunGroup.position = sunPosition
         sunGroup.isEnabled = sunSin > -0.07
-        let rawDir = sunPosition - Self.centre
-        if simd_length(rawDir) > 0.001 {
-            sunDirection = simd_normalize(rawDir)
-        }
         sunGroup.look(at: Self.centre, from: sunPosition,
                       relativeTo: nil)
 
@@ -560,14 +562,8 @@ final class CityEnvironmentController {
     private func updateLights(venue: Venue,
                               playerPosition: SIMD3<Float>) {
         let sunPosition = sunGroup.position
-        if enhancedSunShadows {
-            let focus = SIMD3<Float>(playerPosition.x, 0, playerPosition.z)
-            sunLight.look(at: focus, from: focus + sunDirection * 85,
-                          relativeTo: nil)
-        } else {
-            sunLight.look(at: Self.centre, from: sunPosition,
-                          relativeTo: nil)
-        }
+        sunLight.look(at: Self.centre, from: sunPosition,
+                      relativeTo: nil)
         let moonPosition = moonGroup.position
         moonLight.look(at: Self.centre, from: moonPosition,
                        relativeTo: nil)
@@ -825,18 +821,19 @@ final class CityEnvironmentController {
         for row in 0..<height {
             let v = Float(row) / Float(height - 1)
             let colour: SIMD3<Float>
-            if v < 0.30 {
+            let sharp = max(0.6, VelvetPackStore.config.sky.gradientSharpness)
+            if v < 0.34 {
                 colour = Self.lerp(
                     levels[3], levels[2],
-                    Self.smoothstep(0, 0.30, v))
-            } else if v < 0.43 {
+                    pow(Self.smoothstep(0, 0.34, v), sharp))
+            } else if v < 0.46 {
                 colour = Self.lerp(
                     levels[2], levels[1],
-                    Self.smoothstep(0.30, 0.43, v))
+                    pow(Self.smoothstep(0.34, 0.46, v), sharp))
             } else if v < 0.505 {
                 colour = Self.lerp(
                     levels[1], levels[0],
-                    Self.smoothstep(0.43, 0.505, v))
+                    pow(Self.smoothstep(0.46, 0.505, v), sharp))
             } else {
                 let below = Self.lerp(
                     levels[0],
@@ -844,14 +841,22 @@ final class CityEnvironmentController {
                     Self.smoothstep(0.505, 0.72, v))
                 colour = below
             }
+            let grey = (colour.x + colour.y + colour.z) / 3
+            let sat = VelvetPackStore.config.sky.saturation
+            let warm = VelvetPackStore.config.sky.horizonWarmth
+                * max(0, 1 - abs(v - 0.5) * 8)
+            let tuned = SIMD3<Float>(
+                grey + (colour.x - grey) * sat + warm * 0.35,
+                grey + (colour.y - grey) * sat + warm * 0.12,
+                grey + (colour.z - grey) * sat - warm * 0.18)
             for column in 0..<width {
                 let index = (row * width + column) * 4
                 skyPixels[index] = UInt8(
-                    Self.clamp(colour.x, 0, 1) * 255)
+                    Self.clamp(tuned.x, 0, 1) * 255)
                 skyPixels[index + 1] = UInt8(
-                    Self.clamp(colour.y, 0, 1) * 255)
+                    Self.clamp(tuned.y, 0, 1) * 255)
                 skyPixels[index + 2] = UInt8(
-                    Self.clamp(colour.z, 0, 1) * 255)
+                    Self.clamp(tuned.z, 0, 1) * 255)
                 skyPixels[index + 3] = 255
             }
         }
@@ -1054,24 +1059,25 @@ final class CityEnvironmentController {
                      opacity: Float)] = [
             (.cirrus, 8,
              ["cloud-cirrus-a", "cloud-cirrus-b"],
-             108...134, 110...168, 2, 1.5, 0.58),
+             62...84, 120...190, 2, 1.1, 0.62),
             (.cumulus, 18,
              ["cloud-cumulus-a", "cloud-cumulus-b",
               "cloud-cumulus-c"],
-             78...112, 62...108, 3, 2.6, 0.94),
+             38...68, 74...128, 4, 1.9, 0.98),
             (.stratus, 8,
              ["cloud-stratus-a"],
-             68...84, 82...132, 2, 3.6, 0.66)
+             34...52, 96...154, 3, 2.6, 0.72)
         ]
 
         for spec in specs {
             for index in 0..<spec.count {
                 let group = Entity()
                 group.name = "cloud_\(spec.layer.rawValue)_\(index)"
-                let y = spec.yRange.lowerBound
+                let y = (spec.yRange.lowerBound
                     + random.nextFloat()
                     * (spec.yRange.upperBound
-                       - spec.yRange.lowerBound)
+                       - spec.yRange.lowerBound))
+                    * max(0.25, VelvetPackStore.config.sky.cloudHeightScale / 0.52)
                 // Place evenly around the entire 360-degree horizon so every
                 // street, waterfront, and ocean view has rich Miami clouds.
                 let azimuth = Self.cloudAzimuth(
@@ -1082,10 +1088,11 @@ final class CityEnvironmentController {
                     Self.centre.x + cos(azimuth) * horizontal,
                     y,
                     Self.centre.z + sin(azimuth) * horizontal)
-                let baseWidth = spec.widthRange.lowerBound
+                let baseWidth = (spec.widthRange.lowerBound
                     + random.nextFloat()
                     * (spec.widthRange.upperBound
-                       - spec.widthRange.lowerBound)
+                       - spec.widthRange.lowerBound))
+                    * VelvetPackStore.config.sky.cloudScale
                 let aspect: Float = spec.layer == .cumulus
                     ? 0.44 : 0.22
 
@@ -1117,13 +1124,15 @@ final class CityEnvironmentController {
                         group: group,
                         variant: variant,
                         layer: spec.layer,
-                        opacity: spec.opacity
-                            * (0.76 + random.nextFloat() * 0.24)))
+                        opacity: min(1, spec.opacity
+                            * VelvetPackStore.config.sky.cloudOpacity
+                            * (0.82 + random.nextFloat() * 0.18))))
                 }
                 clouds.addChild(group)
                 cloudGroups.append(CloudGroup(
                     root: group,
                     speed: spec.speed
+                        * VelvetPackStore.config.sky.cloudSpeedScale
                         * (0.85 + random.nextFloat() * 0.3),
                     wind: Self.windDirection(layer: spec.layer),
                     baseY: y,
@@ -1317,8 +1326,8 @@ final class CityEnvironmentController {
         if let cached = textureCache[key] {
             return cached
         }
-        guard let url = Self.bundleURL(
-                forResource: name, withExtension: "png")
+        guard let url = VelvetPackStore.skyTextureURL(named: name)
+                ?? Self.bundleURL(forResource: name, withExtension: "png")
         else { return nil }
         let loaded = try? TextureResource.load(
             contentsOf: url,
@@ -1542,27 +1551,9 @@ final class CityEnvironmentController {
     /// environment resource or add lights.
     private func refreshImageBasedLighting(force: Bool) {
         guard let sceneRoot else { return }
-        let exponent = atmosphere.iblExponent
-        if dynamicReflectionsEnabled {
-            DynamicIBLProbes.apply(
-                to: sceneRoot,
-                enabled: true,
-                daylight: atmosphere.daylight,
-                goldenHour: atmosphere.duskFactor,
-                intensityExponent: exponent
-            )
-            lastIBLExponent = exponent
-            return
-        }
-        DynamicIBLProbes.apply(
-            to: sceneRoot,
-            enabled: false,
-            daylight: atmosphere.daylight,
-            goldenHour: atmosphere.duskFactor,
-            intensityExponent: exponent
-        )
         guard var ibl = sceneRoot.components[
             ImageBasedLightComponent.self] else { return }
+        let exponent = atmosphere.iblExponent
         guard force || abs(exponent - lastIBLExponent) > 0.015
         else { return }
         lastIBLExponent = exponent
