@@ -657,14 +657,18 @@ final class TrafficSystem {
     /// North-south traffic on Dining Row (x = -60) and Stadium (x = 22)
     /// avenues using true right-hand lanes: south (+z) on west lane, north (-z) on east lane.
     private func spawnCrossTraffic() {
-        let specs: [(x: Float, z: Float, dir: Float, cruise: Float, kind: String)] = [
-            (Self.southboundLaneX, -48, 1, 7.0, "luxury-sedan"),
-            (Self.northboundLaneX, 54, -1, 6.8, "coupe"),
-            (Self.stadiumSouthLaneX, -70, 1, 6.8, "luxury-suv"),
-            (Self.stadiumNorthLaneX, 62, -1, 6.6, "luxury-sedan")
-        ]
         let generation = loadGeneration
         Task { @MainActor in
+            // Built inside the task: an array of tuples
+            // is not Sendable, so capturing it (and its
+            // iterator) in this @Sendable closure fails
+            // strict concurrency checking.
+            let specs: [(x: Float, z: Float, dir: Float, cruise: Float, kind: String)] = [
+                (Self.southboundLaneX, -48, 1, 7.0, "luxury-sedan"),
+                (Self.northboundLaneX, 54, -1, 6.8, "coupe"),
+                (Self.stadiumSouthLaneX, -70, 1, 6.8, "luxury-suv"),
+                (Self.stadiumNorthLaneX, 62, -1, 6.6, "luxury-sedan")
+            ]
             for (index, spec) in specs.enumerated() {
                 guard generation == self.loadGeneration else { return }
                 guard let model = await AssetLoader.loadCarInstance(
