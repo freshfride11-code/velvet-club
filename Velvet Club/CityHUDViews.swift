@@ -122,7 +122,6 @@ struct BagSheetView: View {
 /// Shared visual language for the Velvet City mobile HUD:
 /// deep obsidian plates, champagne-gold and velvet-rose
 /// accents, crisp borders and shadows. No foggy glass pills.
-@MainActor
 enum HUDTheme {
     /// uiColors lookup with a bundled default. A fourth
     /// component, when present, is the alpha; otherwise

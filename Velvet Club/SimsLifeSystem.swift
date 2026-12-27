@@ -46,7 +46,6 @@ enum SimsMoodState: String, Sendable {
     /// Perk text is built from the live multipliers so a
     /// pack tuning change cannot leave stale percentages
     /// on screen; mood.<state>.perkSummary overrides it.
-    @MainActor
     var perkSummary: String {
         let bundled: String
         switch self {
@@ -70,7 +69,6 @@ enum SimsMoodState: String, Sendable {
             "mood.\(rawValue.lowercased()).perkSummary", bundled)
     }
 
-    @MainActor
     var walkSpeedMultiplier: Float {
         let bundled: Double
         switch self {
@@ -83,7 +81,6 @@ enum SimsMoodState: String, Sendable {
             bundled)))
     }
 
-    @MainActor
     var jobPayMultiplier: Double {
         let bundled: Double
         switch self {
@@ -96,7 +93,6 @@ enum SimsMoodState: String, Sendable {
             bundled))
     }
 
-    @MainActor
     var socialBonusPoints: Int {
         let bundled: Int
         switch self {
@@ -109,7 +105,6 @@ enum SimsMoodState: String, Sendable {
             Double(bundled)))
     }
 
-    @MainActor
     var emoji: String {
         let bundled: String
         switch self {
@@ -126,7 +121,6 @@ enum SimsMoodState: String, Sendable {
             "mood.\(rawValue.lowercased()).emoji", bundled)
     }
 
-    @MainActor
     var bannerHeadline: String {
         let bundled: String
         switch self {
@@ -210,12 +204,10 @@ enum SimsNeedsStore {
     private static let socialKey = "vc.sims.social"
     private static let hungerKey = "vc.sims.hunger"
 
-    @MainActor
     static var maxNeed: Int {
         max(1, Int(VelvetPackStore.number("needs.max", 100)))
     }
 
-    @MainActor
     static func loadSocial() -> Int {
         if UserDefaults.standard.object(forKey: socialKey) == nil {
             return min(maxNeed, max(0, Int(
@@ -225,7 +217,6 @@ enum SimsNeedsStore {
         return min(maxNeed, max(0, UserDefaults.standard.integer(forKey: socialKey)))
     }
 
-    @MainActor
     static func loadHunger() -> Int {
         if UserDefaults.standard.object(forKey: hungerKey) == nil {
             return min(maxNeed, max(0, Int(
@@ -235,7 +226,6 @@ enum SimsNeedsStore {
         return min(maxNeed, max(0, UserDefaults.standard.integer(forKey: hungerKey)))
     }
 
-    @MainActor
     static func save(social: Int, hunger: Int) {
         UserDefaults.standard.set(min(maxNeed, max(0, social)), forKey: socialKey)
         UserDefaults.standard.set(min(maxNeed, max(0, hunger)), forKey: hungerKey)
@@ -252,7 +242,6 @@ enum SimsQuickSocialAction: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    @MainActor
     var title: String {
         let bundled: String
         switch self {
@@ -274,7 +263,6 @@ enum SimsQuickSocialAction: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    @MainActor
     var coinCost: Int {
         max(0, Int(VelvetPackStore.number(
             "social.\(rawValue).coinCost",
@@ -284,7 +272,6 @@ enum SimsQuickSocialAction: String, CaseIterable, Identifiable, Sendable {
     /// Reaction text reads social.<action>.reactionLine
     /// (social.flirt.reactionLineStranger for strangers);
     /// {name} in a pack line becomes the NPC name.
-    @MainActor
     func reactionLine(for npc: NPC, stage: RelationshipStage) -> String {
         let key: String
         let bundled: String
@@ -415,7 +402,6 @@ enum ApartmentDecorCatalog {
     /// Live catalog: pack reprices and renames bundled
     /// decor. Pack-added decor has no verified slot in
     /// the apartment, so new ids are not spawned here.
-    @MainActor
     static var all: [ApartmentDecorItem] {
         baseAll.map { base in
             ApartmentDecorItem(
@@ -435,7 +421,6 @@ enum ApartmentDecorCatalog {
         }
     }
 
-    @MainActor
     static func item(id: String) -> ApartmentDecorItem? {
         all.first { $0.id == id }
     }

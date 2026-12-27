@@ -9,6 +9,11 @@
 //  The server enforces the same rules later. Client rules here
 //  are for the local prototype and honest UI.
 //
+//  Deliberately nonisolated: every pack read goes
+//  through VelvetPackStore's lock-guarded nonisolated
+//  accessors, and NPCReplyEngine calls canPropose from
+//  a nonisolated context. Do not re-add @MainActor here.
+//
 
 import Foundation
 
@@ -49,13 +54,11 @@ struct RelationshipState: Codable {
     var marriedAt: String? = nil
 
     /// Anti grind cap. One night can only move things so far.
-    @MainActor
     static var dailyPointCap: Int {
         max(0, Int(VelvetPackStore.number(
             "relationship.dailyPointCap", 12)))
     }
 
-    @MainActor
     mutating func addPoints(_ points: Int, today: String) -> Int {
         if pointsDay != today {
             pointsDay = today
@@ -90,7 +93,6 @@ enum RelationshipEngine {
     /// (relationship.datingThreshold for Dating); the
     /// other counts read relationship.<stage>.conversations
     /// and so on. Defaults are the bundled gates.
-    @MainActor
     static func gate(to stage: RelationshipStage) -> Gate? {
         let bundled: Gate
         switch stage {
@@ -127,7 +129,6 @@ enum RelationshipEngine {
     /// Highest stage the state qualifies for, ignoring proposal
     /// and wedding events. Engaged and Married also need those
     /// events, checked in canPropose and canMarry.
-    @MainActor
     static func qualifiedStage(for state: RelationshipState) -> RelationshipStage {
         var result: RelationshipStage = .stranger
         for stage in RelationshipStage.allCases {
@@ -144,7 +145,6 @@ enum RelationshipEngine {
 
     /// Automatic promotion only up to Dating. Engaged needs an
     /// accepted proposal. Married needs the chapel wedding.
-    @MainActor
     static func autoPromote(_ state: inout RelationshipState) -> RelationshipStage? {
         let qualified = qualifiedStage(for: state)
         let order = RelationshipStage.allCases
@@ -160,7 +160,6 @@ enum RelationshipEngine {
         return target
     }
 
-    @MainActor
     static func canPropose(_ state: RelationshipState) -> Bool {
         guard let gate = gate(to: .engaged) else { return false }
         return state.stage == .dating
@@ -173,13 +172,11 @@ enum RelationshipEngine {
     /// Proposal acceptance is earned, never random cruelty.
     /// Full gates plus a ring means yes. Near miss gets a kind
     /// not yet with the reason named in UI.
-    @MainActor
     static func proposalAccepted(_ state: RelationshipState,
                                  hasRing: Bool) -> Bool {
         canPropose(state) && hasRing
     }
 
-    @MainActor
     static func proposalBlocker(_ state: RelationshipState,
                                 hasRing: Bool) -> String? {
         let gate = gate(to: .engaged)
@@ -209,7 +206,6 @@ enum RelationshipEngine {
         return nil
     }
 
-    @MainActor
     static func canMarry(_ state: RelationshipState) -> Bool {
         let threshold = gate(to: .married)?.score ?? 90
         return state.stage == .engaged
@@ -217,7 +213,6 @@ enum RelationshipEngine {
     }
 
     /// Progress 0 to 1 toward the next stage gate, for UI meter.
-    @MainActor
     static func progressToNext(_ state: RelationshipState) -> Double {
         guard let next = state.stage.next,
               let gate = gate(to: next) else { return 1 }
@@ -234,7 +229,6 @@ enum RelationshipEngine {
         return min(1, parts.reduce(0, +) / Double(parts.count))
     }
 
-    @MainActor
     static func nextGateText(_ state: RelationshipState) -> String {
         guard let next = state.stage.next,
               let gate = gate(to: next) else {

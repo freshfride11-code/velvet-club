@@ -103,7 +103,6 @@ enum ShopCatalog {
     /// gems) and add outfit, shoe or ring items whose id
     /// starts with that kind prefix. Pack items of any
     /// other kind cannot be equipped, so they are skipped.
-    @MainActor
     static var items: [ShopItem] {
         let defs = VelvetPackStore.config.shopItems
         var merged = baseItems.map { base -> ShopItem in
@@ -162,18 +161,15 @@ enum ShopCatalog {
         return merged
     }
 
-    @MainActor
     static func item(id: String) -> ShopItem? {
         items.first { $0.id == id }
     }
 
-    @MainActor
     static func items(ofKind kind: ShopItemKind) -> [ShopItem] {
         items.filter { $0.kind == kind }
     }
 
     /// Items every new player owns.
-    @MainActor
     static var starterOwnedIDs: Set<String> {
         Set(VelvetPackStore.list(
             "economy.starterOwnedIDs",
@@ -191,12 +187,10 @@ enum JobKind: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     /// Pack job definition with this kind's id, if any.
-    @MainActor
     var packDef: VelvetPackStore.Config.JobDef? {
         VelvetPackStore.config.jobs.first { $0.id == rawValue }
     }
 
-    @MainActor
     var title: String {
         let bundled: String
         switch self {
@@ -212,7 +206,6 @@ enum JobKind: String, CaseIterable, Identifiable {
             "job.\(rawValue).title", packTitle ?? bundled)
     }
 
-    @MainActor
     var zoneLabel: String {
         let bundled: String
         switch self {
@@ -224,7 +217,6 @@ enum JobKind: String, CaseIterable, Identifiable {
             "job.\(rawValue).zoneLabel", bundled)
     }
 
-    @MainActor
     var summary: String {
         let bundled: String
         switch self {
@@ -246,7 +238,6 @@ enum JobKind: String, CaseIterable, Identifiable {
     /// Base pay. A pack job def pay above zero replaces
     /// the bundled base; rewards.job.<id>.baseReward in
     /// the rewards table wins over both.
-    @MainActor
     var baseReward: Int {
         let bundled: Int
         switch self {
@@ -259,7 +250,6 @@ enum JobKind: String, CaseIterable, Identifiable {
             "job.\(rawValue).baseReward", packPay ?? bundled)
     }
 
-    @MainActor
     var bonusReward: Int {
         let bundled: Int
         switch self {
@@ -271,7 +261,6 @@ enum JobKind: String, CaseIterable, Identifiable {
             "job.\(rawValue).bonusReward", bundled)
     }
 
-    @MainActor
     var cooldownSeconds: TimeInterval {
         let bundled: TimeInterval
         switch self {
@@ -285,7 +274,6 @@ enum JobKind: String, CaseIterable, Identifiable {
     /// Task length the mini game is tuned around: DJ set
     /// length, bottle route full-bonus window end. A pack
     /// job def durationSeconds replaces the bundled value.
-    @MainActor
     var durationSeconds: TimeInterval {
         let bundled: TimeInterval
         switch self {
@@ -301,7 +289,6 @@ enum JobKind: String, CaseIterable, Identifiable {
     /// Venue the job pays in. Job zones are club
     /// coordinates, so moving a job also needs zones in
     /// that venue; the pack value alone only gates pay.
-    @MainActor
     var venueID: String {
         VelvetPackStore.text(
             "job.\(rawValue).venueID",
@@ -329,13 +316,11 @@ enum PlayerStore {
     private static let ringKey = "velvetclub.phase3.equippedRing"
     private static let jobsKey = "velvetclub.phase3.jobProgress"
 
-    @MainActor
     static var startingCoins: Int {
         max(0, Int(VelvetPackStore.number(
             "economy.startCoins", 500)))
     }
 
-    @MainActor
     static var transactionLogLimit: Int {
         max(1, Int(VelvetPackStore.number(
             "economy.transactionLogLimit", 20)))
@@ -367,7 +352,6 @@ enum PlayerStore {
 
     /// Coins and log. A missing wallet means a new player
     /// and the 500 coin starting balance.
-    @MainActor
     static func loadWallet() -> (coins: Int,
                                  transactions: [WalletTransaction]) {
         let defaults = UserDefaults.standard
@@ -393,7 +377,6 @@ enum PlayerStore {
         }
     }
 
-    @MainActor
     static func loadOwnedItemIDs() -> Set<String> {
         guard let saved = UserDefaults.standard
             .stringArray(forKey: ownedKey) else {

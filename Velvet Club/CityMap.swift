@@ -553,15 +553,15 @@ enum CityMap {
     // colliders, walk areas and chunking are built from
     // it at launch, so a pack renames or hides pins and
     // venues here without moving the world under them.
+    // Nonisolated on purpose: pack accessors are
+    // lock-guarded, so labels are safe from any context.
 
-    @MainActor
     static func districtLabel(_ district: CityDistrict) -> String {
         VelvetPackStore.text(
             "text.map.district.\(district.rawValue)",
             district.displayName)
     }
 
-    @MainActor
     static func pinLabel(_ pin: CityPin) -> String {
         VelvetPackStore.text("text.map.pin.\(pin.id)", pin.name)
     }
@@ -569,7 +569,6 @@ enum CityMap {
     /// Pins the expanded map draws. A pack can hide one
     /// pin (map.pin.<id>.visible) or set the whole set
     /// and order with the map.visiblePins list.
-    @MainActor
     static var visiblePins: [CityPin] {
         let ordered = VelvetPackStore.list(
             "map.visiblePins", pins.map(\.id))
@@ -580,18 +579,15 @@ enum CityMap {
         }
     }
 
-    @MainActor
     static func venueLabel(_ venue: CityVenueSpot) -> String {
         VelvetPackStore.text("text.map.venue.\(venue.id)", venue.name)
     }
 
-    @MainActor
     static func venuePrompt(_ venue: CityVenueSpot) -> String {
         VelvetPackStore.text(
             "text.map.venuePrompt.\(venue.id)", venue.prompt)
     }
 
-    @MainActor
     static var visibleVenues: [CityVenueSpot] {
         venues.filter {
             VelvetPackStore.flag("map.venue.\($0.id).visible", true)
@@ -600,19 +596,16 @@ enum CityMap {
 
     /// Signpost titles by bundled title, so a pack can
     /// rename a sign without knowing its index.
-    @MainActor
     static func signpostTitle(_ post: CitySignpost) -> String {
         VelvetPackStore.text(
             "text.map.signpost.\(post.title)", post.title)
     }
 
-    @MainActor
     static func deliveryDropoffLabel(id: String,
                                      bundled: String) -> String {
         VelvetPackStore.text("text.map.delivery.\(id)", bundled)
     }
 
-    @MainActor
     static func deliveryDropoffReward(id: String,
                                       bundled: Int) -> Int {
         VelvetPackStore.price("delivery.\(id).reward", bundled)

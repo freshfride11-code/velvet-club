@@ -129,7 +129,6 @@ struct PlayerAppearance: Codable, Equatable {
             ?? AppearanceCatalog.hairColours[0]
     }
 
-    @MainActor
     var outfitColourway: ColourOption {
         AppearanceCatalog.outfitColourways
             .first { $0.id == outfitColourwayID }
@@ -148,19 +147,19 @@ struct PlayerAppearance: Codable, Equatable {
 
     // Remote-catalogue lookups, used by the tint pass
     // and creator so pack colours and labels apply live.
-    @MainActor var remoteSkinTone: ColourOption {
+    var remoteSkinTone: ColourOption {
         AppearanceCatalog.remoteSkinTones.first { $0.id == skinToneID }
             ?? skinTone
     }
-    @MainActor var remoteHairColour: ColourOption {
+    var remoteHairColour: ColourOption {
         AppearanceCatalog.remoteHairColours.first { $0.id == hairColourID }
             ?? hairColour
     }
-    @MainActor var remoteShoeColour: ColourOption {
+    var remoteShoeColour: ColourOption {
         AppearanceCatalog.remoteShoeColours.first { $0.id == shoeColourID }
             ?? shoeColour
     }
-    @MainActor var remoteHairstyle: HairstyleOption {
+    var remoteHairstyle: HairstyleOption {
         AppearanceCatalog.remoteHairstyles.first { $0.id == hairstyleID }
             ?? hairstyle
     }
@@ -229,7 +228,6 @@ enum AppearanceCatalog {
     /// hide options. Read live, so a pack applied
     /// mid-session shows in the creator and shop
     /// without relaunching.
-    @MainActor
     static var outfitColourways: [ColourOption] {
         var merged = bundledOutfitColourways
         for entry in VelvetPackStore.config.outfitColourways {
@@ -280,7 +278,6 @@ enum AppearanceCatalog {
     /// One bundled colour with uiColors and text label
     /// overrides for its group, e.g. creator.skin.fair
     /// in uiColors and text.creator.skin.fair in texts.
-    @MainActor
     static func remoteColour(_ option: ColourOption,
                              group: String) -> ColourOption {
         let rgb = VelvetPackStore.config.uiColors[
@@ -299,7 +296,6 @@ enum AppearanceCatalog {
     /// no pack means no change. Unknown ids are ignored;
     /// an empty result falls back to the full catalogue
     /// so the creator never shows an empty picker.
-    @MainActor
     static func ordered<T: Identifiable>(
         _ options: [T], listKey: String
     ) -> [T] where T.ID == String {
@@ -310,25 +306,21 @@ enum AppearanceCatalog {
         return picked.isEmpty ? options : picked
     }
 
-    @MainActor
     static var remoteSkinTones: [ColourOption] {
         ordered(skinTones.map { remoteColour($0, group: "skin") },
                 listKey: "creator.skinTones")
     }
 
-    @MainActor
     static var remoteHairColours: [ColourOption] {
         ordered(hairColours.map { remoteColour($0, group: "hair") },
                 listKey: "creator.hairColours")
     }
 
-    @MainActor
     static var remoteShoeColours: [ColourOption] {
         ordered(shoeColours.map { remoteColour($0, group: "shoes") },
                 listKey: "creator.shoeColours")
     }
 
-    @MainActor
     static var remoteDressStyles: [(id: String, label: String)] {
         let labelled = dressStyles.map {
             (id: $0.id,
@@ -343,7 +335,6 @@ enum AppearanceCatalog {
         return picked.isEmpty ? labelled : picked
     }
 
-    @MainActor
     static var remoteHairstyles: [HairstyleOption] {
         let scaled = hairstyles.map { style in
             HairstyleOption(
@@ -367,14 +358,12 @@ enum AppearanceCatalog {
     /// Remote price for an outfit colourway. Checks the
     /// outfit.<id>.price price key first, then the
     /// shop item and outfitDefs entry for the id.
-    @MainActor
     static func outfitPrice(id: String, bundled: Int) -> Int {
         let byID = VelvetPackStore.price("outfit-\(id)", bundled)
         let byDef = VelvetPackStore.price(id, byID)
         return VelvetPackStore.price("outfit.\(id).price", byDef)
     }
 
-    @MainActor
     static func shoePrice(id: String, bundled: Int) -> Int {
         let byID = VelvetPackStore.price("shoes-\(id)", bundled)
         return VelvetPackStore.price("shoes.\(id).price", byID)
