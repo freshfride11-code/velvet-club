@@ -754,7 +754,7 @@ final class PlayerCarSystem {
         var bestDistance: Float = 3.4
         // Only cars already streamed in offer a prompt;
         // a bay still loading is not an invisible car.
-        for kind in displayCars.map { $0.kind } {
+        for kind in displayCars.map({ $0.kind }) {
             let d = simd_distance(
                 SIMD2<Float>(kind.displayPosition.x,
                              kind.displayPosition.z),

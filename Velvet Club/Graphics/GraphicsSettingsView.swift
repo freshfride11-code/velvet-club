@@ -184,7 +184,7 @@ struct GraphicsSettingsView: View {
                 HStack(spacing: 12) {
                     Image(systemName: effect.symbol)
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(isOn ? HUDTheme.gold : .white.opacity(0.5))
+                        .foregroundStyle(isOn ? HUDTheme.gold : Color.white.opacity(0.5))
                         .frame(width: 28, height: 28)
                         .background(isOn ? HUDTheme.gold.opacity(0.14) : Color.white.opacity(0.06))
                         .clipShape(RoundedRectangle(cornerRadius: 7))
