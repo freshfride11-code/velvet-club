@@ -679,7 +679,7 @@ final class TrafficSystem {
                 holder.name = "crossTraffic_\(index)"
                 holder.addChild(model)
                 var crossWheels: [(entity: Entity, base: simd_quatf, isFront: Bool)] = []
-                func collect(_ e: Entity) {
+                @MainActor func collect(_ e: Entity) {
                     if e.name.hasPrefix("TrafficWheel") {
                         crossWheels.append((e, e.orientation,
                             e.name.hasSuffix("FL") || e.name.hasSuffix("FR")))
