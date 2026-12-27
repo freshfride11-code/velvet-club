@@ -379,6 +379,14 @@ final class CityChunkStreamer {
             baseHolder.addChild(seaHorizon)
             root.addChild(baseHolder)
             baseGround = baseHolder
+            let config = GraphicsQualityStore.current
+            WorldSurfaceShaders.applyWaterRipples(
+                to: baseHolder,
+                enabled: config.waterRipples,
+                wakeOrigin: SIMD2<Float>(0, 128),
+                wakeAge: 99,
+                wakeStrength: 0
+            )
         }
         if skylineRoot == nil {
             skylineRoot = makeSkyline()
@@ -401,6 +409,7 @@ final class CityChunkStreamer {
         for child in Array(root.children) {
             child.removeFromParent()
         }
+        WorldSurfaceShaders.clearCache()
         records.removeAll()
         baseGround = nil
         skylineRoot = nil
@@ -553,7 +562,10 @@ final class CityChunkStreamer {
     private func apply(key: Int, lod: CityChunkLOD) {
         let ix = key / 1000
         let iz = key % 1000
-        records[key]?.entity?.removeFromParent()
+        if let old = records[key]?.entity {
+            WorldSurfaceShaders.evictCache(under: old)
+            old.removeFromParent()
+        }
         if lod == .skyline || lod == .unloaded {
             records[key] = Record(lod: .skyline, entity: nil)
             return
@@ -589,7 +601,68 @@ final class CityChunkStreamer {
         holder.position = origin
         VenueBuilder.buildChunk(
             holder: holder, origin: origin, bank: bank, full: true)
+        let config = GraphicsQualityStore.current
+        WorldSurfaceShaders.applyRoadParallax(to: holder, enabled: config.roadParallaxOcclusion)
+        WorldSurfaceShaders.applyLeafTranslucency(
+            to: holder,
+            enabled: config.leafTranslucency,
+            sunDirection: SIMD3<Float>(0.5, 0.6, 0.6)
+        )
+        WorldSurfaceShaders.applyWaterRipples(
+            to: holder,
+            enabled: config.waterRipples,
+            wakeOrigin: SIMD2<Float>(0, 128),
+            wakeAge: 99,
+            wakeStrength: 0
+        )
         return holder
+    }
+
+    func refreshSurfaceShaders(
+        config: GraphicsQualityConfig,
+        sunDirection: SIMD3<Float>,
+        wakeOrigin: SIMD2<Float>,
+        wakeAge: Float,
+        wakeStrength: Float
+    ) {
+        WorldSurfaceShaders.applyRoadParallax(to: root, enabled: config.roadParallaxOcclusion)
+        WorldSurfaceShaders.applyLeafTranslucency(
+            to: root,
+            enabled: config.leafTranslucency,
+            sunDirection: sunDirection
+        )
+        WorldSurfaceShaders.applyWaterRipples(
+            to: root,
+            enabled: config.waterRipples,
+            wakeOrigin: wakeOrigin,
+            wakeAge: wakeAge,
+            wakeStrength: wakeStrength
+        )
+    }
+
+    func refreshWaterWake(
+        enabled: Bool,
+        wakeOrigin: SIMD2<Float>,
+        wakeAge: Float,
+        wakeStrength: Float
+    ) {
+        guard let baseGround else { return }
+        if enabled {
+            WorldSurfaceShaders.updateWaterWakeUniforms(
+                in: baseGround,
+                wakeOrigin: wakeOrigin,
+                wakeAge: wakeAge,
+                wakeStrength: wakeStrength
+            )
+        } else {
+            WorldSurfaceShaders.applyWaterRipples(
+                to: baseGround,
+                enabled: false,
+                wakeOrigin: wakeOrigin,
+                wakeAge: wakeAge,
+                wakeStrength: wakeStrength
+            )
+        }
     }
 
     /// Long roads split every 6 m so evening asphalt

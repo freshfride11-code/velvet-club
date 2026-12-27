@@ -356,6 +356,30 @@ final class PlayerCarSystem {
         ownedLoading = false
         fullyLoaded = false
         root.isEnabled = false
+        CarPaintShader.clearCache()
+    }
+
+    var ownedCarEntity: Entity? { ownedEntity }
+    var showroomCarEntities: [Entity] { displayCars.map(\.entity) }
+    var wheelEntities: [Entity] { wheels.map(\.entity) }
+
+    func refreshCarMaterials(clearcoatFlake: Bool, dynamicReflections: Bool) {
+        if let ownedEntity {
+            CarPaintShader.apply(
+                to: ownedEntity,
+                clearcoatFlake: clearcoatFlake,
+                dynamicReflections: dynamicReflections,
+                isHeroCar: true
+            )
+        }
+        for entry in displayCars {
+            CarPaintShader.apply(
+                to: entry.entity,
+                clearcoatFlake: clearcoatFlake,
+                dynamicReflections: dynamicReflections,
+                isHeroCar: true
+            )
+        }
     }
 
     /// First street stage for this system: the owned
@@ -402,7 +426,7 @@ final class PlayerCarSystem {
             holder.name = "showroomCar_\(kind.rawValue)"
             if let model = await AssetLoader.loadCarInstance(
                 named: kind.assetName) {
-                RenderPolish.preserveCarPaint(model)
+                RenderPolish.preserveCarPaint(model, isHero: true)
                 holder.addChild(model)
             } else {
                 holder.addChild(Self.makeFallbackCar(kind: kind))
@@ -452,7 +476,7 @@ final class PlayerCarSystem {
             holder.name = "ownedCar_\(kind.rawValue)"
             if let model = await AssetLoader.loadCarInstance(
                 named: kind.assetName) {
-                RenderPolish.preserveCarPaint(model)
+                RenderPolish.preserveCarPaint(model, isHero: true)
                 holder.addChild(model)
             } else {
                 holder.addChild(Self.makeFallbackCar(kind: kind))

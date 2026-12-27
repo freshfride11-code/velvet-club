@@ -115,7 +115,17 @@ final class TrafficSystem {
         loadingWave = false
         fullyLoaded = false
         root.isEnabled = false
+        CarPaintShader.clearCache()
         AssetLoader.purgeCarCache()
+    }
+
+    func refreshCarMaterials(clearcoatFlake: Bool, dynamicReflections: Bool) {
+        CarPaintShader.apply(
+            to: root,
+            clearcoatFlake: clearcoatFlake,
+            dynamicReflections: dynamicReflections,
+            isHeroCar: false
+        )
     }
 
     // kind, direction, start x, cruise m/s, length, wheel r.

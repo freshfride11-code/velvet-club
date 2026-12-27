@@ -80,8 +80,15 @@ enum RenderPolish {
     /// Cars ship with authored CarPaint. Keep that colour, metal
     /// and roughness. The cast-skin pass keys off the USD body
     /// name and would otherwise flatten luxury paint to matte grey.
-    static func preserveCarPaint(_ root: Entity) {
+    static func preserveCarPaint(_ root: Entity, isHero: Bool = false) {
         polishLoadedAsset(root, venue: .street, vehicle: true)
+        let config = GraphicsQualityStore.current
+        CarPaintShader.apply(
+            to: root,
+            clearcoatFlake: config.clearcoatFlakePaint,
+            dynamicReflections: config.dynamicReflections,
+            isHeroCar: isHero
+        )
     }
 
     private static func polish(_ material: RealityKit.Material,

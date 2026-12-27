@@ -28,9 +28,12 @@ struct CreatorSheetView: View {
     @State private var saved: PlayerAppearance
     @State private var applied = false
     @State private var lockedMessage = ""
+    var onApply: (() -> Void)? = nil
 
-    init(viewModel: GameViewModel) {
+    init(viewModel: GameViewModel,
+         onApply: (() -> Void)? = nil) {
         self.viewModel = viewModel
+        self.onApply = onApply
         _draft = State(initialValue: viewModel.appearance)
         _saved = State(initialValue: viewModel.appearance)
     }
@@ -112,6 +115,7 @@ struct CreatorSheetView: View {
                         applied = true
                         viewModel.applyAppearance(draft)
                         saved = draft
+                        onApply?()
                         dismiss()
                     }
                     .fontWeight(.semibold)
@@ -129,6 +133,75 @@ struct CreatorSheetView: View {
         .onChange(of: draft) { _, newDraft in
             lockedMessage = ""
             viewModel.previewAppearance(newDraft)
+        }
+    }
+
+    private var bodySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Body").font(.headline)
+            HStack(spacing: 8) {
+                Button("Hourglass") {
+                    draft.hips = 1.22; draft.waist = 0.82
+                    draft.bust = 1.12; draft.shoulders = 0.96
+                    draft.muscle = 1.0
+                }
+                Button("Athletic") {
+                    draft.hips = 0.98; draft.waist = 0.92
+                    draft.bust = 0.98; draft.shoulders = 1.12
+                    draft.muscle = 1.10
+                }
+                Button("Slender") {
+                    draft.hips = 0.90; draft.waist = 0.88
+                    draft.bust = 0.90; draft.shoulders = 0.92
+                    draft.muscle = 0.95
+                }
+                Button("Reset") {
+                    draft.hips = 1; draft.waist = 1; draft.bust = 1
+                    draft.shoulders = 1; draft.muscle = 1
+                    draft.height = 1
+                }
+            }
+            .buttonStyle(.bordered)
+            bodySlider("Hips", $draft.hips)
+            bodySlider("Waist", $draft.waist)
+            bodySlider(draft.gender == .female ? "Bust" : "Chest",
+                       $draft.bust)
+            bodySlider("Shoulders", $draft.shoulders)
+            bodySlider("Muscle", $draft.muscle)
+            bodySlider("Height", $draft.height)
+        }
+    }
+
+    private func bodySlider(
+        _ title: String, _ value: Binding<Double>
+    ) -> some View {
+        HStack {
+            Text(title).frame(width: 86, alignment: .leading)
+            Slider(value: value, in: 0.82...1.30)
+            Text(String(format: "%.2f", value.wrappedValue))
+                .font(.caption.monospacedDigit())
+                .frame(width: 38)
+        }
+    }
+
+    private var dressSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(draft.gender == .female
+                 ? "Short black dress" : "Outfit style")
+                .font(.headline)
+            Picker("Dress style", selection: $draft.dressStyleID) {
+                ForEach(AppearanceCatalog.dressStyles.indices,
+                        id: \.self) { index in
+                    let style = AppearanceCatalog.dressStyles[index]
+                    Text(style.label).tag(style.id)
+                }
+            }
+            .pickerStyle(.menu)
+            if draft.gender == .female {
+                Text("Wearing a short black dress. Pick a silhouette, then an outfit colourway below to change the colour.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
