@@ -275,6 +275,7 @@ struct CityMinimapView: View {
         case .fastFood: return .mint
         case .plaza: return .cyan
         case .beach: return Color(red: 0.95, green: 0.82, blue: 0.42)
+        default: return .white
         }
     }
 }

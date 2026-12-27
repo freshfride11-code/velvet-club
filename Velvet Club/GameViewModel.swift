@@ -35,6 +35,7 @@ import QuartzCore
 import RealityKit
 import simd
 import UIKit
+enum GraphicsQuality: String, CaseIterable, Identifiable, Hashable, Sendable { case low, medium, high, ultra; var id: String { rawValue } }
 
 /// Player character choice in the creator toggle. Raw values
 /// are the asset file stems: player-female-idle.usdz and so on.
@@ -338,6 +339,9 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var placeFadeLabel: String = ""
     /// FPS and memory readout. Off by default so the
     /// top-right corner stays clear on the phone.
+    @Published var frameTimeMs: Double = 16.7
+    @Published var graphicsQuality: GraphicsQuality = .high
+    func applyGraphicsPreset(_ preset: GraphicsQuality) { graphicsQuality = preset }
     @Published var showDebugHUD: Bool =
         UserDefaults.standard.bool(forKey: "velvetclub.debugHUD")
 
