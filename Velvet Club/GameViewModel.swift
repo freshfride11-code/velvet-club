@@ -339,7 +339,12 @@ final class GameViewModel: NSObject, ObservableObject {
     /// FPS and memory readout. Off by default so the
     /// top-right corner stays clear on the phone.
     @Published var showDebugHUD: Bool =
-        UserDefaults.standard.bool(forKey: "velvetclub.debugHUD"); @Published var graphicsQuality: GraphicsQualityConfig = GraphicsQualityStore.load(); var frameTimeMs: Double { framesPerSecond > 0 ? 1000.0 / Double(framesPerSecond) : 0 }; func applyGraphicsPreset(_ preset: GraphicsQualityConfig) { graphicsQuality = preset; GraphicsQualityStore.save(preset) }
+        UserDefaults.standard.bool(forKey: "velvetclub.debugHUD")
+    @Published var graphicsQuality: GraphicsQualityConfig =
+        GraphicsQualityStore.load()
+    var frameTimeMs: Double {
+        framesPerSecond > 0 ? 1000.0 / Double(framesPerSecond) : 0
+    }
 
     var venueDisplayName: String { currentVenue.displayName }
     var hudLocationName: String {
@@ -782,7 +787,7 @@ final class GameViewModel: NSObject, ObservableObject {
             let layout = VenueLayout.layout(for: venue)
             for placement in layout.npcPlacements {
                 let npc = placement.npc
-                var brain = VenueNPCBrain(
+                let brain = VenueNPCBrain(
                     placement: placement,
                     position: npc.homePosition,
                     yaw: npc.facingYaw)
@@ -3372,6 +3377,20 @@ extension GameViewModel {
         showDebugHUD.toggle()
         UserDefaults.standard.set(
             showDebugHUD, forKey: "velvetclub.debugHUD")
+    }
+
+    func setGraphicsEffect(_ effect: GraphicsEffect, enabled: Bool) {
+        guard effect.status == .ready else { return }
+        var updated = graphicsQuality
+        updated.setEnabled(enabled, for: effect)
+        applyGraphicsPreset(updated)
+    }
+
+    func applyGraphicsPreset(_ config: GraphicsQualityConfig) {
+        graphicsQuality = config
+        GraphicsQualityStore.save(config)
+        cityAudio.playSFX(.uiTap, volume: 0.45)
+        Haptics.tap()
     }
 
     /// Fade the 3D view to black before a place change.
