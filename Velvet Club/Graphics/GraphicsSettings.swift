@@ -30,7 +30,7 @@ enum GraphicsSupportLevel: String, Sendable {
 }
 
 /// The eleven requested visual upgrade techniques in numbered order.
-enum GraphicsEffect: String, CaseIterable, Identifiable, Sendable {
+enum GraphicsEffect: String, CaseIterable, Identifiable, Hashable, Sendable {
     case photoscannedAssets
     case clearcoatFlakePaint
     case dynamicReflections
