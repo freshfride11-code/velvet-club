@@ -510,7 +510,7 @@ enum AssetLoader {
             return nil
         }
         let controller = found.owner.playAnimation(
-            clip.repeat(), transitionDuration: Float(VelvetPackStore.number("asset.animationTransitionSeconds", 0.2)))
+            clip.repeat(), transitionDuration: VelvetPackStore.number("asset.animationTransitionSeconds", 0.2))
         controller.speed = speed
         if timeOffset > 0 {
             controller.time = timeOffset

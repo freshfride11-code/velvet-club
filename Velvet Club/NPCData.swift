@@ -114,8 +114,9 @@ enum NPCData {
     /// Club cast with pack overrides applied. Cached by
     /// pack generation because the frame loop reads this
     /// every step.
-    @MainActor
     static var all: [NPC] {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
         if cachedGeneration == VelvetPackStore.generation,
            let cachedAll {
             return cachedAll
@@ -126,17 +127,15 @@ enum NPCData {
         return resolved
     }
 
-    @MainActor
-    private static var cachedGeneration = -1
-    @MainActor
-    private static var cachedAll: [NPC]?
+    private static let cacheLock = NSLock()
+    private nonisolated(unsafe) static var cachedGeneration = -1
+    private nonisolated(unsafe) static var cachedAll: [NPC]?
 
     /// One NPC with its pack override and dotted keys
     /// applied: npc.<id>.name, .role, .lines,
     /// .friendshipGain, .walkSpeed, .venueID. Colours,
     /// model, home position and sign or dance behaviour
     /// stay bundled; a pack cannot move or recast anyone.
-    @MainActor
     static func applyingOverride(_ npc: NPC) -> NPC {
         let override = VelvetPackStore.config
             .npcOverrides[npc.id]
@@ -171,7 +170,6 @@ enum NPCData {
             venueID: venueText.isEmpty ? nil : venueText)
     }
 
-    @MainActor
     static func stageLabel(forScore score: Int) -> String {
         let threshold = Int(VelvetPackStore.number(
             "relationship.friendThreshold", 30))
@@ -374,78 +372,63 @@ enum NPCData {
 
     // Venue cast with pack overrides applied, same
     // names and types the layouts already read.
-    @MainActor
     static var streetWalkerA: NPC {
         applyingOverride(baseStreetWalkerA)
     }
 
-    @MainActor
     static var streetWalkerB: NPC {
         applyingOverride(baseStreetWalkerB)
     }
 
-    @MainActor
     static var streetWalkerC: NPC {
         applyingOverride(baseStreetWalkerC)
     }
 
-    @MainActor
     static var streetWalkerD: NPC {
         applyingOverride(baseStreetWalkerD)
     }
 
-    @MainActor
     static var streetWalkerE: NPC {
         applyingOverride(baseStreetWalkerE)
     }
 
-    @MainActor
     static var streetWalkerF: NPC {
         applyingOverride(baseStreetWalkerF)
     }
 
-    @MainActor
     static var rooftopLoungerA: NPC {
         applyingOverride(baseRooftopLoungerA)
     }
 
-    @MainActor
     static var rooftopLoungerB: NPC {
         applyingOverride(baseRooftopLoungerB)
     }
 
-    @MainActor
     static var boutiqueShopper: NPC {
         applyingOverride(baseBoutiqueShopper)
     }
 
-    @MainActor
     static var boutiqueStaff: NPC {
         applyingOverride(baseBoutiqueStaff)
     }
 
-    @MainActor
     static var apartmentResident: NPC {
         applyingOverride(baseApartmentResident)
     }
 
-    @MainActor
     static var chapelPartnerA: NPC {
         applyingOverride(baseChapelPartnerA)
     }
 
-    @MainActor
     static var chapelPartnerB: NPC {
         applyingOverride(baseChapelPartnerB)
     }
 
-    @MainActor
     static var chapelOfficiant: NPC {
         applyingOverride(baseChapelOfficiant)
     }
 
     /// Every venue NPC, for relationship score loading.
-    @MainActor
     static var venueAll: [NPC] {
         [
             streetWalkerA, streetWalkerB, streetWalkerC,
@@ -471,7 +454,6 @@ enum RelationshipStore {
         "relationship.\(npcID)"
     }
 
-    @MainActor
     static func loadAll() -> [String: Int] {
         var scores: [String: Int] = [:]
         for npc in NPCData.all + NPCData.venueAll {

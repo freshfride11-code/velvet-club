@@ -28,7 +28,6 @@ enum NPCReplyEngine {
     /// Keyword pools read chat.keywords.<intent> lists.
     /// Order matters and stays bundled: unsafe first,
     /// then proposal down to greeting.
-    @MainActor
     static func intent(for line: String) -> ChatIntent {
         let text = line.lowercased()
         func keywords(_ intent: String,
@@ -95,7 +94,6 @@ enum NPCReplyEngine {
     /// Bond points for one outcome: chat.points.<key>
     /// over the bundled value, scaled by the NPC pack
     /// friendshipGain (npc.<id>.friendshipGain, default 1).
-    @MainActor
     private static func points(_ key: String, _ bundled: Int,
                                npcID: String) -> Int {
         let base = VelvetPackStore.number(
@@ -107,7 +105,6 @@ enum NPCReplyEngine {
         return Int((base * gain).rounded())
     }
 
-    @MainActor
     private static func fixedLine(_ key: String,
                              _ bundled: String) -> String {
         VelvetPackStore.text("chat.reply.\(key)", bundled)
@@ -120,7 +117,6 @@ enum NPCReplyEngine {
 
     /// Main entry. Memory is updated by the caller with the
     /// outcome so this stays a pure function, easy to test.
-    @MainActor
     static func reply(to line: String,
                       personality: NPCPersonality,
                       state: RelationshipState,
@@ -234,7 +230,7 @@ enum NPCReplyEngine {
         case .greeting:
             var reply = pick(personality.greetings, intent, memory)
             if state.visits > 1, let fact = memory.facts.last {
-                reply += line(
+                reply += fixedLine(
                     "greetingMemorySuffix",
                     " Still thinking about it: {fact}.")
                     .replacingOccurrences(
@@ -268,7 +264,6 @@ enum NPCReplyEngine {
     }
 
     /// Rotate through a pool without repeating back to back.
-    @MainActor
     private static func pick(_ pool: [String],
                              _ intent: ChatIntent,
                              _ memory: NPCMemory) -> String {
@@ -298,7 +293,6 @@ enum NPCReplyEngine {
     }
 
     /// Suggested player lines that grow with the relationship.
-    @MainActor
     static func suggestedLines(stage: RelationshipStage,
                                personality: NPCPersonality) -> [String] {
         let bundled: [String]

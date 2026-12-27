@@ -348,25 +348,23 @@ enum NPCBrainData {
 
     /// Personalities with pack overrides applied, cached
     /// by pack generation for the chat sheet.
-    @MainActor
     static var all: [NPCPersonality] {
         resolved(baseAll, slot: 0)
     }
 
-    @MainActor
     static var venueNPCs: [NPCPersonality] {
         resolved(baseVenueNPCs, slot: 1)
     }
 
-    @MainActor
-    private static var cachedGeneration = -1
-    @MainActor
-    private static var cached: [[NPCPersonality]] = [[], []]
+    private static let cacheLock = NSLock()
+    private nonisolated(unsafe) static var cachedGeneration = -1
+    private nonisolated(unsafe) static var cached: [[NPCPersonality]] = [[], []]
 
-    @MainActor
     private static func resolved(
         _ base: [NPCPersonality], slot: Int
     ) -> [NPCPersonality] {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
         if cachedGeneration != VelvetPackStore.generation {
             cachedGeneration = VelvetPackStore.generation
             cached = [baseAll.map(applyingOverride),
@@ -378,7 +376,6 @@ enum NPCBrainData {
     /// Pack lines become the greeting pool; every other
     /// pool and profile field reads npc.<id>.<field>
     /// text or list keys over the bundled value.
-    @MainActor
     private static func applyingOverride(
         _ base: NPCPersonality
     ) -> NPCPersonality {
@@ -419,7 +416,6 @@ enum NPCBrainData {
                                base.deflectLines))
     }
 
-    @MainActor
     static func personality(for npcID: String) -> NPCPersonality? {
         all.first { $0.npcID == npcID }
             ?? venueNPCs.first { $0.npcID == npcID }

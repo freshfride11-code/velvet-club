@@ -37,11 +37,11 @@ enum AvatarFactory {
     static func makeAvatar(bodyColor: UIColor, skinColor: UIColor, hairColor: UIColor) -> Entity {
         let root = Entity()
 
-        let bodyMaterial = SimpleMaterial(color: bodyColor, roughness: num("avatar.bodyRoughness", 0.6), isMetallic: VelvetPackStore.flag("avatar.bodyMetallic", false))
-        let skinMaterial = SimpleMaterial(color: skinColor, roughness: num("avatar.skinRoughness", 0.7), isMetallic: VelvetPackStore.flag("avatar.skinMetallic", false))
-        let hairMaterial = SimpleMaterial(color: hairColor, roughness: num("avatar.hairRoughness", 0.8), isMetallic: VelvetPackStore.flag("avatar.hairMetallic", false))
+        let bodyMaterial = SimpleMaterial(color: bodyColor, roughness: MaterialScalarParameter(floatLiteral: num("avatar.bodyRoughness", 0.6)), isMetallic: VelvetPackStore.flag("avatar.bodyMetallic", false))
+        let skinMaterial = SimpleMaterial(color: skinColor, roughness: MaterialScalarParameter(floatLiteral: num("avatar.skinRoughness", 0.7)), isMetallic: VelvetPackStore.flag("avatar.skinMetallic", false))
+        let hairMaterial = SimpleMaterial(color: hairColor, roughness: MaterialScalarParameter(floatLiteral: num("avatar.hairRoughness", 0.8)), isMetallic: VelvetPackStore.flag("avatar.hairMetallic", false))
         let legMaterial = SimpleMaterial(color: uiColour("avatar.legColour", [0.12, 0.12, 0.16]),
-                                         roughness: num("avatar.legRoughness", 0.8), isMetallic: VelvetPackStore.flag("avatar.legMetallic", false))
+                                         roughness: MaterialScalarParameter(floatLiteral: num("avatar.legRoughness", 0.8)), isMetallic: VelvetPackStore.flag("avatar.legMetallic", false))
 
         // Legs
         for side in [-1.0, 1.0] as [Float] {

@@ -1080,7 +1080,21 @@ enum VelvetPackStore {
         return output
     }
 
-    private(set) static var generation = 0
+    private nonisolated(unsafe) static var generationStorage = 0
+    /// Lock-guarded so nonisolated systems and static
+    /// layout defaults can read it without actor hops.
+    nonisolated static var generation: Int {
+        get {
+            configLock.lock()
+            defer { configLock.unlock() }
+            return generationStorage
+        }
+        set {
+            configLock.lock()
+            defer { configLock.unlock() }
+            generationStorage = newValue
+        }
+    }
     private(set) static var activePacks: [PackInfo] = []
     private(set) static var installedPacks: [PackInfo] = []
     private(set) static var activeRecords: [PackRecord] = []
