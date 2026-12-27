@@ -62,47 +62,117 @@ final class CityMeshBank {
     let yellowPaint: PhysicallyBasedMaterial
     let facadePastel: PhysicallyBasedMaterial
     let facadeGlass: PhysicallyBasedMaterial
+    // Optional additions, nothing existing renamed:
+    // stucco is the untinted Miami stucco PBR set and
+    // boardwalk the beach boardwalk planks, for any
+    // builder that wants them by name. The facade,
+    // sand and sidewalk fields above already carry
+    // the same pack textures tinted, so no caller has
+    // to change to get the new look.
+    let stucco: PhysicallyBasedMaterial
+    let boardwalk: PhysicallyBasedMaterial
     let storefront: PhysicallyBasedMaterial
     let redCarpet: PhysicallyBasedMaterial
     let pergola: PhysicallyBasedMaterial
     let haze: UnlitMaterial
 
     init() {
+        // Miami golden hour PBR sets from the pack
+        // (textures/tex-miami-*-color|normal|rough).
+        // Every slot falls back to the older texture
+        // name, then to the flat material this bank
+        // always shipped, so a pack without the new
+        // PNGs renders exactly as before.
+        // Wet road: roughness texture scaled down and
+        // a thin clearcoat film, so neon and the low
+        // sun smear across the asphalt like the reel.
         asphalt = Self.texturedPBR(
-            colorName: "tex-asphalt-color",
-            roughnessName: "tex-asphalt-rough",
-            normalName: "tex-asphalt-normal",
+            colorNames: ["tex-miami-asphalt-color",
+                         "tex-asphalt-color"],
+            roughnessNames: ["tex-miami-asphalt-rough",
+                             "tex-miami-asphalt-roughness",
+                             "tex-asphalt-rough"],
+            normalNames: ["tex-miami-asphalt-normal",
+                          "tex-asphalt-normal"],
             fallbackColor: UIColor(red: 0.36, green: 0.37, blue: 0.39, alpha: 1),
-            fallbackRoughness: Float(VelvetPackStore.number("road.roughness", 0.72)),
-            metallic: Float(VelvetPackStore.number("road.metallic", 0.02)))
+            fallbackRoughness: Float(VelvetPackStore.number("road.roughness", 0.44)),
+            metallic: Float(VelvetPackStore.number("road.metallic", 0.02)),
+            roughnessScale: Float(VelvetPackStore.number("road.wetRoughnessScale", 0.62)),
+            clearcoat: Float(VelvetPackStore.number("road.wetClearcoat", 0.35)),
+            clearcoatRoughness: Float(VelvetPackStore.number("road.wetClearcoatRoughness", 0.28)))
         sidewalk = Self.texturedPBR(
-            colorName: "tex-sidewalk-color",
-            roughnessName: "tex-sidewalk-rough",
-            normalName: "tex-sidewalk-normal",
+            colorNames: ["tex-miami-sidewalk-color",
+                         "tex-sidewalk-color"],
+            roughnessNames: ["tex-miami-sidewalk-rough",
+                             "tex-miami-sidewalk-roughness",
+                             "tex-sidewalk-rough"],
+            normalNames: ["tex-miami-sidewalk-normal",
+                          "tex-sidewalk-normal"],
             fallbackColor: UIColor(red: 0.85, green: 0.83, blue: 0.79, alpha: 1),
-            fallbackRoughness: 0.74,
-            metallic: 0.0)
-        facadeWarm = Self.pbr(
-            UIColor(red: 0.94, green: 0.86, blue: 0.78, alpha: 1),
-            roughness: 0.65, metallic: 0)
-        facadeCool = Self.pbr(
-            UIColor(red: 0.90, green: 0.93, blue: 0.96, alpha: 1),
-            roughness: 0.58, metallic: 0.04)
-        facadeBrick = Self.pbr(
-            UIColor(red: 0.92, green: 0.76, blue: 0.70, alpha: 1),
-            roughness: 0.68, metallic: 0)
-        facadePastel = Self.pbr(
-            UIColor(red: 0.96, green: 0.86, blue: 0.88, alpha: 1),
-            roughness: 0.58, metallic: 0)
+            fallbackRoughness: Float(VelvetPackStore.number("sidewalk.roughness", 0.66)),
+            metallic: 0.0,
+            tint: UIColor(red: 1.0, green: 0.98, blue: 0.94, alpha: 1),
+            roughnessScale: Float(VelvetPackStore.number("sidewalk.roughnessScale", 0.9)))
+        // Art Deco stucco relief on every facade
+        // flavour. The texture carries the plaster
+        // grain and normal detail, the near-white
+        // tint keeps each facade its own pastel.
+        facadeWarm = Self.stuccoPBR(
+            tint: UIColor(red: 1.0, green: 0.93, blue: 0.84, alpha: 1),
+            fallbackColor: UIColor(red: 0.94, green: 0.86, blue: 0.78, alpha: 1),
+            fallbackRoughness: 0.62)
+        facadeCool = Self.stuccoPBR(
+            tint: UIColor(red: 0.92, green: 0.96, blue: 1.0, alpha: 1),
+            fallbackColor: UIColor(red: 0.90, green: 0.93, blue: 0.96, alpha: 1),
+            fallbackRoughness: 0.56)
+        facadeBrick = Self.stuccoPBR(
+            tint: UIColor(red: 0.97, green: 0.80, blue: 0.72, alpha: 1),
+            fallbackColor: UIColor(red: 0.92, green: 0.76, blue: 0.70, alpha: 1),
+            fallbackRoughness: 0.66)
+        facadePastel = Self.stuccoPBR(
+            tint: UIColor(red: 1.0, green: 0.88, blue: 0.90, alpha: 1),
+            fallbackColor: UIColor(red: 0.96, green: 0.86, blue: 0.88, alpha: 1),
+            fallbackRoughness: 0.58)
+        stucco = Self.stuccoPBR(
+            tint: .white,
+            fallbackColor: UIColor(red: 0.94, green: 0.90, blue: 0.84, alpha: 1),
+            fallbackRoughness: 0.62)
+        boardwalk = Self.texturedPBR(
+            colorNames: ["tex-miami-boardwalk-color",
+                         "tex-boardwalk-color"],
+            roughnessNames: ["tex-miami-boardwalk-rough",
+                             "tex-miami-boardwalk-roughness",
+                             "tex-boardwalk-rough"],
+            normalNames: ["tex-miami-boardwalk-normal",
+                          "tex-boardwalk-normal"],
+            fallbackColor: UIColor(red: 0.62, green: 0.48, blue: 0.34, alpha: 1),
+            fallbackRoughness: Float(VelvetPackStore.number("boardwalk.roughness", 0.72)),
+            metallic: 0.0,
+            tint: UIColor(red: 1.0, green: 0.96, blue: 0.90, alpha: 1))
         facadeGlass = Self.pbr(
             UIColor(red: 0.58, green: 0.78, blue: 0.88, alpha: 1),
             roughness: 0.14, metallic: 0.22)
-        storefront = Self.pbr(
-            UIColor(red: 0.24, green: 0.34, blue: 0.42, alpha: 1),
-            roughness: 0.20, metallic: 0.10)
-        sand = Self.pbr(
-            UIColor(red: 0.93, green: 0.88, blue: 0.76, alpha: 1),
-            roughness: 0.92, metallic: 0)
+        // Storefront glass with a lit interior behind
+        // it: clearcoat sheen plus a low warm emissive
+        // so Ocean Drive frontages glow at dusk.
+        storefront = Self.interiorGlowPBR(
+            fallbackColor: UIColor(red: 0.24, green: 0.34, blue: 0.42, alpha: 1),
+            roughness: 0.16,
+            metallic: 0.10,
+            emissive: UIColor(red: 1.0, green: 0.78, blue: 0.48, alpha: 1),
+            glow: Float(VelvetPackStore.number("stream.storefrontGlow", 0.55)))
+        sand = Self.texturedPBR(
+            colorNames: ["tex-miami-sand-color",
+                         "tex-sand-color"],
+            roughnessNames: ["tex-miami-sand-rough",
+                             "tex-miami-sand-roughness",
+                             "tex-sand-rough"],
+            normalNames: ["tex-miami-sand-normal",
+                          "tex-sand-normal"],
+            fallbackColor: UIColor(red: 0.93, green: 0.88, blue: 0.76, alpha: 1),
+            fallbackRoughness: Float(VelvetPackStore.number("sand.roughness", 0.88)),
+            metallic: 0.0,
+            tint: UIColor(red: 1.0, green: 0.97, blue: 0.90, alpha: 1))
         grass = Self.texturedPBR(
             colorName: "tex-grass-color",
             roughnessName: nil,
@@ -110,57 +180,86 @@ final class CityMeshBank {
             fallbackColor: UIColor(red: 0.24, green: 0.58, blue: 0.24, alpha: 1),
             fallbackRoughness: 0.86,
             metallic: 0.0)
-        lotPad = Self.pbr(
-            UIColor(red: 0.80, green: 0.78, blue: 0.74, alpha: 1),
-            roughness: 0.80, metallic: 0)
-        curb = Self.pbr(
-            UIColor(red: 0.88, green: 0.87, blue: 0.84, alpha: 1),
-            roughness: 0.74, metallic: 0)
+        // Ground pads, curbs and plaza stone share the
+        // Miami sidewalk PBR set under their own tints,
+        // so paving grain and joints read everywhere
+        // instead of flat colour slabs.
+        lotPad = Self.sidewalkPBR(
+            tint: UIColor(red: 0.92, green: 0.90, blue: 0.86, alpha: 1),
+            fallbackColor: UIColor(red: 0.80, green: 0.78, blue: 0.74, alpha: 1),
+            fallbackRoughness: 0.78)
+        curb = Self.sidewalkPBR(
+            tint: UIColor(red: 1.0, green: 0.99, blue: 0.96, alpha: 1),
+            fallbackColor: UIColor(red: 0.88, green: 0.87, blue: 0.84, alpha: 1),
+            fallbackRoughness: 0.70)
+        // Wet lane paint catches the sun and neon:
+        // tighter roughness under a clearcoat film.
         lanePaint = Self.pbr(
             UIColor(red: 0.96, green: 0.96, blue: 0.94, alpha: 1),
-            roughness: 0.56, metallic: 0)
+            roughness: Float(VelvetPackStore.number("road.paintRoughness", 0.38)),
+            metallic: 0,
+            clearcoat: Float(VelvetPackStore.number("road.paintClearcoat", 0.45)),
+            clearcoatRoughness: 0.30)
         yellowPaint = Self.pbr(
             UIColor(red: 0.95, green: 0.76, blue: 0.16, alpha: 1),
-            roughness: 0.54, metallic: 0)
+            roughness: Float(VelvetPackStore.number("road.paintRoughness", 0.38)),
+            metallic: 0,
+            clearcoat: Float(VelvetPackStore.number("road.paintClearcoat", 0.45)),
+            clearcoatRoughness: 0.30)
         redCarpet = Self.pbr(
             UIColor(red: 0.68, green: 0.08, blue: 0.16, alpha: 1),
             roughness: 0.78, metallic: 0)
         pergola = Self.pbr(
             UIColor(red: 0.92, green: 0.90, blue: 0.86, alpha: 1),
             roughness: 0.65, metallic: 0)
-        windowGlow = Self.emissive(
-            UIColor(red: 1.0, green: 0.84, blue: 0.52, alpha: 1),
-            glow: Float(VelvetPackStore.number("stream.windowGlowIntensity", 1.4)))
+        // Bloom approximation: RealityKit has no bloom
+        // pass here, so neon and lit windows run hot
+        // enough to clip against the dusk sky and
+        // smear in the wet road clearcoat. sky.neonScale
+        // was defined in pack config but never read;
+        // it now scales every neon in the bank.
+        let neonScale = max(0, VelvetPackStore.config.sky.neonScale)
+        windowGlow = Self.interiorGlowPBR(
+            fallbackColor: UIColor(red: 1.0, green: 0.84, blue: 0.52, alpha: 1),
+            roughness: 0.24,
+            metallic: 0.0,
+            emissive: UIColor(red: 1.0, green: 0.80, blue: 0.46, alpha: 1),
+            glow: Float(VelvetPackStore.number("stream.windowGlowIntensity", 1.9)))
         neonPink = Self.emissive(
             UIColor(red: 1.0, green: 0.28, blue: 0.64, alpha: 1),
-            glow: Float(VelvetPackStore.number("stream.neonPinkIntensity", 2.4)))
+            glow: Float(VelvetPackStore.number("stream.neonPinkIntensity", 2.8)) * neonScale)
         neonGold = Self.emissive(
             UIColor(red: 0.14, green: 0.92, blue: 0.88, alpha: 1),
-            glow: Float(VelvetPackStore.number("stream.neonGoldIntensity", 2.2)))
+            glow: Float(VelvetPackStore.number("stream.neonGoldIntensity", 2.6)) * neonScale)
         neonCyan = Self.emissive(
             UIColor(red: 0.10, green: 0.85, blue: 1.0, alpha: 1),
-            glow: Float(VelvetPackStore.number("stream.neonCyanIntensity", 2.4)))
+            glow: Float(VelvetPackStore.number("stream.neonCyanIntensity", 2.8)) * neonScale)
         neonPurple = Self.emissive(
             UIColor(red: 0.62, green: 0.25, blue: 1.0, alpha: 1),
-            glow: Float(VelvetPackStore.number("stream.neonPurpleIntensity", 2.4)))
+            glow: Float(VelvetPackStore.number("stream.neonPurpleIntensity", 2.8)) * neonScale)
         signalRed = Self.emissive(
             UIColor(red: 1.0, green: 0.12, blue: 0.10, alpha: 1),
-            glow: Float(VelvetPackStore.number("strip.signalGlow", 2.6)))
+            glow: Float(VelvetPackStore.number("strip.signalGlow", 3.2)))
         signalYellow = Self.emissive(
             UIColor(red: 1.0, green: 0.72, blue: 0.10, alpha: 1),
-            glow: Float(VelvetPackStore.number("strip.signalGlow", 2.6)))
+            glow: Float(VelvetPackStore.number("strip.signalGlow", 3.2)))
         signalGreen = Self.emissive(
             UIColor(red: 0.15, green: 1.0, blue: 0.35, alpha: 1),
-            glow: Float(VelvetPackStore.number("strip.signalGlow", 2.6)))
+            glow: Float(VelvetPackStore.number("strip.signalGlow", 3.2)))
         coneOrange = Self.pbr(
             UIColor(red: 0.98, green: 0.42, blue: 0.08, alpha: 1),
             roughness: 0.55, metallic: 0)
         lampGlow = Self.emissive(
             UIColor(red: 1.0, green: 0.88, blue: 0.62, alpha: 1),
-            glow: Float(VelvetPackStore.number("stream.lampGlowIntensity", 2.2)))
-        foliage = Self.pbr(
-            UIColor(red: 0.18, green: 0.48, blue: 0.22, alpha: 1),
-            roughness: 0.82, metallic: 0)
+            glow: Float(VelvetPackStore.number("stream.lampGlowIntensity", 3.0)))
+        // Leaf translucency approximation: a low green
+        // emissive stands in for sunlight passing
+        // through palm fronds, so crowns glow from
+        // inside at golden hour instead of going flat
+        // dark against the sky. Optional frond colour
+        // and normal maps join in if the pack ships
+        // them, flat green if not.
+        foliage = Self.foliagePBR()
         bark = Self.pbr(
             UIColor(red: 0.36, green: 0.28, blue: 0.22, alpha: 1),
             roughness: 0.9, metallic: 0)
@@ -184,13 +283,16 @@ final class CityMeshBank {
         railing = Self.pbr(
             UIColor(red: 0.86, green: 0.87, blue: 0.89, alpha: 1),
             roughness: 0.38, metallic: 0.45)
-        plazaStone = Self.pbr(
-            UIColor(red: 0.86, green: 0.84, blue: 0.78, alpha: 1),
-            roughness: 0.68, metallic: 0)
+        plazaStone = Self.sidewalkPBR(
+            tint: UIColor(red: 0.98, green: 0.95, blue: 0.88, alpha: 1),
+            fallbackColor: UIColor(red: 0.86, green: 0.84, blue: 0.78, alpha: 1),
+            fallbackRoughness: 0.62)
+        // Miami haze is warm, not blue-grey: peach
+        // tint the low sun scatters through.
         var hazeMaterial = UnlitMaterial(
-            color: UIColor(red: 0.64, green: 0.82, blue: 0.96, alpha: 1))
+            color: UIColor(red: 0.98, green: 0.76, blue: 0.58, alpha: 1))
         hazeMaterial.blending = .transparent(
-            opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeMaterialOpacity", 0.16))))
+            opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeMaterialOpacity", 0.20))))
         hazeMaterial.opacityThreshold = 0
         hazeMaterial.faceCulling = .none
         hazeMaterial.readsDepth = true
@@ -243,12 +345,44 @@ final class CityMeshBank {
 
     private static func pbr(_ color: UIColor,
                             roughness: Float,
-                            metallic: Float) -> PhysicallyBasedMaterial {
+                            metallic: Float,
+                            clearcoat: Float = 0,
+                            clearcoatRoughness: Float = 0.3)
+        -> PhysicallyBasedMaterial {
         var material = PhysicallyBasedMaterial()
         material.baseColor = .init(tint: color)
         material.roughness = .init(floatLiteral: roughness)
         material.metallic = .init(floatLiteral: metallic)
+        if clearcoat > 0 {
+            material.clearcoat = .init(floatLiteral: clearcoat)
+            material.clearcoatRoughness = .init(
+                floatLiteral: clearcoatRoughness)
+        }
         return material
+    }
+
+    /// First pack texture that loads, trying each
+    /// candidate name in order. This is the existing
+    /// VelvetPackStore texture lookup (pack textures/
+    /// first, bundle second) widened to name lists so
+    /// tex-miami-* sets win over the older tex-* sets
+    /// and either naming of the roughness map works.
+    private static func packTexture(
+        named candidates: [String],
+        semantic: TextureResource.Semantic
+    ) -> TextureResource? {
+        for name in candidates {
+            guard let url = textureURL(named: name) else {
+                continue
+            }
+            if let texture = try? TextureResource.load(
+                contentsOf: url,
+                withName: name,
+                options: .init(semantic: semantic)) {
+                return texture
+            }
+        }
+        return nil
     }
 
     private static func texturedPBR(
@@ -259,35 +393,167 @@ final class CityMeshBank {
         fallbackRoughness: Float,
         metallic: Float
     ) -> PhysicallyBasedMaterial {
+        texturedPBR(
+            colorNames: [colorName],
+            roughnessNames: roughnessName.map { [$0] } ?? [],
+            normalNames: normalName.map { [$0] } ?? [],
+            fallbackColor: fallbackColor,
+            fallbackRoughness: fallbackRoughness,
+            metallic: metallic)
+    }
+
+    /// Colour, roughness and normal maps each resolve
+    /// independently: a pack shipping only the normal
+    /// map still gets the relief over the flat colour,
+    /// and a pack shipping none gets the exact flat
+    /// material the bank always made. Tint multiplies
+    /// the colour map, so one stucco or sidewalk set
+    /// serves every pastel in the bank.
+    private static func texturedPBR(
+        colorNames: [String],
+        roughnessNames: [String],
+        normalNames: [String],
+        fallbackColor: UIColor,
+        fallbackRoughness: Float,
+        metallic: Float,
+        tint: UIColor = .white,
+        roughnessScale: Float = 1.0,
+        clearcoat: Float = 0,
+        clearcoatRoughness: Float = 0.3
+    ) -> PhysicallyBasedMaterial {
         var material = PhysicallyBasedMaterial()
-        if let url = textureURL(named: colorName),
-           let colorTex = try? TextureResource.load(
-               contentsOf: url,
-               withName: colorName,
-               options: .init(semantic: .color)) {
-            material.baseColor = .init(tint: .white, texture: .init(colorTex))
+        if let colorTex = packTexture(
+            named: colorNames, semantic: .color) {
+            material.baseColor = .init(
+                tint: tint, texture: .init(colorTex))
         } else {
             material.baseColor = .init(tint: fallbackColor)
         }
-        if let roughnessName,
-           let url = textureURL(named: roughnessName),
-           let roughTex = try? TextureResource.load(
-               contentsOf: url,
-               withName: roughnessName,
-               options: .init(semantic: .raw)) {
-            material.roughness = .init(scale: 1.0, texture: .init(roughTex))
+        if let roughTex = packTexture(
+            named: roughnessNames, semantic: .raw) {
+            material.roughness = .init(
+                scale: roughnessScale,
+                texture: .init(roughTex))
         } else {
-            material.roughness = .init(floatLiteral: fallbackRoughness)
+            material.roughness = .init(
+                floatLiteral: fallbackRoughness)
         }
-        if let normalName,
-           let url = textureURL(named: normalName),
-           let normalTex = try? TextureResource.load(
-               contentsOf: url,
-               withName: normalName,
-               options: .init(semantic: .normal)) {
+        if let normalTex = packTexture(
+            named: normalNames, semantic: .normal) {
             material.normal = .init(texture: .init(normalTex))
         }
         material.metallic = .init(floatLiteral: metallic)
+        if clearcoat > 0 {
+            material.clearcoat = .init(floatLiteral: clearcoat)
+            material.clearcoatRoughness = .init(
+                floatLiteral: clearcoatRoughness)
+        }
+        return material
+    }
+
+    private static func stuccoPBR(
+        tint: UIColor,
+        fallbackColor: UIColor,
+        fallbackRoughness: Float
+    ) -> PhysicallyBasedMaterial {
+        texturedPBR(
+            colorNames: ["tex-miami-stucco-color",
+                         "tex-stucco-color"],
+            roughnessNames: ["tex-miami-stucco-rough",
+                             "tex-miami-stucco-roughness",
+                             "tex-stucco-rough"],
+            normalNames: ["tex-miami-stucco-normal",
+                          "tex-stucco-normal"],
+            fallbackColor: fallbackColor,
+            fallbackRoughness: fallbackRoughness,
+            metallic: 0.0,
+            tint: tint,
+            roughnessScale: Float(VelvetPackStore.number(
+                "stucco.roughnessScale", 0.92)))
+    }
+
+    private static func sidewalkPBR(
+        tint: UIColor,
+        fallbackColor: UIColor,
+        fallbackRoughness: Float
+    ) -> PhysicallyBasedMaterial {
+        texturedPBR(
+            colorNames: ["tex-miami-sidewalk-color",
+                         "tex-sidewalk-color"],
+            roughnessNames: ["tex-miami-sidewalk-rough",
+                             "tex-miami-sidewalk-roughness",
+                             "tex-sidewalk-rough"],
+            normalNames: ["tex-miami-sidewalk-normal",
+                          "tex-sidewalk-normal"],
+            fallbackColor: fallbackColor,
+            fallbackRoughness: fallbackRoughness,
+            metallic: 0.0,
+            tint: tint,
+            roughnessScale: Float(VelvetPackStore.number(
+                "sidewalk.roughnessScale", 0.9)))
+    }
+
+    /// Interior mapping approximation. True interior
+    /// mapping needs a custom shader RealityKit does
+    /// not expose here, so a pack interior texture
+    /// (lit room, curtains, ceiling light) rides as
+    /// both base colour and emissive map: windows
+    /// read as rooms with depth instead of flat
+    /// glowing quads, and the emissive map keeps the
+    /// dark parts of the room dark. No texture in the
+    /// pack, flat warm glow as before.
+    private static func interiorGlowPBR(
+        fallbackColor: UIColor,
+        roughness: Float,
+        metallic: Float,
+        emissive: UIColor,
+        glow: Float
+    ) -> PhysicallyBasedMaterial {
+        var material = PhysicallyBasedMaterial()
+        material.roughness = .init(floatLiteral: roughness)
+        material.metallic = .init(floatLiteral: metallic)
+        material.clearcoat = .init(floatLiteral: Float(
+            VelvetPackStore.number("window.clearcoat", 0.6)))
+        material.clearcoatRoughness = .init(floatLiteral: 0.12)
+        if let interior = packTexture(
+            named: ["tex-miami-window-interior",
+                    "tex-window-interior",
+                    "tex-miami-interior-window",
+                    "tex-interior-window"],
+            semantic: .color) {
+            material.baseColor = .init(
+                tint: fallbackColor, texture: .init(interior))
+            material.emissiveColor = .init(
+                color: emissive, texture: .init(interior))
+        } else {
+            material.baseColor = .init(tint: fallbackColor)
+            material.emissiveColor = .init(color: emissive)
+        }
+        material.emissiveIntensity = glow
+        return material
+    }
+
+    private static func foliagePBR() -> PhysicallyBasedMaterial {
+        var material = texturedPBR(
+            colorNames: ["tex-miami-frond-color",
+                         "tex-miami-palm-frond-color",
+                         "tex-palm-leaf-color"],
+            roughnessNames: ["tex-miami-frond-rough",
+                             "tex-miami-frond-roughness"],
+            normalNames: ["tex-miami-frond-normal",
+                          "tex-miami-palm-frond-normal",
+                          "tex-palm-leaf-normal"],
+            fallbackColor: UIColor(
+                red: 0.18, green: 0.48, blue: 0.22, alpha: 1),
+            fallbackRoughness: Float(VelvetPackStore.number(
+                "foliage.roughness", 0.72)),
+            metallic: 0.0)
+        // Backlit leaf glow. Kept low: this is sunlight
+        // through the frond, not a neon sign.
+        material.emissiveColor = .init(color: UIColor(
+            red: 0.10, green: 0.38, blue: 0.13, alpha: 1))
+        material.emissiveIntensity = Float(VelvetPackStore.number(
+            "foliage.translucency", 0.18))
         return material
     }
 
@@ -303,7 +569,8 @@ final class CityMeshBank {
                                  glow: Float) -> PhysicallyBasedMaterial {
         var material = PhysicallyBasedMaterial()
         material.baseColor = .init(tint: color)
-        material.roughness = .init(floatLiteral: 0.35)
+        material.roughness = .init(floatLiteral: Float(
+            VelvetPackStore.number("stream.neonRoughness", 0.22)))
         material.metallic = .init(floatLiteral: 0.0)
         material.emissiveColor = .init(color: color)
         material.emissiveIntensity = glow
@@ -333,8 +600,13 @@ final class CityChunkStreamer {
     private var lastPlayerChunk = -1
     private var glowWindows: [ModelEntity] = []
     private var glowLamps: [ModelEntity] = []
-    private var glowNeon: [ModelEntity] = []
+    // Neon keeps the hue it was built with (pink,
+    // teal-gold, cyan, purple). Repainting every sign
+    // one pink at dusk flattened the strip.
+    private var glowNeon: [(entity: ModelEntity,
+                             hue: SIMD3<Float>)] = []
     private var hazeBand: ModelEntity?
+    private var hazeBandInner: ModelEntity?
     private var glowCacheDirty = true
     private var lastGlowBucket = -1
     private var atmosphereTimer: Float = 0
@@ -451,6 +723,7 @@ final class CityChunkStreamer {
         glowLamps.removeAll()
         glowNeon.removeAll()
         hazeBand = nil
+        hazeBandInner = nil
         glowCacheDirty = true
         lastGlowBucket = -1
         root.isEnabled = false
@@ -512,18 +785,22 @@ final class CityChunkStreamer {
                 || atmosphereTimer >= Float(VelvetPackStore.number("stream.atmosphereRefreshSeconds", 0.35)) else { return }
         atmosphereTimer = 0
         lastGlowBucket = bucket
+        // Peaks run hot on purpose: with no bloom pass
+        // the emissive itself has to clip against the
+        // dusk sky and reflect in the wet road.
         paintGlow(glowWindows, glow: sample.windowGlow,
                   day: SIMD3<Float>(0.42, 0.52, 0.64),
                   night: SIMD3<Float>(1.0, 0.78, 0.42),
-                  peak: Float(VelvetPackStore.number("stream.windowGlowPeak", 1.7)) * Self.districtLightScale)
+                  peak: Float(VelvetPackStore.number("stream.windowGlowPeak", 2.1)) * Self.districtLightScale,
+                  preserveInteriorTexture: true)
         paintGlow(glowLamps, glow: sample.lampGlow,
                   day: SIMD3<Float>(0.46, 0.48, 0.50),
                   night: SIMD3<Float>(1.0, 0.84, 0.52),
-                  peak: Float(VelvetPackStore.number("stream.lampGlowPeak", 2.4)) * Self.districtLightScale)
-        paintGlow(glowNeon, glow: sample.neonGlow,
-                  day: SIMD3<Float>(0.72, 0.38, 0.52),
-                  night: SIMD3<Float>(1.0, 0.42, 0.68),
-                  peak: Float(VelvetPackStore.number("stream.neonGlowPeak", 2.2)) * Self.districtLightScale)
+                  peak: Float(VelvetPackStore.number("stream.lampGlowPeak", 3.0)) * Self.districtLightScale)
+        paintNeonGlow(glow: sample.neonGlow,
+                      peak: Float(VelvetPackStore.number("stream.neonGlowPeak", 2.8))
+                          * max(0, VelvetPackStore.config.sky.neonScale)
+                          * Self.districtLightScale)
         paintHaze(sample)
     }
 
@@ -661,11 +938,31 @@ final class CityChunkStreamer {
                     origin.x + x + tile * 0.5, 0,
                     origin.z + z + tile * 0.5)
                 if isRoad(world) {
-                    let roughnessJitter = 0.58
-                        + 0.10 * abs(sin(world.x * 0.17 + world.z * 0.11))
+                    // Wet patches: per-tile roughness
+                    // jitter in the wet band so some tiles
+                    // mirror the neon and some only sheen.
+                    // With a roughness map the jitter rides
+                    // its scale, keeping the map detail;
+                    // flat asphalt jitters the value.
+                    let wetMin = Float(VelvetPackStore.number(
+                        "road.wetRoughnessMin", 0.34))
+                    let wetMax = Float(VelvetPackStore.number(
+                        "road.wetRoughnessMax", 0.52))
+                    let jitter = abs(sin(
+                        world.x * 0.17 + world.z * 0.11))
                     var material = bank.asphalt
-                    material.roughness = .init(
-                        floatLiteral: min(0.68, roughnessJitter))
+                    if material.roughness.texture != nil {
+                        let scaleMin = Float(VelvetPackStore.number(
+                            "road.wetScaleMin", 0.48))
+                        let scaleMax = Float(VelvetPackStore.number(
+                            "road.wetScaleMax", 0.78))
+                        material.roughness.scale = scaleMin
+                            + (scaleMax - scaleMin) * jitter
+                    } else {
+                        material.roughness = .init(
+                            floatLiteral: wetMin
+                                + (wetMax - wetMin) * jitter)
+                    }
                     let road = bank.entity(
                         mesh: bank.plane(width: tile, depth: tile),
                         material: material,
@@ -1162,23 +1459,39 @@ final class CityChunkStreamer {
         return holder
     }
 
+    /// Layered Miami haze, the fog stand-in: a tall
+    /// outer band on the horizon plus a lower, fainter
+    /// inner band, so distance melts into warm peach
+    /// air in two steps instead of one visible wall.
+    /// paintHaze drives both from the clock sample.
     private func makeHaze() -> Entity {
         let holder = Entity()
         holder.name = "duskHorizonHaze"
         var skyHaze = UnlitMaterial(
-            color: UIColor(red: 0.74, green: 0.86, blue: 0.98, alpha: 1))
-        skyHaze.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeOpacity", 0.10))))
+            color: UIColor(red: 0.98, green: 0.76, blue: 0.58, alpha: 1))
+        skyHaze.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeOpacity", 0.14))))
         skyHaze.opacityThreshold = 0
         skyHaze.faceCulling = .none
         skyHaze.readsDepth = true
         skyHaze.writesDepth = false
         let band = bank.entity(
-            mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.hazeHeight", 26)), radius: Float(VelvetPackStore.number("stream.hazeRadius", 248))),
+            mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.hazeHeight", 30)), radius: Float(VelvetPackStore.number("stream.hazeRadius", 248))),
             material: skyHaze,
-            at: SIMD3<Float>(0, 10, 0),
+            at: SIMD3<Float>(0, 11, 0),
             name: "hazeBand")
         holder.addChild(band)
         hazeBand = band
+        if VelvetPackStore.flag("stream.hazeInnerEnabled", true) {
+            var innerHaze = skyHaze
+            innerHaze.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeInnerOpacity", 0.06))))
+            let inner = bank.entity(
+                mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.hazeInnerHeight", 16)), radius: Float(VelvetPackStore.number("stream.hazeInnerRadius", 168))),
+                material: innerHaze,
+                at: SIMD3<Float>(0, 6, 0),
+                name: "hazeBandInner")
+            holder.addChild(inner)
+            hazeBandInner = inner
+        }
         return holder
     }
 
@@ -1239,14 +1552,24 @@ final class CityChunkStreamer {
     }
 
     private func rebuildGlowCache() {
+        // Hues survive rescans: after the first dusk
+        // repaint a sign's material holds the blended
+        // day colour, not its authored neon hue.
+        var knownHues: [ObjectIdentifier: SIMD3<Float>] = [:]
+        for entry in glowNeon {
+            knownHues[ObjectIdentifier(entry.entity)] = entry.hue
+        }
         glowWindows.removeAll(keepingCapacity: true)
         glowLamps.removeAll(keepingCapacity: true)
         glowNeon.removeAll(keepingCapacity: true)
-        walkGlow(root)
+        walkGlow(root, knownHues: knownHues)
         glowCacheDirty = false
     }
 
-    private func walkGlow(_ entity: Entity) {
+    private func walkGlow(
+        _ entity: Entity,
+        knownHues: [ObjectIdentifier: SIMD3<Float>]
+    ) {
         if let model = entity as? ModelEntity {
             let name = model.name
             if name == "litWindow" || name.hasPrefix("venueWindow_") {
@@ -1257,21 +1580,47 @@ final class CityChunkStreamer {
                         || name.hasPrefix("venueCounterGlow_")
                         || name == "arenaMarquee"
                         || name == "districtSign" {
-                glowNeon.append(model)
+                let hue = knownHues[ObjectIdentifier(model)]
+                    ?? Self.authoredHue(of: model)
+                glowNeon.append((entity: model, hue: hue))
             } else if name == "hazeBand" {
                 hazeBand = model
+            } else if name == "hazeBandInner" {
+                hazeBandInner = model
             }
         }
         for child in entity.children {
-            walkGlow(child)
+            walkGlow(child, knownHues: knownHues)
         }
+    }
+
+    /// Authored neon hue from the material the chunk
+    /// was built with, pink if it cannot be read.
+    private static func authoredHue(
+        of model: ModelEntity
+    ) -> SIMD3<Float> {
+        if let pbr = model.model?.materials.first
+            as? PhysicallyBasedMaterial {
+            var red: CGFloat = 0
+            var green: CGFloat = 0
+            var blue: CGFloat = 0
+            var alpha: CGFloat = 0
+            if pbr.baseColor.tint.getRed(
+                &red, green: &green, blue: &blue,
+                alpha: &alpha) {
+                return SIMD3<Float>(
+                    Float(red), Float(green), Float(blue))
+            }
+        }
+        return SIMD3<Float>(1.0, 0.42, 0.68)
     }
 
     private func paintGlow(_ entities: [ModelEntity],
                            glow: Float,
                            day: SIMD3<Float>,
                            night: SIMD3<Float>,
-                           peak: Float) {
+                           peak: Float,
+                           preserveInteriorTexture: Bool = false) {
         let colour = day + (night - day) * glow
         let ui = UIColor(
             red: CGFloat(colour.x),
@@ -1280,33 +1629,119 @@ final class CityChunkStreamer {
             alpha: 1)
         var material = PhysicallyBasedMaterial()
         material.baseColor = .init(tint: ui)
-        material.roughness = .init(floatLiteral: 0.32)
+        material.roughness = .init(floatLiteral: Float(
+            VelvetPackStore.number("stream.glowRoughness", 0.24)))
         material.metallic = .init(floatLiteral: 0)
+        // Lit windows keep their interior texture
+        // through the repaint, tinted by the clock
+        // colour, so rooms stay rooms at every hour.
+        var interior: PhysicallyBasedMaterial.Texture?
+        if preserveInteriorTexture {
+            for entity in entities {
+                if let pbr = entity.model?.materials.first
+                    as? PhysicallyBasedMaterial,
+                   let texture = pbr.emissiveColor.texture {
+                    interior = texture
+                    break
+                }
+            }
+        }
+        if let interior {
+            material.baseColor = .init(
+                tint: ui, texture: interior)
+        }
         if glow > 0.04 {
-            material.emissiveColor = .init(color: ui)
-            material.emissiveIntensity = Float(VelvetPackStore.number("stream.glowEmissiveBase", 0.12)) + glow * peak
+            if let interior {
+                material.emissiveColor = .init(
+                    color: ui, texture: interior)
+            } else {
+                material.emissiveColor = .init(color: ui)
+            }
+            material.emissiveIntensity = Float(VelvetPackStore.number("stream.glowEmissiveBase", 0.18)) + glow * peak
         }
         for entity in entities {
             entity.model?.materials = [material]
         }
     }
 
+    /// Each sign ramps in its own hue: washed out by
+    /// day, full authored colour and hot emissive by
+    /// dusk. One material per distinct hue.
+    private func paintNeonGlow(glow: Float, peak: Float) {
+        var materials: [String: PhysicallyBasedMaterial] = [:]
+        for entry in glowNeon {
+            let key = String(
+                format: "%.2f_%.2f_%.2f",
+                entry.hue.x, entry.hue.y, entry.hue.z)
+            if materials[key] == nil {
+                let day = entry.hue * Float(VelvetPackStore.number(
+                    "stream.neonDayScale", 0.62))
+                    + SIMD3<Float>(repeating: Float(
+                        VelvetPackStore.number(
+                            "stream.neonDayLift", 0.18)))
+                let colour = day + (entry.hue - day) * glow
+                let ui = UIColor(
+                    red: CGFloat(min(colour.x, 1)),
+                    green: CGFloat(min(colour.y, 1)),
+                    blue: CGFloat(min(colour.z, 1)),
+                    alpha: 1)
+                var material = PhysicallyBasedMaterial()
+                material.baseColor = .init(tint: ui)
+                material.roughness = .init(floatLiteral: Float(
+                    VelvetPackStore.number(
+                        "stream.neonRoughness", 0.22)))
+                material.metallic = .init(floatLiteral: 0)
+                if glow > 0.04 {
+                    material.emissiveColor = .init(color: ui)
+                    material.emissiveIntensity = Float(
+                        VelvetPackStore.number(
+                            "stream.glowEmissiveBase", 0.18))
+                        + glow * peak
+                }
+                materials[key] = material
+            }
+            if let material = materials[key] {
+                entry.entity.model?.materials = [material]
+            }
+        }
+    }
+
     private func paintHaze(_ sample: CityAtmosphereSample) {
         guard let hazeBand else { return }
-        var material = UnlitMaterial(
-            color: UIColor(
-                red: CGFloat(sample.hazeColor.x),
-                green: CGFloat(sample.hazeColor.y),
-                blue: CGFloat(sample.hazeColor.z),
-                alpha: 1))
-        let fog = Self.districtFogDensity
-            ?? sample.hazeOpacity * Float(VelvetPackStore.number("weather.fogDensity", 1))
-        material.blending = .transparent(
-            opacity: .init(floatLiteral: fog))
-        material.opacityThreshold = 0
-        material.faceCulling = .none
-        material.readsDepth = true
-        material.writesDepth = false
-        hazeBand.model?.materials = [material]
+        // Warm the sample haze toward peach as the sun
+        // drops: Miami air at golden hour, not the
+        // blue-grey fog of a northern city. A little
+        // warmth stays even at midday.
+        let warmth = Float(VelvetPackStore.number(
+            "weather.hazeWarmth", 0.38))
+            * (0.25 + 0.75 * max(sample.duskFactor,
+                                 sample.dawnFactor))
+        let peach = SIMD3<Float>(1.0, 0.64, 0.42)
+        let colour = sample.hazeColor
+            + (peach - sample.hazeColor) * min(max(warmth, 0), 1)
+        let fog = (Self.districtFogDensity
+            ?? sample.hazeOpacity * Float(VelvetPackStore.number("weather.fogDensity", 1)))
+            * Float(VelvetPackStore.number("weather.miamiHazeScale", 1.15))
+        func hazeMaterial(opacity: Float) -> UnlitMaterial {
+            var material = UnlitMaterial(
+                color: UIColor(
+                    red: CGFloat(min(colour.x, 1)),
+                    green: CGFloat(min(colour.y, 1)),
+                    blue: CGFloat(min(colour.z, 1)),
+                    alpha: 1))
+            material.blending = .transparent(
+                opacity: .init(floatLiteral: min(max(opacity, 0), 0.65)))
+            material.opacityThreshold = 0
+            material.faceCulling = .none
+            material.readsDepth = true
+            material.writesDepth = false
+            return material
+        }
+        hazeBand.model?.materials = [hazeMaterial(opacity: fog)]
+        if let hazeBandInner {
+            hazeBandInner.model?.materials = [hazeMaterial(
+                opacity: fog * Float(VelvetPackStore.number(
+                    "stream.hazeInnerScale", 0.45)))]
+        }
     }
 }

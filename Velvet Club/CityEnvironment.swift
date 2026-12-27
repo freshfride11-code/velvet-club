@@ -108,6 +108,9 @@ final class CityEnvironmentController {
     private var sunGlow: ModelEntity?
     private var sunHalo: ModelEntity?
     private var sunCore: ModelEntity?
+    /// Widest, faintest glow layer: the god-ray and
+    /// haze-scatter approximation around the low sun.
+    private var sunRays: ModelEntity?
     private var moonGlow: ModelEntity?
     private var moonDisc: ModelEntity?
     private let starsRoot = Entity()
@@ -266,6 +269,18 @@ final class CityEnvironmentController {
     func reloadPackTextures() {
         textureCache.removeAll()
         fallbackCloudTextures = nil
+        Self.interiorWindowTexture = nil
+        Self.interiorWindowLookupDone = false
+        // Pack halo sizing applies live too.
+        let haloScale = max(0.1,
+            VelvetPackStore.config.sky.sunHaloScale)
+        let raySize = Float(VelvetPackStore.number(
+            "weather.sunRaySize", 168)) * haloScale
+        sunRays?.scale = SIMD3<Float>(raySize, raySize, 1)
+        sunGlow?.scale = SIMD3<Float>(
+            86 * haloScale, 86 * haloScale, 1)
+        sunHalo?.scale = SIMD3<Float>(
+            42 * haloScale, 42 * haloScale, 1)
         // Rebuild clouds so pack height, size and opacity
         // apply live, and land on the pack golden hour.
         cloudsRoot?.removeFromParent()
@@ -402,7 +417,8 @@ final class CityEnvironmentController {
             SIMD3<Float>(1.0, 0.74, 0.34), atmosphere.lampGlow)
         let lampMaterial = Self.windowMaterial(
             colour: lampColour,
-            daylight: 1 - atmosphere.lampGlow)
+            daylight: 1 - atmosphere.lampGlow,
+            interior: false)
         for entity in lampHeadCache {
             entity.model?.materials = [lampMaterial]
         }
@@ -428,21 +444,72 @@ final class CityEnvironmentController {
         }
     }
 
+    // Interior mapping approximation texture, looked
+    // up once per pack generation. Cleared by
+    // reloadPackTextures so a downloaded pack's
+    // interior map applies without relaunching.
+    private static var interiorWindowTexture: TextureResource?
+    private static var interiorWindowLookupDone = false
+
+    private static func interiorTexture() -> TextureResource? {
+        if interiorWindowLookupDone {
+            return interiorWindowTexture
+        }
+        interiorWindowLookupDone = true
+        for name in ["tex-miami-window-interior",
+                     "tex-window-interior",
+                     "tex-miami-interior-window",
+                     "tex-interior-window"] {
+            guard let url = VelvetPackStore.textureURL(named: name)
+            else { continue }
+            if let texture = try? TextureResource.load(
+                contentsOf: url,
+                withName: name,
+                options: .init(semantic: .color)) {
+                interiorWindowTexture = texture
+                return texture
+            }
+        }
+        return nil
+    }
+
     /// Day glass stays a lit blue-grey. As night
     /// comes on the same colour gains emissive glow
     /// so windows and lamp heads light without a
-    /// material-type snap at dusk.
+    /// material-type snap at dusk. When the pack
+    /// ships an interior texture it rides as base
+    /// and emissive map, so lit windows read as
+    /// rooms (curtains, ceiling light, dark corners)
+    /// instead of flat glowing quads. Clearcoat
+    /// keeps a glass sheen over the room at dusk.
     private static func windowMaterial(
-        colour: SIMD3<Float>, daylight: Float
+        colour: SIMD3<Float>, daylight: Float,
+        interior: Bool = true
     ) -> RealityKit.Material {
         var material = PhysicallyBasedMaterial()
-        material.baseColor = .init(tint: uiColour(colour))
-        material.roughness = .init(floatLiteral: 0.28)
+        material.roughness = .init(floatLiteral: Float(
+            VelvetPackStore.number("weather.windowRoughness", 0.18)))
         material.metallic = .init(floatLiteral: 0.04)
+        material.clearcoat = .init(floatLiteral: Float(
+            VelvetPackStore.number("window.clearcoat", 0.6)))
+        material.clearcoatRoughness = .init(floatLiteral: 0.12)
         let glow = Self.clamp(1 - daylight, 0, 1)
-        if glow > 0.04 {
-            material.emissiveColor = .init(color: uiColour(colour))
-            material.emissiveIntensity = Float(VelvetPackStore.number("weather.windowEmissiveBase", 0.15)) + glow * Float(VelvetPackStore.number("weather.windowEmissiveScale", 1.85))
+        if interior, let interior = interiorTexture() {
+            material.baseColor = .init(
+                tint: uiColour(colour),
+                texture: .init(interior))
+            if glow > 0.04 {
+                material.emissiveColor = .init(
+                    color: uiColour(colour),
+                    texture: .init(interior))
+                material.emissiveIntensity = Float(VelvetPackStore.number("weather.windowEmissiveBase", 0.25)) + glow * Float(VelvetPackStore.number("weather.windowEmissiveScale", 2.6))
+            }
+        } else {
+            material.baseColor = .init(tint: uiColour(colour))
+            if glow > 0.04 {
+                material.emissiveColor = .init(color: uiColour(colour))
+                material.emissiveIntensity = Float(VelvetPackStore.number("weather.windowEmissiveBase", 0.25)) + glow * Float(VelvetPackStore.number("weather.windowEmissiveScale", 2.6))
+            }
         }
         return material
     }
@@ -796,8 +863,23 @@ final class CityEnvironmentController {
         let glowColour = Self.lerp(
             SIMD3<Float>(1.0, 0.38, 0.12),
             SIMD3<Float>(1.0, 0.78, 0.42), sunLift)
-        let glowAlpha = 0.34 + duskFactor * 0.42
-            + daylight * 0.10
+        // Golden hour scatter runs strong: the low sun
+        // floods the haze. Pack scales the whole stack,
+        // sky.godRayOpacity sets the wide ray layer.
+        let glowScale = Float(VelvetPackStore.number(
+            "weather.sunGlowScale", 1.18))
+        let glowAlpha = min(0.96, (0.42 + duskFactor * 0.52
+            + daylight * 0.10) * glowScale)
+        let rayAlpha = min(0.85,
+            VelvetPackStore.config.sky.godRayOpacity
+                * (0.35 + duskFactor * 1.15)
+                * Float(VelvetPackStore.number(
+                    "weather.godRayScale", 1.25)))
+        sunRays?.model?.materials = [spriteMaterial(
+            named: "sun-glow",
+            tint: Self.lerp(glowColour,
+                            SIMD3<Float>(1, 0.72, 0.44), 0.35),
+            alpha: rayAlpha)]
         sunGlow?.model?.materials = [spriteMaterial(
             named: "sun-glow", tint: glowColour,
             alpha: glowAlpha)]
@@ -805,7 +887,7 @@ final class CityEnvironmentController {
             named: "sun-glow",
             tint: Self.lerp(glowColour,
                             SIMD3<Float>(1, 0.92, 0.72), 0.45),
-            alpha: min(glowAlpha + 0.22, 0.92))]
+            alpha: min(glowAlpha + 0.28, 0.96))]
         let coreColour = Self.lerp(
             SIMD3<Float>(1.0, 0.58, 0.22),
             SIMD3<Float>(1.0, 0.97, 0.86), sunLift)
@@ -892,10 +974,25 @@ final class CityEnvironmentController {
             let sat = VelvetPackStore.config.sky.saturation
             let warm = VelvetPackStore.config.sky.horizonWarmth
                 * max(0, 1 - abs(v - 0.5) * 8)
-            let tuned = SIMD3<Float>(
+            var tuned = SIMD3<Float>(
                 grey + (colour.x - grey) * sat + warm * 0.35,
                 grey + (colour.y - grey) * sat + warm * 0.12,
                 grey + (colour.z - grey) * sat - warm * 0.18)
+            // Miami haze band hugging the horizon: warm
+            // peach air the skyline and sea melt into,
+            // strongest at dawn and dusk, never fully
+            // gone at midday. This is the gradient half
+            // of the fog; the chunk haze bands are the
+            // geometry half.
+            let hazeBand = max(0, 1 - abs(v - 0.505) * 14)
+            let hazeStrength = Float(VelvetPackStore.number(
+                "weather.horizonHaze", 0.30))
+                * hazeBand * hazeBand
+                * (0.30 + 0.70 * max(atmosphere.duskFactor,
+                                     atmosphere.dawnFactor))
+            let peach = SIMD3<Float>(1.0, 0.66, 0.44)
+            tuned = tuned + (peach - tuned)
+                * Self.clamp(hazeStrength, 0, 1)
             for column in 0..<width {
                 let index = (row * width + column) * 4
                 skyPixels[index] = UInt8(
@@ -1001,18 +1098,35 @@ final class CityEnvironmentController {
         // Layered glow sprites, no solid discs. Group
         // look direction puts local -z toward the
         // centre, planes are double-sided by material.
+        // sky.sunHaloScale and sky.godRayOpacity were
+        // defined in pack config but never read; they
+        // now size the halo layers and set the wide
+        // god-ray scatter layer behind them.
+        let haloScale = max(0.1,
+            VelvetPackStore.config.sky.sunHaloScale)
+        let rays = makeSprite(
+            name: "sunRays",
+            width: Float(VelvetPackStore.number(
+                "weather.sunRaySize", 168)) * haloScale,
+            height: Float(VelvetPackStore.number(
+                "weather.sunRaySize", 168)) * haloScale)
+        rays.position = SIMD3<Float>(0, 0, 5)
         let glow = makeSprite(
-            name: "sunGlow", width: 86, height: 86)
+            name: "sunGlow",
+            width: 86 * haloScale, height: 86 * haloScale)
         glow.position = SIMD3<Float>(0, 0, 3)
         let halo = makeSprite(
-            name: "sunHalo", width: 42, height: 42)
+            name: "sunHalo",
+            width: 42 * haloScale, height: 42 * haloScale)
         halo.position = SIMD3<Float>(0, 0, 1.5)
         let core = makeSprite(
             name: "sunCore", width: 17, height: 17)
         sunGroup.name = "sun"
+        sunGroup.addChild(rays)
         sunGroup.addChild(glow)
         sunGroup.addChild(halo)
         sunGroup.addChild(core)
+        sunRays = rays
         sunGlow = glow
         sunHalo = halo
         sunCore = core
@@ -1624,9 +1738,15 @@ final class CityEnvironmentController {
         guard let sceneRoot else { return }
         guard var ibl = sceneRoot.components[
             ImageBasedLightComponent.self] else { return }
+        // Dusk boost: the dusk HDRI carries more of
+        // the golden hour bounce on stucco and wet
+        // road exactly when the sun is low.
         let exponent = atmosphere.iblExponent
             * VelvetPackStore.config.sky.exposure
             * Float(VelvetPackStore.number("weather.iblScale", 1))
+            + max(atmosphere.duskFactor, atmosphere.dawnFactor)
+                * Float(VelvetPackStore.number(
+                    "weather.iblDuskBoost", 0.14))
         guard force || abs(exponent - lastIBLExponent) > 0.015
         else { return }
         lastIBLExponent = exponent

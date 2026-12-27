@@ -20,10 +20,41 @@ enum RenderPolish {
 
     private static var cachedDuskEnvironment: EnvironmentResource?
     private static var cachedGeneration = -1
+    // Pack surface textures by candidate name, nil
+    // cached too so a missing map is looked up once.
+    private static var packTextureCache:
+        [String: TextureResource?] = [:]
 
     static func clearCachedIBL() {
         cachedDuskEnvironment = nil
         cachedGeneration = -1
+        packTextureCache.removeAll()
+    }
+
+    /// First pack texture that loads from the
+    /// candidate names, through the existing
+    /// VelvetPackStore texture lookup. Cached per
+    /// name until the pack generation clears it.
+    private static func packTexture(
+        named candidates: [String],
+        semantic: TextureResource.Semantic
+    ) -> TextureResource? {
+        for name in candidates {
+            if let cached = packTextureCache[name] {
+                if let texture = cached { return texture }
+                continue
+            }
+            var loaded: TextureResource?
+            if let url = VelvetPackStore.textureURL(named: name) {
+                loaded = try? TextureResource.load(
+                    contentsOf: url,
+                    withName: name,
+                    options: .init(semantic: semantic))
+            }
+            packTextureCache[name] = .some(loaded)
+            if let loaded { return loaded }
+        }
+        return nil
     }
 
     /// Loads the dusk equirectangular HDRI once and caches the
@@ -50,7 +81,8 @@ enum RenderPolish {
             }
         }
         var ibl = ImageBasedLightComponent(source: .single(environment))
-        ibl.intensityExponent = 0.60
+        ibl.intensityExponent = Float(VelvetPackStore.number(
+            "render.iblExponent", 0.72))
         root.components.set(ibl)
         root.components.set(
             ImageBasedLightReceiverComponent(imageBasedLight: root))
@@ -113,11 +145,87 @@ enum RenderPolish {
                     materialName: materialName(material).lowercased(),
                     carKind: carKind, seed: seed)
             }
+            if isNeon(label) {
+                // Bloom approximation for USDZ signs:
+                // no bloom pass, so emissive runs hot
+                // enough to clip and reflect in the wet
+                // road. A sign that shipped unlit gets
+                // its own base colour as the glow.
+                let bloom = Float(VelvetPackStore.number(
+                    "render.neonBloomScale", 1.6))
+                    * max(0, VelvetPackStore.config.sky.neonScale)
+                    / 1.3
+                if pbr.emissiveIntensity > 0.01 {
+                    pbr.emissiveIntensity *= bloom
+                } else {
+                    pbr.emissiveColor = .init(
+                        color: pbr.baseColor.tint)
+                    pbr.emissiveIntensity = Float(
+                        VelvetPackStore.number(
+                            "render.neonBloomIntensity", 3.4))
+                }
+                pbr.roughness = .init(floatLiteral: Float(
+                    VelvetPackStore.number(
+                        "stream.neonRoughness", 0.22)))
+                pbr.metallic = .init(floatLiteral: 0.0)
+                return pbr
+            }
+            if isFoliage(label) {
+                // Leaf translucency approximation: low
+                // green emissive for sun through fronds.
+                pbr.metallic = .init(floatLiteral: 0.0)
+                pbr.roughness = .init(floatLiteral: Float(
+                    VelvetPackStore.number(
+                        "foliage.roughness", 0.72)))
+                if pbr.emissiveIntensity < 0.01 {
+                    pbr.emissiveColor = .init(color: UIColor(
+                        red: 0.10, green: 0.38,
+                        blue: 0.13, alpha: 1))
+                    pbr.emissiveIntensity = Float(
+                        VelvetPackStore.number(
+                            "foliage.translucency", 0.18))
+                }
+                return pbr
+            }
+            if isWindow(label) {
+                // Interior mapping approximation on
+                // USDZ windows: pack interior texture as
+                // emissive map where the window is lit,
+                // clearcoat glass sheen over it.
+                pbr.roughness = .init(floatLiteral: Float(
+                    VelvetPackStore.number(
+                        "weather.windowRoughness", 0.18)))
+                pbr.metallic = .init(floatLiteral: 0.04)
+                pbr.clearcoat = .init(floatLiteral: Float(
+                    VelvetPackStore.number(
+                        "window.clearcoat", 0.6)))
+                pbr.clearcoatRoughness = .init(
+                    floatLiteral: 0.12)
+                if pbr.emissiveIntensity > 0.01 {
+                    if let interior = packTexture(
+                        named: ["tex-miami-window-interior",
+                                "tex-window-interior",
+                                "tex-miami-interior-window",
+                                "tex-interior-window"],
+                        semantic: .color) {
+                        pbr.emissiveColor = .init(
+                            color: pbr.emissiveColor.color,
+                            texture: .init(interior))
+                    }
+                    pbr.emissiveIntensity *= Float(
+                        VelvetPackStore.number(
+                            "render.windowBloomScale", 1.35))
+                }
+                return pbr
+            }
             if isGlass(label) {
                 pbr.blending = .transparent(
                     opacity: .init(scale: glassOpacity(for: venue)))
                 pbr.roughness = .init(floatLiteral: 0.06)
                 pbr.metallic = .init(floatLiteral: 0.0)
+                pbr.clearcoat = .init(floatLiteral: 0.8)
+                pbr.clearcoatRoughness = .init(
+                    floatLiteral: 0.06)
                 return pbr
             }
             if isCastSurface(label) {
@@ -126,15 +234,70 @@ enum RenderPolish {
                 return pbr
             }
             if isAsphalt(label) {
-                // Wet evening asphalt sits in 0.58...0.68 so
-                // stretched road quads stop throwing harsh
-                // diagonal white streaks.
-                pbr.roughness = .init(floatLiteral: Float(VelvetPackStore.number("road.roughness", 0.62)))
+                // Wet Miami asphalt: tight roughness and
+                // a clearcoat film so neon and the low
+                // sun smear across it. A shipped
+                // roughness map keeps its detail under a
+                // wet scale instead of being flattened.
+                if pbr.roughness.texture != nil {
+                    pbr.roughness.scale = Float(
+                        VelvetPackStore.number(
+                            "road.wetRoughnessScale", 0.62))
+                } else {
+                    pbr.roughness = .init(floatLiteral: Float(VelvetPackStore.number("road.roughness", 0.44)))
+                }
+                if pbr.normal.texture == nil,
+                   let normal = packTexture(
+                    named: ["tex-miami-asphalt-normal",
+                            "tex-asphalt-normal"],
+                    semantic: .normal) {
+                    pbr.normal = .init(texture: .init(normal))
+                }
                 pbr.metallic = .init(floatLiteral: Float(VelvetPackStore.number("road.metallic", 0.02)))
+                pbr.clearcoat = .init(floatLiteral: Float(
+                    VelvetPackStore.number(
+                        "road.wetClearcoat", 0.35)))
+                pbr.clearcoatRoughness = .init(
+                    floatLiteral: Float(VelvetPackStore.number(
+                        "road.wetClearcoatRoughness", 0.28)))
+                return pbr
+            }
+            if let surface = packSurface(for: label) {
+                // Miami PBR relief on USDZ ground and
+                // facade surfaces that shipped flat:
+                // normal and roughness maps join where
+                // the asset has none, colour only where
+                // it has no colour map of its own, so
+                // authored paint is never overwritten.
+                if pbr.baseColor.texture == nil,
+                   let colour = packTexture(
+                    named: surface.colour, semantic: .color) {
+                    pbr.baseColor = .init(
+                        tint: pbr.baseColor.tint,
+                        texture: .init(colour))
+                }
+                if pbr.normal.texture == nil,
+                   let normal = packTexture(
+                    named: surface.normal, semantic: .normal) {
+                    pbr.normal = .init(texture: .init(normal))
+                }
+                if pbr.roughness.texture == nil,
+                   let rough = packTexture(
+                    named: surface.rough, semantic: .raw) {
+                    pbr.roughness = .init(
+                        scale: surface.roughnessScale,
+                        texture: .init(rough))
+                }
+                pbr.metallic = .init(floatLiteral: 0.0)
                 return pbr
             }
             if isWetFloor(label) {
-                pbr.roughness = .init(floatLiteral: 0.12)
+                pbr.roughness = .init(floatLiteral: Float(
+                    VelvetPackStore.number(
+                        "render.wetFloorRoughness", 0.12)))
+                pbr.clearcoat = .init(floatLiteral: 0.5)
+                pbr.clearcoatRoughness = .init(
+                    floatLiteral: 0.10)
                 return pbr
             }
             return pbr
@@ -314,6 +477,69 @@ enum RenderPolish {
 
     private static func isGlass(_ label: String) -> Bool {
         label.contains("glass") && !label.contains("window")
+    }
+
+    private static func isNeon(_ label: String) -> Bool {
+        let keys = ["neon", "marquee", "signage",
+                    "glowsign", "sign_glow", "signglow"]
+        return keys.contains(where: { label.contains($0) })
+    }
+
+    private static func isFoliage(_ label: String) -> Bool {
+        if label.contains("trunk") || label.contains("bark") {
+            return false
+        }
+        let keys = ["frond", "foliage", "leaf", "leaves",
+                    "palmcrown", "palm_crown", "canopy"]
+        return keys.contains(where: { label.contains($0) })
+    }
+
+    private static func isWindow(_ label: String) -> Bool {
+        label.contains("window") || label.contains("litwin")
+    }
+
+    /// Miami pack PBR set for a USDZ surface label,
+    /// or nil when the label is not a ground or
+    /// facade surface the pack textures belong on.
+    private static func packSurface(
+        for label: String
+    ) -> (colour: [String], normal: [String],
+          rough: [String], roughnessScale: Float)? {
+        func set(_ base: String, _ legacy: String,
+                 _ scale: Float)
+            -> (colour: [String], normal: [String],
+                rough: [String], roughnessScale: Float) {
+            (colour: ["\(base)-color", "\(legacy)-color"],
+             normal: ["\(base)-normal", "\(legacy)-normal"],
+             rough: ["\(base)-rough", "\(base)-roughness",
+                     "\(legacy)-rough"],
+             roughnessScale: scale)
+        }
+        if label.contains("sidewalk")
+            || label.contains("pavement")
+            || label.contains("promenade")
+            || label.contains("plazastone")
+            || label.contains("curb") {
+            return set("tex-miami-sidewalk", "tex-sidewalk",
+                       Float(VelvetPackStore.number(
+                        "sidewalk.roughnessScale", 0.9)))
+        }
+        if label.contains("sand") || label.contains("beach") {
+            return set("tex-miami-sand", "tex-sand", 1.0)
+        }
+        if label.contains("boardwalk")
+            || label.contains("plank") {
+            return set("tex-miami-boardwalk", "tex-boardwalk",
+                       1.0)
+        }
+        if label.contains("stucco")
+            || label.contains("facade")
+            || label.contains("plaster") {
+            return set("tex-miami-stucco", "tex-stucco",
+                       Float(VelvetPackStore.number(
+                        "stucco.roughnessScale", 0.92)))
+        }
+        return nil
     }
 
     private static func isVehicleSurface(_ label: String) -> Bool {

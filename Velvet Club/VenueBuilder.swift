@@ -30,6 +30,8 @@ enum VenueBuilder {
         addLots(to: holder, origin: origin, bank: bank, full: full)
         addStripDressing(to: holder, origin: origin,
                          bank: bank, full: full)
+        addMiamiDressing(to: holder, origin: origin,
+                         bank: bank, full: full)
         addCanalMarina(to: holder, origin: origin, bank: bank, full: full)
         if full {
             if VelvetPackStore.flag(
@@ -1778,6 +1780,789 @@ enum VenueBuilder {
             width: 1.8, depth: 0.55)
     }
 
+
+    // MARK: - Miami dressing (reel techniques)
+
+    /// Ocean Drive / Brickell dressing translated to
+    /// cheap RealityKit geometry: pastel Art Deco trim
+    /// and eyebrow ledges on both strip frontages,
+    /// emissive neon sign boards, striped cafe
+    /// awnings, catenary string-light dots across the
+    /// beach promenade, wet-look puddle discs with
+    /// neon reflection streaks, procedural lifeguard
+    /// and beach props when the pack assets are
+    /// missing, skyline silhouette towers closing the
+    /// far east and west vistas, and palm uplight
+    /// discs. Full chunks get everything; shell chunks
+    /// keep the far-reading subset (trim bands at
+    /// double spacing, neon boards, sparse puddles,
+    /// lifeguard towers, skyline). Every solid prop
+    /// registers a footprint matching its visible
+    /// mesh; flat discs, overhead boards, awnings and
+    /// string dots register nothing. All switches and
+    /// spacings are pack flags under miami.* with
+    /// defaults on, clamped so a pack edit cannot
+    /// blow the per-chunk entity count.
+    private static func addMiamiDressing(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank,
+        full: Bool
+    ) {
+        guard VelvetPackStore.flag(
+            "miami.enabled", true) else { return }
+        if VelvetPackStore.flag(
+            "miami.decoTrimEnabled", true) {
+            addMiamiDecoTrim(to: holder, origin: origin,
+                             bank: bank, full: full)
+        }
+        if VelvetPackStore.flag(
+            "miami.neonBoardsEnabled", true) {
+            addMiamiNeonBoards(to: holder, origin: origin,
+                               bank: bank)
+        }
+        if full && VelvetPackStore.flag(
+            "miami.awningsEnabled", true) {
+            addMiamiAwnings(to: holder, origin: origin,
+                            bank: bank)
+        }
+        if full && VelvetPackStore.flag(
+            "miami.stringLightsEnabled", true) {
+            addMiamiStringLights(to: holder, origin: origin,
+                                 bank: bank)
+        }
+        if VelvetPackStore.flag(
+            "miami.puddlesEnabled", true) {
+            addMiamiPuddles(to: holder, origin: origin,
+                            bank: bank, full: full)
+        }
+        if VelvetPackStore.flag(
+            "miami.beachPropsEnabled", true) {
+            addMiamiBeachProps(to: holder, origin: origin,
+                               bank: bank, full: full)
+        }
+        if VelvetPackStore.flag(
+            "miami.skylineEnabled", true) {
+            addMiamiSkyline(to: holder, origin: origin,
+                            bank: bank)
+        }
+        if full && VelvetPackStore.flag(
+            "miami.palmUplightsEnabled", true) {
+            addMiamiPalmUplights(to: holder, origin: origin,
+                                 bank: bank)
+        }
+        if full && VelvetPackStore.flag(
+            "miami.propsEnabled", true) {
+            addMiamiProps(to: holder, origin: origin)
+        }
+    }
+
+    /// Downloaded CC0 Miami props from the server
+    /// pack (prop-miami-* USDZ). Placement only;
+    /// missing pack assets simply do not appear.
+    /// Colliders come from registerCollider by name,
+    /// matched to the visible prop.
+    private static func addMiamiProps(
+        to holder: Entity,
+        origin: SIMD3<Float>
+    ) {
+        func place(_ name: String, _ x: Float,
+                   _ z: Float, _ yaw: Float = 0) {
+            guard contains(origin: origin, x: x, z: z)
+            else { return }
+            upgradeWithUSDZ(
+                named: name, into: holder,
+                at: SIMD3<Float>(x - origin.x, 0,
+                                 z - origin.z),
+                yaw: yaw, replacing: [])
+        }
+        // Beach: umbrellas, lifeguard chairs, boards.
+        for x in miamiLattice(spacing: 36, offset: 8) {
+            place("prop-miami-beach-umbrella", x, 174,
+                  x * 0.37)
+            place("prop-miami-surfboard", x + 9, 168,
+                  0.4)
+        }
+        for x in miamiLattice(spacing: 72, offset: 20) {
+            place("prop-miami-lifeguard-chair", x, 170,
+                  Float.pi)
+        }
+        // Promenade palms between string lights.
+        for x in miamiLattice(spacing: 48, offset: 16) {
+            place("prop-miami-palm-tree", x, 161, x)
+        }
+        // Strip sidewalks: benches, planters, cafe
+        // sets and lamps clear of cross streets.
+        for x in miamiLattice(spacing: 44, offset: 4)
+        where !isNearCrossStreet(x, margin: 10) {
+            place("prop-miami-bench", x, -6.4, 0)
+            place("prop-miami-cafe-table-chair",
+                  x + 22, -7.2, Float.pi / 2)
+            place("prop-miami-street-lamp", x + 33, 28.2,
+                  Float.pi)
+        }
+    }
+
+    /// Strip frontages shared by trim, boards and
+    /// awnings: plane z, facing toward the boulevard,
+    /// and the x span kept clear (club forecourt
+    /// north, park opening south), matching the
+    /// storefront pass in addStripDressing.
+    private static var miamiFrontages:
+        [(z: Float, facing: Float,
+          skipMin: Float, skipMax: Float)] {
+        [(z: -9.6, facing: 1, skipMin: -20, skipMax: 14),
+         (z: 31.6, facing: -1, skipMin: -54, skipMax: 16)]
+    }
+
+    /// World-x lattice across the whole map; callers
+    /// filter with contains() so chunks seam cleanly.
+    private static func miamiLattice(
+        spacing: Float, offset: Float
+    ) -> [Float] {
+        var xs: [Float] = []
+        var x: Float = -256 + offset
+        while x <= 256 {
+            xs.append(x)
+            x += spacing
+        }
+        return xs
+    }
+
+    /// Pastel tint derived from the bank pastel
+    /// facade. The bank has one pastel field, so the
+    /// Ocean Drive palette (coral, mint, lemon, aqua,
+    /// lilac, peach) is a tinted copy, no new bank
+    /// material and no texture load.
+    private static func miamiPastel(
+        _ bank: CityMeshBank, _ index: Int
+    ) -> PhysicallyBasedMaterial {
+        let palette: [UIColor] = [
+            UIColor(red: 0.98, green: 0.62, blue: 0.66, alpha: 1),
+            UIColor(red: 0.62, green: 0.90, blue: 0.78, alpha: 1),
+            UIColor(red: 0.98, green: 0.88, blue: 0.55, alpha: 1),
+            UIColor(red: 0.55, green: 0.85, blue: 0.92, alpha: 1),
+            UIColor(red: 0.78, green: 0.70, blue: 0.95, alpha: 1),
+            UIColor(red: 0.99, green: 0.76, blue: 0.58, alpha: 1)
+        ]
+        var material = bank.facadePastel
+        material.baseColor = .init(
+            tint: palette[abs(index) % palette.count])
+        material.roughness = .init(floatLiteral: 0.55)
+        return material
+    }
+
+    /// Bank emissive material at a softer intensity,
+    /// for reflection streaks and uplight discs that
+    /// should glow without reading as solid neon.
+    private static func miamiGlow(
+        _ base: PhysicallyBasedMaterial, _ intensity: Float
+    ) -> PhysicallyBasedMaterial {
+        var material = base
+        material.emissiveIntensity = intensity
+        return material
+    }
+
+    /// Stepped deco fins grounded on the storefront
+    /// plane, joined by an eyebrow ledge over the
+    /// shopfront and an upper trim band. The fin is
+    /// the only solid part and registers its own
+    /// footprint; bands hang on the fin line.
+    private static func addMiamiDecoTrim(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank,
+        full: Bool
+    ) {
+        let base = min(24, max(10, Float(
+            VelvetPackStore.number(
+                "miami.trimSpacing", 16))))
+        let spacing = full ? base : base * 2
+        for frontage in miamiFrontages {
+            for cx in miamiLattice(
+                spacing: spacing, offset: spacing * 0.5) {
+                guard contains(origin: origin,
+                               x: cx, z: frontage.z),
+                      !(cx > frontage.skipMin
+                        && cx < frontage.skipMax),
+                      !isNearCrossStreet(cx, margin: 9)
+                else { continue }
+                let index = Int((cx + 256) / spacing)
+                let localX = cx - origin.x
+                let localZ = frontage.z - origin.z
+                // Eyebrow ledge: deep thin slab shading
+                // the storefront glass below it.
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        spacing - 0.4, 0.22, 0.85)),
+                    material: miamiPastel(bank, index),
+                    at: SIMD3<Float>(
+                        localX, 4.15,
+                        localZ + frontage.facing * 0.18),
+                    name: "miamiEyebrowLedge"))
+                // Upper trim band in the next pastel.
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        spacing - 0.4, 0.34, 0.42)),
+                    material: miamiPastel(bank, index + 2),
+                    at: SIMD3<Float>(localX, 6.75, localZ),
+                    name: "miamiTrimBand"))
+                guard full else { continue }
+                let finX = cx - spacing * 0.5
+                guard contains(origin: origin,
+                               x: finX, z: frontage.z),
+                      !isNearCrossStreet(finX, margin: 8.5)
+                else { continue }
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        0.55, 7.0, 0.55)),
+                    material: miamiPastel(bank, index + 1),
+                    at: SIMD3<Float>(
+                        finX - origin.x, 3.5, localZ),
+                    name: "miamiDecoFin"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        0.85, 0.28, 0.85)),
+                    material: bank.lanePaint,
+                    at: SIMD3<Float>(
+                        finX - origin.x, 7.12, localZ),
+                    name: "miamiDecoFinCap"))
+                registerBox(
+                    holder: holder,
+                    worldCentre: SIMD2<Float>(
+                        finX, frontage.z),
+                    width: 0.6, depth: 0.6)
+            }
+        }
+    }
+
+    /// Emissive neon sign boards on the trim line:
+    /// dark backing, inset neon face cycling the bank
+    /// neon materials, and a perpendicular blade fin
+    /// so the sign reads down the strip. Overhead,
+    /// so no collider.
+    private static func addMiamiNeonBoards(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank
+    ) {
+        let spacing = min(48, max(16, Float(
+            VelvetPackStore.number(
+                "miami.neonBoardSpacing", 32))))
+        let neonCycle = [bank.neonPink, bank.neonCyan,
+                         bank.neonGold, bank.neonPurple]
+        for frontage in miamiFrontages {
+            for cx in miamiLattice(
+                spacing: spacing, offset: 0) {
+                guard contains(origin: origin,
+                               x: cx, z: frontage.z),
+                      !(cx > frontage.skipMin
+                        && cx < frontage.skipMax),
+                      !isNearCrossStreet(cx, margin: 10)
+                else { continue }
+                let index = Int((cx + 256) / spacing)
+                let neon = neonCycle[
+                    abs(index) % neonCycle.count]
+                let localX = cx - origin.x
+                let localZ = frontage.z - origin.z
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        4.6, 1.05, 0.16)),
+                    material: bank.storefront,
+                    at: SIMD3<Float>(
+                        localX, 5.35,
+                        localZ + frontage.facing * 0.30),
+                    name: "miamiNeonBoardBacking"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        4.25, 0.72, 0.10)),
+                    material: neon,
+                    at: SIMD3<Float>(
+                        localX, 5.35,
+                        localZ + frontage.facing * 0.42),
+                    name: "miamiNeonBoard"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        0.14, 1.5, 0.9)),
+                    material: neon,
+                    at: SIMD3<Float>(
+                        localX - 2.45, 5.35,
+                        localZ + frontage.facing * 0.55),
+                    name: "miamiNeonBlade"))
+            }
+        }
+    }
+
+    /// Striped cafe awnings sloping down toward the
+    /// street over every other trim cell. Four stripe
+    /// slabs alternating pastel and white; the inner
+    /// edge meets the storefront neon strip, the
+    /// outer edge shades the pavement. Overhead, so
+    /// no collider.
+    private static func addMiamiAwnings(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank
+    ) {
+        let spacing = min(24, max(10, Float(
+            VelvetPackStore.number(
+                "miami.trimSpacing", 16))))
+        let stripeCount = min(6, max(2, Int(
+            VelvetPackStore.number(
+                "miami.awningStripes", 4))))
+        let width: Float = 7.0
+        let stripeW = width / Float(stripeCount)
+        for frontage in miamiFrontages {
+            for cx in miamiLattice(
+                spacing: spacing, offset: spacing * 0.5) {
+                let index = Int((cx + 256) / spacing)
+                guard index % 2 == 0,
+                      contains(origin: origin,
+                               x: cx, z: frontage.z),
+                      !(cx > frontage.skipMin
+                        && cx < frontage.skipMax),
+                      !isNearCrossStreet(cx, margin: 9)
+                else { continue }
+                for stripe in 0..<stripeCount {
+                    let sx = cx - width * 0.5
+                        + stripeW * (Float(stripe) + 0.5)
+                    let slab = bank.entity(
+                        mesh: bank.box(SIMD3<Float>(
+                            stripeW - 0.03, 0.08, 1.9)),
+                        material: stripe % 2 == 0
+                            ? miamiPastel(bank, index)
+                            : bank.lanePaint,
+                        at: SIMD3<Float>(
+                            sx - origin.x, 3.18,
+                            frontage.z - origin.z
+                                + frontage.facing * 0.95),
+                        name: "miamiAwningStripe")
+                    slab.orientation = simd_quatf(
+                        angle: frontage.facing * 0.42,
+                        axis: SIMD3<Float>(1, 0, 0))
+                    holder.addChild(slab)
+                }
+            }
+        }
+    }
+
+    /// String-light catenaries across the beach
+    /// promenade: two slim poles per span and warm
+    /// dots sagging on a parabola between them, the
+    /// dusk bokeh row from the reels. Poles register
+    /// their footprint; dots hang overhead.
+    private static func addMiamiStringLights(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank
+    ) {
+        let spacing = min(32, max(12, Float(
+            VelvetPackStore.number(
+                "miami.stringLightSpacing", 20))))
+        let dotCount = min(9, max(3, Int(
+            VelvetPackStore.number(
+                "miami.stringLightDots", 5))))
+        let sag = min(1.2, max(0.2, Float(
+            VelvetPackStore.number(
+                "miami.stringLightSag", 0.55))))
+        let dotMaterial = miamiGlow(
+            bank.lampGlow,
+            Float(VelvetPackStore.number(
+                "miami.stringLightGlow", 1.6)))
+        let northZ: Float = 164.3
+        let southZ: Float = 167.7
+        let topY: Float = 3.35
+        for cx in miamiLattice(
+            spacing: spacing, offset: spacing * 0.5) {
+            guard contains(origin: origin, x: cx, z: 166),
+                  !isNearCrossStreet(cx, margin: 10)
+            else { continue }
+            for poleZ in [northZ, southZ] {
+                holder.addChild(bank.entity(
+                    mesh: bank.cylinder(
+                        height: topY, radius: 0.06),
+                    material: bank.metal,
+                    at: SIMD3<Float>(
+                        cx - origin.x, topY * 0.5,
+                        poleZ - origin.z),
+                    name: "miamiStringPole"))
+                registerDisc(
+                    holder: holder,
+                    worldCentre: SIMD2<Float>(cx, poleZ),
+                    radius: 0.18)
+            }
+            for dot in 0..<dotCount {
+                let t = (Float(dot) + 0.5)
+                    / Float(dotCount)
+                let z = northZ + (southZ - northZ) * t
+                let y = topY - sag * 4 * t * (1 - t)
+                holder.addChild(bank.entity(
+                    mesh: bank.cylinder(
+                        height: 0.09, radius: 0.075),
+                    material: dotMaterial,
+                    at: SIMD3<Float>(
+                        cx - origin.x, y, z - origin.z),
+                    name: "miamiStringDot"))
+            }
+        }
+    }
+
+    /// Wet-street puddles in the curb lanes: flat
+    /// low-roughness discs derived from the bank
+    /// glass material (the bank has no puddle field),
+    /// with a soft neon reflection streak running
+    /// from each disc toward its frontage in full
+    /// chunks. Flat, so no collider.
+    private static func addMiamiPuddles(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank,
+        full: Bool
+    ) {
+        let base = min(40, max(12, Float(
+            VelvetPackStore.number(
+                "miami.puddleSpacing", 24))))
+        let spacing = full ? base : base * 2
+        let radius = min(2.4, max(0.6, Float(
+            VelvetPackStore.number(
+                "miami.puddleRadius", 1.35))))
+        var puddle = bank.facadeGlass
+        puddle.baseColor = .init(tint: UIColor(
+            red: 0.10, green: 0.16, blue: 0.24, alpha: 1))
+        puddle.roughness = .init(floatLiteral: Float(
+            VelvetPackStore.number(
+                "miami.puddleRoughness", 0.05)))
+        puddle.metallic = .init(floatLiteral: 0.35)
+        puddle.emissiveColor = .init(color: UIColor(
+            red: 0.10, green: 0.55, blue: 0.85, alpha: 1))
+        puddle.emissiveIntensity = Float(
+            VelvetPackStore.number(
+                "miami.puddleGlow", 0.18))
+        let neonCycle = [bank.neonPink, bank.neonCyan,
+                         bank.neonGold, bank.neonPurple]
+        // Curb-lane rows with their streak centre z,
+        // pulled toward the matching frontage.
+        let rows: [(z: Float, streakZ: Float)] = [
+            (z: 5.9, streakZ: 4.6),
+            (z: 15.1, streakZ: 16.4)
+        ]
+        for row in rows {
+            for cx in miamiLattice(
+                spacing: spacing, offset: spacing * 0.25) {
+                guard contains(origin: origin,
+                               x: cx, z: row.z),
+                      !isNearCrossStreet(cx, margin: 12)
+                else { continue }
+                let index = Int((cx + 256) / spacing)
+                let r = radius
+                    * (index % 2 == 0 ? 1.0 : 0.75)
+                holder.addChild(bank.entity(
+                    mesh: bank.cylinder(
+                        height: 0.025, radius: r),
+                    material: puddle,
+                    at: SIMD3<Float>(
+                        cx - origin.x, 0.045,
+                        row.z - origin.z),
+                    name: "miamiPuddle"))
+                guard full else { continue }
+                let streak = miamiGlow(
+                    neonCycle[abs(index)
+                        % neonCycle.count],
+                    Float(VelvetPackStore.number(
+                        "miami.puddleStreakGlow", 0.35)))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        0.55, 0.014, 2.4)),
+                    material: streak,
+                    at: SIMD3<Float>(
+                        cx - origin.x, 0.05,
+                        row.streakZ - origin.z),
+                    name: "miamiPuddleStreak"))
+            }
+        }
+    }
+
+    /// Procedural beach props for when the pack
+    /// assets are absent: pastel lifeguard towers at
+    /// the authored spots (both LODs, they read as
+    /// silhouettes), umbrella and towel sets, and a
+    /// surfboard rack on the promenade (full only).
+    /// When the USDZ exists, addBeachfront already
+    /// places it and this pass adds nothing there.
+    private static func addMiamiBeachProps(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank,
+        full: Bool
+    ) {
+        let catalog = CityAssetCatalog.shared
+        if !catalog.exists("beach-lifeguard-tower") {
+            for (i, spot) in [(-36, 174), (78, 174)]
+                .enumerated() {
+                let wx = Float(spot.0)
+                let wz = Float(spot.1)
+                guard contains(origin: origin,
+                               x: wx, z: wz)
+                else { continue }
+                let lx = wx - origin.x
+                let lz = wz - origin.z
+                for side: Float in [-1, 1] {
+                    holder.addChild(bank.entity(
+                        mesh: bank.box(SIMD3<Float>(
+                            0.18, 2.6, 1.6)),
+                        material: miamiPastel(bank, i),
+                        at: SIMD3<Float>(
+                            lx + side * 1.0, 1.3, lz),
+                        name: "miamiLifeguardLeg"))
+                }
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        2.6, 0.18, 2.0)),
+                    material: bank.lanePaint,
+                    at: SIMD3<Float>(lx, 2.65, lz),
+                    name: "miamiLifeguardDeck"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        2.3, 1.7, 1.8)),
+                    material: miamiPastel(bank, i + 1),
+                    at: SIMD3<Float>(lx, 3.6, lz),
+                    name: "miamiLifeguardHut"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        2.34, 0.55, 0.08)),
+                    material: bank.storefront,
+                    at: SIMD3<Float>(lx, 3.85, lz - 0.92),
+                    name: "miamiLifeguardWindow"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        1.8, 0.4, 0.08)),
+                    material: bank.neonPink,
+                    at: SIMD3<Float>(lx, 3.05, lz - 0.96),
+                    name: "miamiLifeguardSign"))
+                let roof = bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        2.9, 0.16, 2.3)),
+                    material: miamiPastel(bank, i + 3),
+                    at: SIMD3<Float>(lx, 4.62, lz),
+                    name: "miamiLifeguardRoof")
+                roof.orientation = simd_quatf(
+                    angle: 0.18, axis: SIMD3<Float>(1, 0, 0))
+                holder.addChild(roof)
+                let ramp = bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        0.9, 0.12, 3.2)),
+                    material: bank.lanePaint,
+                    at: SIMD3<Float>(lx, 1.3, lz + 2.2),
+                    name: "miamiLifeguardRamp")
+                ramp.orientation = simd_quatf(
+                    angle: -0.62,
+                    axis: SIMD3<Float>(1, 0, 0))
+                holder.addChild(ramp)
+                registerBox(
+                    holder: holder,
+                    worldCentre: SIMD2<Float>(wx, wz + 1.1),
+                    width: 2.6, depth: 4.2)
+            }
+        }
+        guard full else { return }
+        if !catalog.exists("beach-umbrella-set") {
+            let spacing = min(40, max(16, Float(
+                VelvetPackStore.number(
+                    "miami.beachPropSpacing", 24))))
+            for cx in miamiLattice(
+                spacing: spacing, offset: 0) {
+                guard contains(origin: origin,
+                               x: cx, z: 176.5),
+                      !isNearCrossStreet(cx, margin: 11),
+                      abs(cx + 36) > 8, abs(cx - 78) > 8,
+                      abs(cx) > 10, abs(cx - 58) > 8
+                else { continue }
+                let index = Int((cx + 256) / spacing)
+                let lx = cx - origin.x
+                let lz: Float = 176.5 - origin.z
+                holder.addChild(bank.entity(
+                    mesh: bank.cylinder(
+                        height: 2.2, radius: 0.05),
+                    material: bank.metal,
+                    at: SIMD3<Float>(lx, 1.1, lz),
+                    name: "miamiUmbrellaPole"))
+                holder.addChild(bank.entity(
+                    mesh: bank.cylinder(
+                        height: 0.22, radius: 1.7),
+                    material: miamiPastel(bank, index),
+                    at: SIMD3<Float>(lx, 2.25, lz),
+                    name: "miamiUmbrellaCanopy"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        1.0, 0.04, 2.0)),
+                    material: miamiPastel(bank, index + 2),
+                    at: SIMD3<Float>(lx + 1.4, 0.06, lz),
+                    name: "miamiBeachTowel"))
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        1.0, 0.045, 0.35)),
+                    material: bank.lanePaint,
+                    at: SIMD3<Float>(lx + 1.4, 0.065, lz),
+                    name: "miamiBeachTowelStripe"))
+                registerDisc(
+                    holder: holder,
+                    worldCentre: SIMD2<Float>(cx, 176.5),
+                    radius: 0.22)
+            }
+        }
+        // Surfboard rack leaning on the promenade edge.
+        for cx in miamiLattice(spacing: 40, offset: 20) {
+            guard contains(origin: origin, x: cx, z: 167.2),
+                  !isNearCrossStreet(cx, margin: 11)
+            else { continue }
+            let index = Int((cx + 256) / 40)
+            let lx = cx - origin.x
+            let lz: Float = 167.2 - origin.z
+            for (i, side) in [Float(-0.45), Float(0.45)]
+                .enumerated() {
+                let board = bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        0.58, 2.3, 0.09)),
+                    material: miamiPastel(
+                        bank, index + i * 2),
+                    at: SIMD3<Float>(
+                        lx + side, 1.05, lz),
+                    name: "miamiSurfboard")
+                board.orientation = simd_quatf(
+                    angle: -0.28,
+                    axis: SIMD3<Float>(1, 0, 0))
+                holder.addChild(board)
+                let stripe = bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        0.58, 0.3, 0.10)),
+                    material: bank.lanePaint,
+                    at: SIMD3<Float>(
+                        lx + side, 1.55, lz - 0.14),
+                    name: "miamiSurfboardStripe")
+                stripe.orientation = simd_quatf(
+                    angle: -0.28,
+                    axis: SIMD3<Float>(1, 0, 0))
+                holder.addChild(stripe)
+            }
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(
+                    1.6, 0.08, 0.08)),
+                material: bank.metal,
+                at: SIMD3<Float>(lx, 0.55, lz + 0.28),
+                name: "miamiSurfboardRack"))
+            registerBox(
+                holder: holder,
+                worldCentre: SIMD2<Float>(cx, 167.2),
+                width: 1.6, depth: 0.7)
+        }
+    }
+
+    /// Skyline silhouette towers just inside the far
+    /// east and west edges, flanking the boulevard
+    /// vista and clear of the ferris wheel, so the
+    /// strip ends in a Brickell wall instead of open
+    /// ground. Glass body, two lit window bands and
+    /// a crown slab; footprint registered to match.
+    private static func addMiamiSkyline(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank
+    ) {
+        let heightScale = min(1.6, max(0.6, Float(
+            VelvetPackStore.number(
+                "miami.skylineHeightScale", 1))))
+        let towers: [(x: Float, z: Float, h: Float)] = [
+            (x: 246, z: -52, h: 44),
+            (x: 246, z: 76, h: 34),
+            (x: -246, z: -52, h: 38),
+            (x: -246, z: 76, h: 46)
+        ]
+        for tower in towers {
+            guard contains(origin: origin,
+                           x: tower.x, z: tower.z)
+            else { continue }
+            let h = tower.h * heightScale
+            let lx = tower.x - origin.x
+            let lz = tower.z - origin.z
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(16, h, 16)),
+                material: bank.facadeGlass,
+                at: SIMD3<Float>(lx, h * 0.5, lz),
+                name: "miamiSkylineTower"))
+            for bandY in [h * 0.38, h * 0.72] {
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(
+                        16.2, 1.1, 16.2)),
+                    material: bank.windowGlow,
+                    at: SIMD3<Float>(lx, bandY, lz),
+                    name: "miamiSkylineWindowBand"))
+            }
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(10, 2.2, 10)),
+                material: bank.facadeCool,
+                at: SIMD3<Float>(lx, h + 1.1, lz),
+                name: "miamiSkylineCrown"))
+            registerBox(
+                holder: holder,
+                worldCentre: SIMD2<Float>(
+                    tower.x, tower.z),
+                width: 16, depth: 16)
+        }
+    }
+
+    /// Warm uplight discs at palm bases on the strip
+    /// rows and the beach promenade, following the
+    /// same lattices addFurniture and addBeachfront
+    /// plant on. Flat discs, no collider; the palm
+    /// itself already registered its trunk.
+    private static func addMiamiPalmUplights(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank
+    ) {
+        let discMaterial = miamiGlow(
+            bank.lampGlow,
+            Float(VelvetPackStore.number(
+                "miami.palmUplightGlow", 0.9)))
+        let radius = min(1.6, max(0.4, Float(
+            VelvetPackStore.number(
+                "miami.palmUplightRadius", 0.85))))
+        func disc(_ wx: Float, _ wz: Float) {
+            guard contains(origin: origin, x: wx, z: wz)
+            else { return }
+            holder.addChild(bank.entity(
+                mesh: bank.cylinder(
+                    height: 0.03, radius: radius),
+                material: discMaterial,
+                at: SIMD3<Float>(
+                    wx - origin.x, 0.055, wz - origin.z),
+                name: "miamiPalmUplight"))
+        }
+        // Strip rows: mirror the furniture lattice and
+        // its every-other-column lamp rhythm.
+        let step = max(1, Float(VelvetPackStore.number(
+            "venue.furnitureSpacing", 11))
+            / max(Float(VelvetPackStore.number(
+                "district.street.propDensity", 1)), 0.05))
+        var x = origin.x + 6
+        while x < origin.x + CityMap.chunkSize {
+            if !isNearCrossStreet(x, margin: 11.2),
+               abs(x) > 13,
+               abs(Int(x)) % 22 < 11 {
+                disc(x + 3, 2.8)
+                disc(x + 4, 18.8)
+            }
+            x += step
+        }
+        // Beach promenade palms.
+        var bx = origin.x + 12
+        while bx < origin.x + CityMap.chunkSize {
+            if !isNearCrossStreet(bx, margin: 11) {
+                disc(bx, 166)
+            }
+            bx += 18
+        }
+    }
 
     // MARK: - Placed-asset collision
 
