@@ -339,7 +339,7 @@ final class GameViewModel: NSObject, ObservableObject {
     /// FPS and memory readout. Off by default so the
     /// top-right corner stays clear on the phone.
     @Published var showDebugHUD: Bool =
-        UserDefaults.standard.bool(forKey: "velvetclub.debugHUD")
+        UserDefaults.standard.bool(forKey: "velvetclub.debugHUD"); @Published var graphicsQuality: GraphicsQualityConfig = GraphicsQualityStore.load(); var frameTimeMs: Double { framesPerSecond > 0 ? 1000.0 / Double(framesPerSecond) : 0 }; func applyGraphicsPreset(_ preset: GraphicsQualityConfig) { graphicsQuality = preset; GraphicsQualityStore.save(preset) }
 
     var venueDisplayName: String { currentVenue.displayName }
     var hudLocationName: String {
@@ -3371,7 +3371,7 @@ extension GameViewModel {
     func toggleDebugHUD() {
         showDebugHUD.toggle()
         UserDefaults.standard.set(
-            showDebugHUD, forKey: "velvetclub.debugHUD")
+            showDebugHUD, forKey: "velvetclub.debugHUD"); @Published var graphicsQuality: GraphicsQualityConfig = GraphicsQualityStore.load(); var frameTimeMs: Double { framesPerSecond > 0 ? 1000.0 / Double(framesPerSecond) : 0 }; func applyGraphicsPreset(_ preset: GraphicsQualityConfig) { graphicsQuality = preset; GraphicsQualityStore.save(preset) }
     }
 
     /// Fade the 3D view to black before a place change.
