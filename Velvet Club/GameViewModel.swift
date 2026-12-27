@@ -302,6 +302,9 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var ownedDecorIDs: Set<String> = ApartmentDecorStore.loadOwned()
     @Published var placedDecorIDs: Set<String> = ApartmentDecorStore.loadPlaced()
     @Published var cityToast: String = ""
+    /// Bumps when a pack applies so SwiftUI HUD reads
+    /// fresh server text, colours and visibility.
+    @Published var packRevision: Int = 0
     @Published var delivery: DeliveryRun = DeliveryRun()
     private var simsNeedsAccum: Float = 0
     private var flirtyUntil: Float = -1
@@ -484,6 +487,10 @@ final class GameViewModel: NSObject, ObservableObject {
     /// spawn, because the prototypes they would clone from
     /// are gone and the catalog now lists pack assets.
     func applyDownloadedPack() {
+        packRevision += 1
+        if let root = sceneRoot {
+            applyServerScene(root: root)
+        }
         applyRuleActions(trigger: "packApplied")
         AssetLoader.purgeAll()
         CityAssetCatalog.shared.refresh()
@@ -494,6 +501,48 @@ final class GameViewModel: NSObject, ObservableObject {
         duskIBLApplied = false
         if let root = sceneRoot {
             applyDuskIBL(to: root)
+        }
+    }
+
+    /// Rebuild the server scene for the current venue
+    /// and run the ops only the view model owns.
+    func applyServerScene(root: Entity) {
+        let deferred = ServerSceneDSL.apply(
+            root: root, venue: currentVenue.rawValue)
+        for op in deferred {
+            switch op.op {
+            case "toast":
+                if let text = op.text, !text.isEmpty {
+                    showCityToast(text)
+                }
+            case "quest":
+                if let id = op.key ?? op.target {
+                    advanceQuest(
+                        id: id,
+                        by: max(1, Int(op.value ?? 1)))
+                }
+            case "coins":
+                coins = max(0, coins + Int(op.value ?? 0))
+            case "gems":
+                gems = max(0, gems + Int(op.value ?? 0))
+                persistPackEconomy()
+            case "xp":
+                xp = max(0, xp + Int(op.value ?? 0))
+                persistPackEconomy()
+            case "sound":
+                if let name = op.key ?? op.target ?? op.text {
+                    cityAudio.playNamed(name)
+                }
+            case "venueTravel", "travel":
+                if let raw = op.key ?? op.target,
+                   let venue = Venue(rawValue: raw) {
+                    Task { @MainActor in
+                        self.switchVenueFromMenu(venue)
+                    }
+                }
+            default:
+                break
+            }
         }
     }
 
@@ -592,6 +641,47 @@ final class GameViewModel: NSObject, ObservableObject {
             case "quest":
                 advanceQuest(id: action.key,
                              by: max(1, Int(action.value.rounded())))
+            case "scene", "spawn", "remove", "hide", "show",
+                 "material", "transform":
+                // Re-run the server scene; the pack ops
+                // describe what spawns or changes.
+                if let root = sceneRoot {
+                    applyServerScene(root: root)
+                }
+            case "setNumber", "camera", "traffic", "npc",
+                 "weather":
+                let prefix = action.type == "setNumber"
+                    ? "" : action.type + "."
+                let key = action.key.hasPrefix(prefix)
+                    ? action.key : prefix + action.key
+                VelvetPackStore.setRuntimeNumber(
+                    key, action.value)
+                packRevision += 1
+            case "hour":
+                VelvetPackStore.setRuntimeNumber(
+                    "sky.preferredHour", action.value)
+                VelvetPackStore.setRuntimeNumber(
+                    "clock.hourOverride", action.value)
+            case "sound":
+                cityAudio.playNamed(
+                    action.text ?? action.key)
+            case "venue", "venueTravel", "travel":
+                if let venue = Venue(
+                    rawValue: action.text ?? action.key) {
+                    Task { @MainActor in
+                        self.switchVenueFromMenu(venue)
+                    }
+                }
+            case "ui":
+                if !action.key.isEmpty {
+                    VelvetPackStore.setRuntimeFlag(
+                        action.key, action.value != 0)
+                    packRevision += 1
+                }
+            case "toast":
+                if let text = action.text, !text.isEmpty {
+                    showCityToast(text)
+                }
             default:
                 break
             }
@@ -1123,11 +1213,12 @@ final class GameViewModel: NSObject, ObservableObject {
         cameraComponent.fieldOfViewOrientation = .vertical
         cameraComponent.fieldOfViewInDegrees =
             CityCamera.fovDegrees
-        cameraComponent.near = 0.1
-        cameraComponent.far = 920
+        cameraComponent.near = Float(VelvetPackStore.number("camera.near", 0.1))
+        cameraComponent.far = Float(VelvetPackStore.number("camera.far", 920))
         cameraEntity.components.set(cameraComponent)
         root.addChild(cameraEntity)
         camera = cameraEntity
+        applyServerScene(root: root)
 
         applyVenueVisibility()
         updateCamera()
@@ -2436,6 +2527,7 @@ final class GameViewModel: NSObject, ObservableObject {
                          walkSpeed: walkSpeed,
                          driving: isDriving)
         RooftopFire.update(elapsed: elapsed, venue: currentVenue)
+        ServerSceneDSL.tick(dt: dt)
         if currentVenue == .street { GerstnerWater.update(time: elapsed) }
         updateSimsNeeds(dt: dt)
         if elapsed >= nextRuleTickAt {
@@ -3430,6 +3522,7 @@ extension GameViewModel {
                     venueLights, layout: currentLayout)
             }
             applyVenueVisibility()
+            applyServerScene(root: root)
             syncApartmentDecorVisibility(for: venue)
             teleportPlayer(to: spawn, yaw: spawnYaw)
             loadVenueNPCVisuals(for: venue)

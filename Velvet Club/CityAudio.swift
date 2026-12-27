@@ -624,6 +624,19 @@ final class CityAudio: @unchecked Sendable {
         fire(pool: pool, volume: scaled, pan: 0)
     }
 
+    /// Server rule and scene sound action: play any
+    /// pack or bundled audio file by name.
+    func playNamed(_ name: String, volume: Float = 0.8) {
+        guard audioEnabled, !muted, !backgrounded,
+              !name.isEmpty else { return }
+        let track = VelvetPackStore.config.sounds[name] ?? name
+        guard let player = Self.oneShotPlayer(named: track)
+        else { return }
+        player.volume = Self.clamp(
+            volume * masterVolume * sfxVolume, 0, 1)
+        player.play()
+    }
+
     private func silenceOneShots() {
         let pools = [honkNearPool, honkFarPool, passNearPool,
                      passFarPool, footPool, cheerPool, jetPool]

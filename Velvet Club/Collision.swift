@@ -385,6 +385,36 @@ enum CityColliderRegistry {
         byOwner.removeAll()
     }
 
+    /// Server scene DSL: drop colliders centred within
+    /// radius of a point, so removing a visible prop can
+    /// also remove its footprint instead of leaving an
+    /// invisible wall. Returns how many were dropped.
+    @discardableResult
+    static func removeNear(_ point: SIMD3<Float>,
+                           radius: Float) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        var removed = 0
+        for owner in Array(byOwner.keys) {
+            let kept = (byOwner[owner] ?? []).filter { collider in
+                let centre: SIMD2<Float>
+                switch collider {
+                case let .box(minX, maxX, minZ, maxZ):
+                    centre = SIMD2<Float>((minX + maxX) * 0.5,
+                                          (minZ + maxZ) * 0.5)
+                case let .circle(x, z, _):
+                    centre = SIMD2<Float>(x, z)
+                }
+                let drop = simd_distance(
+                    centre, SIMD2<Float>(point.x, point.z)) <= radius
+                if drop { removed += 1 }
+                return !drop
+            }
+            byOwner[owner] = kept.isEmpty ? nil : kept
+        }
+        return removed
+    }
+
     static var count: Int {
         lock.lock()
         defer { lock.unlock() }

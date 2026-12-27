@@ -9,6 +9,30 @@
 import SwiftUI
 import simd
 
+
+/// Generic server HUD override: any element with an id
+/// can be hidden, faded, scaled or moved from a pack
+/// uiOverrides entry, with no build. Text, icon and
+/// colour already flow through texts and uiColors.
+extension View {
+    @ViewBuilder
+    func serverUI(_ id: String) -> some View {
+        if let override = VelvetPackStore.uiOverride(id) {
+            if override.visible == false {
+                EmptyView()
+            } else {
+                self
+                    .opacity(override.opacity ?? 1)
+                    .scaleEffect(override.scale ?? 1)
+                    .offset(x: override.offsetX ?? 0,
+                            y: override.offsetY ?? 0)
+            }
+        } else {
+            self
+        }
+    }
+}
+
 struct VenueOrderSheet: View {
     @ObservedObject var viewModel: GameViewModel
     let venue: CityVenueSpot
@@ -852,15 +876,15 @@ struct EagleHUD: View {
         ZStack {
             VStack {
                 HStack(alignment: .top, spacing: 12) {
-                    leftColumn
+                    leftColumn.serverUI("hud.left")
                     Spacer()
-                    rightColumn
+                    rightColumn.serverUI("hud.right")
                 }
                 Spacer()
                 if VelvetPackStore.flag("hud.showDock", true) {
                     HStack(alignment: .bottom) {
                         Spacer()
-                        dockRow
+                        dockRow.serverUI("hud.dock")
                         Spacer()
                     }
                 }

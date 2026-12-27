@@ -141,7 +141,7 @@ import Foundation
 enum VelvetPackStore {
 
     /// Highest pack.json schema this build understands.
-    nonisolated static let supportedSchema = 4
+    nonisolated static let supportedSchema = 5
 
     /// This build's CFBundleVersion as an integer, for
     /// minBuild checks. 0 when unparseable.
@@ -516,6 +516,13 @@ enum VelvetPackStore {
             var friendshipGain: Double?
             var walkSpeed: Double?
             var spawnWeight: Double?
+            var homePosition: [Float]?
+            var facingYawDeg: Float?
+            var bodyColor: [Float]?
+            var skinColor: [Float]?
+            var hairColor: [Float]?
+            var dancesOnFloor: Bool?
+            var carriesSign: Bool?
             init() {}
             init(from decoder: Decoder) throws {
                 let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -526,9 +533,18 @@ enum VelvetPackStore {
                 friendshipGain = c.velvetOptional(Double.self, forKey: .friendshipGain)
                 walkSpeed = c.velvetOptional(Double.self, forKey: .walkSpeed)
                 spawnWeight = c.velvetOptional(Double.self, forKey: .spawnWeight)
+                homePosition = c.velvetOptional([Float].self, forKey: .homePosition)
+                facingYawDeg = c.velvetOptional(Float.self, forKey: .facingYawDeg)
+                bodyColor = c.velvetOptional([Float].self, forKey: .bodyColor)
+                skinColor = c.velvetOptional([Float].self, forKey: .skinColor)
+                hairColor = c.velvetOptional([Float].self, forKey: .hairColor)
+                dancesOnFloor = c.velvetOptional(Bool.self, forKey: .dancesOnFloor)
+                carriesSign = c.velvetOptional(Bool.self, forKey: .carriesSign)
             }
             enum CodingKeys: String, CodingKey {
                 case name, role, venueID, lines, friendshipGain, walkSpeed, spawnWeight
+                case homePosition, facingYawDeg, bodyColor, skinColor
+                case hairColor, dancesOnFloor, carriesSign
             }
         }
 
@@ -708,6 +724,362 @@ enum VelvetPackStore {
             }
         }
 
+
+        // MARK: Scene DSL (schema 5)
+        // Generic server scene editing. This is the last
+        // build contract: after this interpreter ships, a
+        // pack changes the city itself, not only tuning.
+        // Ops spawn, remove, move, scale, rotate, hide,
+        // recolour and relight anything, add or remove
+        // colliders, and set any config key. Data only,
+        // never executable code.
+
+        struct SceneCollider: Decodable, Equatable {
+            var type: String = "circle"
+            var radius: Float?
+            var width: Float?
+            var depth: Float?
+            var offset: [Float]?
+            var enabled: Bool = true
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                type = c.velvetValue(String.self, forKey: .type, default: "circle")
+                radius = c.velvetOptional(Float.self, forKey: .radius)
+                width = c.velvetOptional(Float.self, forKey: .width)
+                depth = c.velvetOptional(Float.self, forKey: .depth)
+                offset = c.velvetOptional([Float].self, forKey: .offset)
+                enabled = c.velvetValue(Bool.self, forKey: .enabled, default: true)
+            }
+            enum CodingKeys: String, CodingKey {
+                case type, radius, width, depth, offset, enabled
+            }
+        }
+
+        struct SceneLight: Decodable, Equatable {
+            var type: String = "point"
+            var color: [Float]?
+            var colour: [Float]?
+            var intensity: Float?
+            var radius: Float?
+            var innerAngle: Float?
+            var outerAngle: Float?
+            var enabled: Bool = true
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                type = c.velvetValue(String.self, forKey: .type, default: "point")
+                color = c.velvetOptional([Float].self, forKey: .color)
+                colour = c.velvetOptional([Float].self, forKey: .colour)
+                intensity = c.velvetOptional(Float.self, forKey: .intensity)
+                radius = c.velvetOptional(Float.self, forKey: .radius)
+                innerAngle = c.velvetOptional(Float.self, forKey: .innerAngle)
+                outerAngle = c.velvetOptional(Float.self, forKey: .outerAngle)
+                enabled = c.velvetValue(Bool.self, forKey: .enabled, default: true)
+            }
+            enum CodingKeys: String, CodingKey {
+                case type, color, colour, intensity, radius
+                case innerAngle, outerAngle, enabled
+            }
+            var rgb: [Float]? { color ?? colour }
+        }
+
+        struct SceneAnimation: Decodable, Equatable {
+            var type: String = "spin"
+            var axis: [Float]?
+            var speed: Float?
+            var amplitude: Float?
+            var phase: Float?
+            var target: [Float]?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                type = c.velvetValue(String.self, forKey: .type, default: "spin")
+                axis = c.velvetOptional([Float].self, forKey: .axis)
+                speed = c.velvetOptional(Float.self, forKey: .speed)
+                amplitude = c.velvetOptional(Float.self, forKey: .amplitude)
+                phase = c.velvetOptional(Float.self, forKey: .phase)
+                target = c.velvetOptional([Float].self, forKey: .target)
+            }
+            enum CodingKeys: String, CodingKey {
+                case type, axis, speed, amplitude, phase, target
+            }
+        }
+
+        /// One scene operation. Every field optional so a
+        /// pack states only what changes. op vocabulary:
+        /// spawn, remove, hide, show, transform, move,
+        /// scale, rotate, material, light, colliderAdd,
+        /// colliderRemove, setNumber, setFlag, setText,
+        /// ui, camera, traffic, npc, venue, weather,
+        /// hour, sound, toast, quest, coins, gems, xp.
+        /// target matches an entity name exactly, or with
+        /// match=contains/prefix/suffix. venue absent or
+        /// "all" applies in every venue; otherwise the op
+        /// applies only in that venue raw value.
+        struct SceneOp: Decodable, Equatable, Identifiable {
+            var id: String = ""
+            var op: String = "spawn"
+            var target: String?
+            var match: String?
+            var venue: String?
+            var asset: String?
+            var shape: String?
+            var text: String?
+            var position: [Float]?
+            var offset: [Float]?
+            var rotationDeg: [Float]?
+            var yawDeg: Float?
+            var scale: Float?
+            var scaleXYZ: [Float]?
+            var size: [Float]?
+            var radius: Float?
+            var height: Float?
+            var color: [Float]?
+            var colour: [Float]?
+            var emissive: [Float]?
+            var emissiveIntensity: Float?
+            var opacity: Float?
+            var roughness: Float?
+            var metallic: Float?
+            var clearcoat: Float?
+            var clearcoatRoughness: Float?
+            var texture: String?
+            var normalTexture: String?
+            var materialName: String?
+            var unlit: Bool?
+            var visible: Bool?
+            var enabled: Bool = true
+            var count: Int?
+            var layout: String?
+            var spacing: Float?
+            var spacingZ: Float?
+            var columns: Int?
+            var areaRadius: Float?
+            var jitter: Float?
+            var seed: Int?
+            var key: String?
+            var value: Double?
+            var flagValue: Bool?
+            var collider: SceneCollider?
+            var light: SceneLight?
+            var animation: SceneAnimation?
+            var children: [SceneOp] = []
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = c.velvetValue(String.self, forKey: .id, default: "")
+                op = c.velvetValue(String.self, forKey: .op, default: "spawn")
+                target = c.velvetOptional(String.self, forKey: .target)
+                match = c.velvetOptional(String.self, forKey: .match)
+                venue = c.velvetOptional(String.self, forKey: .venue)
+                asset = c.velvetOptional(String.self, forKey: .asset)
+                shape = c.velvetOptional(String.self, forKey: .shape)
+                text = c.velvetOptional(String.self, forKey: .text)
+                position = c.velvetOptional([Float].self, forKey: .position)
+                offset = c.velvetOptional([Float].self, forKey: .offset)
+                rotationDeg = c.velvetOptional([Float].self, forKey: .rotationDeg)
+                yawDeg = c.velvetOptional(Float.self, forKey: .yawDeg)
+                scale = c.velvetOptional(Float.self, forKey: .scale)
+                scaleXYZ = c.velvetOptional([Float].self, forKey: .scaleXYZ)
+                size = c.velvetOptional([Float].self, forKey: .size)
+                radius = c.velvetOptional(Float.self, forKey: .radius)
+                height = c.velvetOptional(Float.self, forKey: .height)
+                color = c.velvetOptional([Float].self, forKey: .color)
+                colour = c.velvetOptional([Float].self, forKey: .colour)
+                emissive = c.velvetOptional([Float].self, forKey: .emissive)
+                emissiveIntensity = c.velvetOptional(Float.self, forKey: .emissiveIntensity)
+                opacity = c.velvetOptional(Float.self, forKey: .opacity)
+                roughness = c.velvetOptional(Float.self, forKey: .roughness)
+                metallic = c.velvetOptional(Float.self, forKey: .metallic)
+                clearcoat = c.velvetOptional(Float.self, forKey: .clearcoat)
+                clearcoatRoughness = c.velvetOptional(Float.self, forKey: .clearcoatRoughness)
+                texture = c.velvetOptional(String.self, forKey: .texture)
+                normalTexture = c.velvetOptional(String.self, forKey: .normalTexture)
+                materialName = c.velvetOptional(String.self, forKey: .materialName)
+                unlit = c.velvetOptional(Bool.self, forKey: .unlit)
+                visible = c.velvetOptional(Bool.self, forKey: .visible)
+                enabled = c.velvetValue(Bool.self, forKey: .enabled, default: true)
+                count = c.velvetOptional(Int.self, forKey: .count)
+                layout = c.velvetOptional(String.self, forKey: .layout)
+                spacing = c.velvetOptional(Float.self, forKey: .spacing)
+                spacingZ = c.velvetOptional(Float.self, forKey: .spacingZ)
+                columns = c.velvetOptional(Int.self, forKey: .columns)
+                areaRadius = c.velvetOptional(Float.self, forKey: .areaRadius)
+                jitter = c.velvetOptional(Float.self, forKey: .jitter)
+                seed = c.velvetOptional(Int.self, forKey: .seed)
+                key = c.velvetOptional(String.self, forKey: .key)
+                value = c.velvetOptional(Double.self, forKey: .value)
+                flagValue = c.velvetOptional(Bool.self, forKey: .flagValue)
+                collider = c.velvetOptional(SceneCollider.self, forKey: .collider)
+                light = c.velvetOptional(SceneLight.self, forKey: .light)
+                animation = c.velvetOptional(SceneAnimation.self, forKey: .animation)
+                children = c.velvetValue([SceneOp].self, forKey: .children, default: [])
+            }
+            enum CodingKeys: String, CodingKey {
+                case id, op, target, match, venue, asset, shape, text
+                case position, offset, rotationDeg, yawDeg, scale
+                case scaleXYZ, size, radius, height, color, colour
+                case emissive, emissiveIntensity, opacity, roughness
+                case metallic, clearcoat, clearcoatRoughness, texture
+                case normalTexture, materialName, unlit, visible, enabled
+                case count, layout, spacing, spacingZ, columns
+                case areaRadius, jitter, seed, key, value, flagValue
+                case collider, light, animation, children
+            }
+            var rgb: [Float]? { color ?? colour }
+        }
+
+        struct SceneSection: Decodable, Equatable {
+            var dslVersion: Int = 1
+            var enabled: Bool = true
+            var id: String?
+            var ops: [SceneOp] = []
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                dslVersion = c.velvetValue(Int.self, forKey: .dslVersion, default: 1)
+                enabled = c.velvetValue(Bool.self, forKey: .enabled, default: true)
+                id = c.velvetOptional(String.self, forKey: .id)
+                ops = c.velvetValue([SceneOp].self, forKey: .ops, default: [])
+                if ops.isEmpty {
+                    ops = c.velvetValue([SceneOp].self, forKey: .nodes, default: [])
+                }
+            }
+            enum CodingKeys: String, CodingKey {
+                case dslVersion, enabled, id, ops, nodes
+            }
+        }
+
+        /// Generic HUD element override by element id,
+        /// e.g. "hud.dock.map", "hud.quest", "controls.sit".
+        struct UIOverride: Decodable, Equatable {
+            var visible: Bool?
+            var text: String?
+            var icon: String?
+            var color: [Float]?
+            var colour: [Float]?
+            var opacity: Double?
+            var scale: Double?
+            var offsetX: Double?
+            var offsetY: Double?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                visible = c.velvetOptional(Bool.self, forKey: .visible)
+                text = c.velvetOptional(String.self, forKey: .text)
+                icon = c.velvetOptional(String.self, forKey: .icon)
+                color = c.velvetOptional([Float].self, forKey: .color)
+                colour = c.velvetOptional([Float].self, forKey: .colour)
+                opacity = c.velvetOptional(Double.self, forKey: .opacity)
+                scale = c.velvetOptional(Double.self, forKey: .scale)
+                offsetX = c.velvetOptional(Double.self, forKey: .offsetX)
+                offsetY = c.velvetOptional(Double.self, forKey: .offsetY)
+            }
+            enum CodingKeys: String, CodingKey {
+                case visible, text, icon, color, colour
+                case opacity, scale, offsetX, offsetY
+            }
+            var rgb: [Float]? { color ?? colour }
+        }
+
+
+        /// Server venue layout override: spawn, doors,
+        /// seats, walk areas and colliders for a venue,
+        /// so venue structure changes ship in a pack.
+        struct VenueDoorDef: Decodable, Equatable {
+            var id: String = ""
+            var position: [Float] = []
+            var destination: String = "street"
+            var spawn: [Float] = []
+            var spawnYawDeg: Float?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = c.velvetValue(String.self, forKey: .id, default: "")
+                position = c.velvetValue([Float].self, forKey: .position, default: [])
+                destination = c.velvetValue(String.self, forKey: .destination, default: "street")
+                spawn = c.velvetValue([Float].self, forKey: .spawn, default: [])
+                spawnYawDeg = c.velvetOptional(Float.self, forKey: .spawnYawDeg)
+            }
+            enum CodingKeys: String, CodingKey {
+                case id, position, destination, spawn, spawnYawDeg
+            }
+        }
+        struct VenueSeatDef: Decodable, Equatable {
+            var position: [Float] = []
+            var yawDeg: Float?
+            var seatHeight: Float?
+            var floorHeight: Float?
+            var label: String?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                position = c.velvetValue([Float].self, forKey: .position, default: [])
+                yawDeg = c.velvetOptional(Float.self, forKey: .yawDeg)
+                seatHeight = c.velvetOptional(Float.self, forKey: .seatHeight)
+                floorHeight = c.velvetOptional(Float.self, forKey: .floorHeight)
+                label = c.velvetOptional(String.self, forKey: .label)
+            }
+            enum CodingKeys: String, CodingKey {
+                case position, yawDeg, seatHeight, floorHeight, label
+            }
+        }
+        struct VenueColliderDef: Decodable, Equatable {
+            var type: String = "circle"
+            var position: [Float] = []
+            var radius: Float?
+            var width: Float?
+            var depth: Float?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                type = c.velvetValue(String.self, forKey: .type, default: "circle")
+                position = c.velvetValue([Float].self, forKey: .position, default: [])
+                radius = c.velvetOptional(Float.self, forKey: .radius)
+                width = c.velvetOptional(Float.self, forKey: .width)
+                depth = c.velvetOptional(Float.self, forKey: .depth)
+            }
+            enum CodingKeys: String, CodingKey {
+                case type, position, radius, width, depth
+            }
+        }
+        struct VenueLayoutOverride: Decodable, Equatable {
+            var spawn: [Float]?
+            var spawnYawDeg: Float?
+            var cameraDistance: Float?
+            var width: Float?
+            var depth: Float?
+            var wallHeight: Float?
+            var doors: [VenueDoorDef]?
+            var removeDoorIDs: [String] = []
+            var seats: [VenueSeatDef]?
+            var colliders: [VenueColliderDef]?
+            var extraColliders: [VenueColliderDef] = []
+            var walkAreas: [[Float]]?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                spawn = c.velvetOptional([Float].self, forKey: .spawn)
+                spawnYawDeg = c.velvetOptional(Float.self, forKey: .spawnYawDeg)
+                cameraDistance = c.velvetOptional(Float.self, forKey: .cameraDistance)
+                width = c.velvetOptional(Float.self, forKey: .width)
+                depth = c.velvetOptional(Float.self, forKey: .depth)
+                wallHeight = c.velvetOptional(Float.self, forKey: .wallHeight)
+                doors = c.velvetOptional([VenueDoorDef].self, forKey: .doors)
+                removeDoorIDs = c.velvetValue([String].self, forKey: .removeDoorIDs, default: [])
+                seats = c.velvetOptional([VenueSeatDef].self, forKey: .seats)
+                colliders = c.velvetOptional([VenueColliderDef].self, forKey: .colliders)
+                extraColliders = c.velvetValue([VenueColliderDef].self, forKey: .extraColliders, default: [])
+                walkAreas = c.velvetOptional([[Float]].self, forKey: .walkAreas)
+            }
+            enum CodingKeys: String, CodingKey {
+                case spawn, spawnYawDeg, cameraDistance, width
+                case depth, wallHeight, doors, removeDoorIDs
+                case seats, colliders, extraColliders, walkAreas
+            }
+        }
+
         struct Catalog: Decodable, Equatable {
             var additions: [String] = []
             var buildings: [String] = []
@@ -788,6 +1160,14 @@ enum VelvetPackStore {
         var animations: [String: String] = [:]
         var sounds: [String: String] = [:]
         var rules: [Rule] = []
+        var scene: SceneSection = SceneSection()
+        var sceneOps: [SceneOp] = []
+        var uiOverrides: [String: UIOverride] = [:]
+        var venueLayoutOverrides: [String: VenueLayoutOverride] = [:]
+        /// All scene ops, section first then top level.
+        var allSceneOps: [SceneOp] {
+            (scene.enabled ? scene.ops : []) + sceneOps
+        }
 
         var allCatalogAdditions: [String] {
             catalogAdditions + catalog.allAdditions
@@ -860,6 +1240,10 @@ enum VelvetPackStore {
             sounds = c.velvetValue([String: String].self, forKey: .sounds, default: [:])
             rules = c.velvetValue([Rule].self, forKey: .rules, default: [])
                 .filter { !$0.id.isEmpty && !$0.actions.isEmpty }
+            scene = c.velvetValue(SceneSection.self, forKey: .scene, default: SceneSection())
+            sceneOps = c.velvetValue([SceneOp].self, forKey: .sceneOps, default: [])
+            uiOverrides = c.velvetValue([String: UIOverride].self, forKey: .uiOverrides, default: [:])
+            venueLayoutOverrides = c.velvetValue([String: VenueLayoutOverride].self, forKey: .venueLayoutOverrides, default: [:])
         }
         enum CodingKeys: String, CodingKey {
             case id, name, version, schema, minBuild
@@ -873,7 +1257,8 @@ enum VelvetPackStore {
             case spawnTables, quests, npcOverrides, jobs
             case shopItems, carDefs, venueDefs, districtDefs
             case outfitDefs, uiColors, dialogue, animations
-            case sounds, rules
+            case sounds, rules, scene, sceneOps, uiOverrides
+            case venueLayoutOverrides
         }
     }
 
@@ -1009,16 +1394,55 @@ enum VelvetPackStore {
     // Every system reads tuning through these so a pack
     // can change it live. Defaults are the bundled values.
 
+    // Runtime overrides written by scene ops and rules.
+    // They sit above pack values so a server op can set
+    // any camera, traffic, NPC, HUD or gameplay key live
+    // without restating the whole pack. Cleared when a
+    // new pack applies, then that pack's ops rewrite them.
+    private nonisolated(unsafe) static var runtimeNumbers: [String: Double] = [:]
+    private nonisolated(unsafe) static var runtimeFlags: [String: Bool] = [:]
+    private nonisolated(unsafe) static var runtimeTexts: [String: String] = [:]
+
+    nonisolated static func setRuntimeNumber(_ key: String, _ value: Double?) {
+        configLock.lock(); defer { configLock.unlock() }
+        runtimeNumbers[key] = value.flatMap { $0.isFinite ? $0 : nil }
+    }
+    nonisolated static func setRuntimeFlag(_ key: String, _ value: Bool?) {
+        configLock.lock(); defer { configLock.unlock() }
+        runtimeFlags[key] = value
+    }
+    nonisolated static func setRuntimeText(_ key: String, _ value: String?) {
+        configLock.lock(); defer { configLock.unlock() }
+        runtimeTexts[key] = value
+    }
+    nonisolated static func clearRuntimeOverrides() {
+        configLock.lock(); defer { configLock.unlock() }
+        runtimeNumbers.removeAll()
+        runtimeFlags.removeAll()
+        runtimeTexts.removeAll()
+    }
+
     nonisolated static func flag(_ key: String, _ def: Bool) -> Bool {
-        config.flags[key] ?? def
+        configLock.lock()
+        let runtime = runtimeFlags[key]
+        configLock.unlock()
+        return runtime ?? config.flags[key] ?? def
     }
 
     nonisolated static func number(_ key: String, _ def: Double) -> Double {
+        configLock.lock()
+        let runtime = runtimeNumbers[key]
+        configLock.unlock()
+        if let runtime, runtime.isFinite { return runtime }
         guard let value = config.numbers[key], value.isFinite else { return def }
         return value
     }
 
     nonisolated static func text(_ key: String, _ def: String) -> String {
+        configLock.lock()
+        let runtime = runtimeTexts[key]
+        configLock.unlock()
+        if let runtime { return runtime }
         let language = Locale.current.language.languageCode?.identifier ?? "en"
         if let value = config.localeTexts[language]?[key] { return value }
         if let value = config.texts[key] { return value }
@@ -1046,6 +1470,10 @@ enum VelvetPackStore {
 
     nonisolated static func dialogueLines(_ key: String, _ def: [String]) -> [String] {
         config.dialogue[key] ?? config.npcOverrides[key]?.lines ?? def
+    }
+
+    nonisolated static func uiOverride(_ id: String) -> Config.UIOverride? {
+        config.uiOverrides[id]
     }
 
     private nonisolated(unsafe) static var firedOnceRules: Set<String> = []

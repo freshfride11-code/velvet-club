@@ -2767,9 +2767,12 @@ enum VenueBuilder {
                     placed.y -= b.min.y * heightBoost
                 }
             }
+            clone.name = assetName
             clone.position = placed
             clone.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
             holder.addChild(clone)
+            ServerSceneDSL.applyOverrides(
+                to: clone, venue: "street")
             if fitFootprint != nil {
                 if assetName.lowercased().contains("ferris") {
                     registerCollider(

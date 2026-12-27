@@ -893,6 +893,10 @@ final class CityChunkStreamer {
         let entity = lod == .full
             ? makeFullChunk(ix: ix, iz: iz)
             : makeShellChunk(ix: ix, iz: iz)
+        // Server removals, recolours and transforms
+        // survive restreaming.
+        ServerSceneDSL.applyOverrides(
+            to: entity, venue: "street")
         root.addChild(entity)
         records[key] = Record(lod: lod, entity: entity)
         glowCacheDirty = true
@@ -1295,9 +1299,12 @@ final class CityChunkStreamer {
                 let uniform = min(max(min(sx, sz), 0.5), 2.5)
                 clone.scale = SIMD3<Float>(repeating: uniform)
             }
+            clone.name = assetName
             clone.position = local
             clone.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
             holder.addChild(clone)
+            ServerSceneDSL.applyOverrides(
+                to: clone, venue: "street")
             for item in fallbacks {
                 item.removeFromParent()
             }

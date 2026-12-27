@@ -53,16 +53,16 @@ struct ContentView: View {
             }
             cameraDragLayer
             if VelvetPackStore.flag("hud.showHUD", true) {
-                hud
+                hud.serverUI("hud.root")
             }
             if VelvetPackStore.flag("hud.showJobBanner", true) {
-                jobBanner
+                jobBanner.serverUI("hud.jobBanner")
             }
             if VelvetPackStore.flag("hud.showToast", true) {
-                cityToastBanner
+                cityToastBanner.serverUI("hud.toast")
             }
             if VelvetPackStore.flag("controls.showControls", true) {
-                controls
+                controls.serverUI("controls.root")
             }
             if VelvetPackStore.flag("hud.showSpeechBubble", true) {
                 npcSpeechOverlay

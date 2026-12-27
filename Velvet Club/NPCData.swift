@@ -152,14 +152,22 @@ enum NPCData {
                 "npc.\(npc.id).name", override?.name ?? npc.name),
             role: VelvetPackStore.text(
                 "npc.\(npc.id).role", override?.role ?? npc.role),
-            bodyColor: npc.bodyColor,
-            skinColor: npc.skinColor,
-            hairColor: npc.hairColor,
-            homePosition: npc.homePosition,
-            facingYaw: npc.facingYaw,
+            bodyColor: colour(override?.bodyColor,
+                              fallback: npc.bodyColor),
+            skinColor: colour(override?.skinColor,
+                              fallback: npc.skinColor),
+            hairColor: colour(override?.hairColor,
+                              fallback: npc.hairColor),
+            homePosition: position(override?.homePosition,
+                                   fallback: npc.homePosition),
+            facingYaw: override?.facingYawDeg.map {
+                $0 * Float.pi / 180
+            } ?? npc.facingYaw,
             model: npc.model,
-            dancesOnFloor: npc.dancesOnFloor,
-            carriesSign: npc.carriesSign,
+            dancesOnFloor: override?.dancesOnFloor
+                ?? npc.dancesOnFloor,
+            carriesSign: override?.carriesSign
+                ?? npc.carriesSign,
             replies: VelvetPackStore.list(
                 "npc.\(npc.id).lines", lines ?? npc.replies),
             friendshipGain: max(0, VelvetPackStore.number(
@@ -168,6 +176,26 @@ enum NPCData {
             walkSpeed: walkKey >= 0
                 ? walkKey : override?.walkSpeed,
             venueID: venueText.isEmpty ? nil : venueText)
+    }
+
+    private static func colour(
+        _ rgb: [Float]?, fallback: UIColor) -> UIColor {
+        guard let rgb, rgb.count >= 3 else { return fallback }
+        return UIColor(
+            red: CGFloat(min(1, max(0, rgb[0]))),
+            green: CGFloat(min(1, max(0, rgb[1]))),
+            blue: CGFloat(min(1, max(0, rgb[2]))),
+            alpha: 1)
+    }
+
+    private static func position(
+        _ values: [Float]?,
+        fallback: SIMD3<Float>) -> SIMD3<Float> {
+        guard let values else { return fallback }
+        return SIMD3<Float>(
+            values.count > 0 ? values[0] : fallback.x,
+            values.count > 1 ? values[1] : fallback.y,
+            values.count > 2 ? values[2] : fallback.z)
     }
 
     static func stageLabel(forScore score: Int) -> String {

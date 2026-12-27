@@ -106,13 +106,14 @@ enum VenueLayout {
         let id: String
         let position: SIMD3<Float>
         let destination: Venue
-        let spawn: SIMD3<Float>
-        let spawnYaw: Float
+        var spawn: SIMD3<Float>
+        var spawnYaw: Float
 
         var promptLabel: String {
             destination == .street
-                ? "Exit to Street"
-                : "Enter \(destination.shortName)"
+                ? VelvetPackStore.text(
+                    "text.door.exitStreet", "Exit to Street")
+                : "\(VelvetPackStore.text("text.door.enterPrefix", "Enter")) \(destination.shortName)"
         }
     }
 
@@ -129,10 +130,10 @@ enum VenueLayout {
     }
 
     struct Layout {
-        let venue: Venue
-        let width: Float
-        let depth: Float
-        let wallHeight: Float
+        var venue: Venue
+        var width: Float
+        var depth: Float
+        var wallHeight: Float
         let spawn: SIMD3<Float>
         let spawnYaw: Float
         let cameraMinX: Float
@@ -141,12 +142,12 @@ enum VenueLayout {
         let cameraMaxZ: Float
         let cameraMinY: Float
         let cameraMaxY: Float
-        let cameraDistance: Float
-        let areas: [WalkArea]
-        let colliders: [Collider]
+        var cameraDistance: Float
+        var areas: [WalkArea]
+        var colliders: [Collider]
         let groundZones: [GroundZone]
-        let seats: [Seat]
-        let doors: [Door]
+        var seats: [Seat]
+        var doors: [Door]
         let npcPlacements: [NPCPlacement]
 
         var showsClubCrowdAndEffects: Bool { venue == .club }
@@ -260,17 +261,109 @@ enum VenueLayout {
     }
 
     static func layout(for venue: Venue) -> Layout {
+        var layout: Layout
         switch venue {
-        case .club: return club
-        case .street: return street
-        case .rooftop: return rooftop
-        case .boutique: return boutique
-        case .apartment: return apartment
-        case .chapel: return chapel
-        case .cinema, .casino, .arena: return club
-        case .hotel, .mall, .gym, .museum, .spa: return boutique
-        default: return apartment
+        case .club: layout = club
+        case .street: layout = street
+        case .rooftop: layout = rooftop
+        case .boutique: layout = boutique
+        case .apartment: layout = apartment
+        case .chapel: layout = chapel
+        case .cinema, .casino, .arena: layout = club
+        case .hotel, .mall, .gym, .museum, .spa: layout = boutique
+        default: layout = apartment
         }
+        layout.venue = venue
+        // Server venue structure: a pack moves spawns,
+        // doors, seats, walk areas and colliders with
+        // no build. Present fields replace, absent
+        // fields keep the shipped layout.
+        guard let override = VelvetPackStore.config
+            .venueLayoutOverrides[venue.rawValue]
+        else { return layout }
+        func vec(_ values: [Float]?,
+                 fallback: SIMD3<Float>) -> SIMD3<Float> {
+            guard let values else { return fallback }
+            return SIMD3<Float>(
+                values.count > 0 ? values[0] : fallback.x,
+                values.count > 1 ? values[1] : fallback.y,
+                values.count > 2 ? values[2] : fallback.z)
+        }
+        layout.spawn = vec(override.spawn,
+                           fallback: layout.spawn)
+        if let yaw = override.spawnYawDeg {
+            layout.spawnYaw = yaw * Float.pi / 180
+        }
+        if let value = override.cameraDistance {
+            layout.cameraDistance = value
+        }
+        if let value = override.width { layout.width = value }
+        if let value = override.depth { layout.depth = value }
+        if let value = override.wallHeight {
+            layout.wallHeight = value
+        }
+        if let doors = override.doors {
+            layout.doors = doors.compactMap { door in
+                guard let destination = Venue(
+                    rawValue: door.destination)
+                else { return nil }
+                return Door(
+                    id: door.id,
+                    position: vec(door.position,
+                                  fallback: .zero),
+                    destination: destination,
+                    spawn: vec(door.spawn,
+                               fallback: layout.spawn),
+                    spawnYaw: (door.spawnYawDeg ?? 0)
+                        * Float.pi / 180)
+            }
+        }
+        if !override.removeDoorIDs.isEmpty {
+            layout.doors.removeAll {
+                override.removeDoorIDs.contains($0.id)
+            }
+        }
+        if let seats = override.seats {
+            layout.seats = seats.map { seat in
+                let position = vec(seat.position,
+                                   fallback: .zero)
+                return Seat(
+                    position.x, position.z,
+                    yaw: (seat.yawDeg ?? 0) * Float.pi / 180,
+                    seatHeight: seat.seatHeight ?? 0.48,
+                    floorHeight: seat.floorHeight ?? 0,
+                    label: seat.label ?? "Seat")
+            }
+        }
+        func collider(
+            _ def: VelvetPackStore.Config.VenueColliderDef)
+            -> Collider {
+            let position = vec(def.position, fallback: .zero)
+            if def.type == "box" {
+                let width = def.width ?? 1
+                let depth = def.depth ?? width
+                return .box(
+                    minX: position.x - width * 0.5,
+                    maxX: position.x + width * 0.5,
+                    minZ: position.z - depth * 0.5,
+                    maxZ: position.z + depth * 0.5)
+            }
+            return .circle(x: position.x, z: position.z,
+                           radius: def.radius ?? 0.5)
+        }
+        if let colliders = override.colliders {
+            layout.colliders = colliders.map(collider)
+        }
+        layout.colliders += override.extraColliders
+            .map(collider)
+        if let areas = override.walkAreas {
+            layout.areas = areas.compactMap { area in
+                guard area.count >= 4 else { return nil }
+                return WalkArea(minX: area[0], maxX: area[1],
+                                minZ: area[2], maxZ: area[3])
+            }
+        }
+        return layout
     }
 
     /// Camera boom on the street uses placed-object
