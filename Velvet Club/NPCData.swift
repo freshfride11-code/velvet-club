@@ -23,6 +23,15 @@ struct NPC: Identifiable {
     let dancesOnFloor: Bool
     let carriesSign: Bool
     let replies: [String]
+    /// Bond points multiplier from a pack override, 1
+    /// when the pack says nothing.
+    var friendshipGain: Double = 1
+    /// Pack walk speed in m/s, nil keeps the venue pace.
+    var walkSpeed: Double? = nil
+    /// Pack venue id, recorded only. Placement still
+    /// comes from the venue layout, so this never moves
+    /// an NPC on its own.
+    var venueID: String? = nil
 }
 
 /// Rocketbox NPC models. Raw values are the asset file stems:
@@ -33,7 +42,7 @@ enum NPCModel: String, CaseIterable {
 }
 
 enum NPCData {
-    static let all: [NPC] = [
+    private static let baseAll: [NPC] = [
         NPC(id: "maya", name: "Maya", role: "Regular on the dance floor",
             bodyColor: UIColor(red: 0.85, green: 0.20, blue: 0.45, alpha: 1),
             skinColor: UIColor(red: 0.55, green: 0.36, blue: 0.24, alpha: 1),
@@ -102,8 +111,75 @@ enum NPCData {
             ])
     ]
 
+    /// Club cast with pack overrides applied. Cached by
+    /// pack generation because the frame loop reads this
+    /// every step.
+    @MainActor
+    static var all: [NPC] {
+        if cachedGeneration == VelvetPackStore.generation,
+           let cachedAll {
+            return cachedAll
+        }
+        let resolved = baseAll.map(applyingOverride)
+        cachedGeneration = VelvetPackStore.generation
+        cachedAll = resolved
+        return resolved
+    }
+
+    @MainActor
+    private static var cachedGeneration = -1
+    @MainActor
+    private static var cachedAll: [NPC]?
+
+    /// One NPC with its pack override and dotted keys
+    /// applied: npc.<id>.name, .role, .lines,
+    /// .friendshipGain, .walkSpeed, .venueID. Colours,
+    /// model, home position and sign or dance behaviour
+    /// stay bundled; a pack cannot move or recast anyone.
+    @MainActor
+    static func applyingOverride(_ npc: NPC) -> NPC {
+        let override = VelvetPackStore.config
+            .npcOverrides[npc.id]
+        let lines = override.flatMap {
+            $0.lines.isEmpty ? nil : $0.lines
+        }
+        let walkKey = VelvetPackStore.number(
+            "npc.\(npc.id).walkSpeed", -1)
+        let venueText = VelvetPackStore.text(
+            "npc.\(npc.id).venueID", override?.venueID ?? "")
+        return NPC(
+            id: npc.id,
+            name: VelvetPackStore.text(
+                "npc.\(npc.id).name", override?.name ?? npc.name),
+            role: VelvetPackStore.text(
+                "npc.\(npc.id).role", override?.role ?? npc.role),
+            bodyColor: npc.bodyColor,
+            skinColor: npc.skinColor,
+            hairColor: npc.hairColor,
+            homePosition: npc.homePosition,
+            facingYaw: npc.facingYaw,
+            model: npc.model,
+            dancesOnFloor: npc.dancesOnFloor,
+            carriesSign: npc.carriesSign,
+            replies: VelvetPackStore.list(
+                "npc.\(npc.id).lines", lines ?? npc.replies),
+            friendshipGain: max(0, VelvetPackStore.number(
+                "npc.\(npc.id).friendshipGain",
+                override?.friendshipGain ?? 1)),
+            walkSpeed: walkKey >= 0
+                ? walkKey : override?.walkSpeed,
+            venueID: venueText.isEmpty ? nil : venueText)
+    }
+
+    @MainActor
     static func stageLabel(forScore score: Int) -> String {
-        score >= 30 ? "Friend" : "Stranger"
+        let threshold = Int(VelvetPackStore.number(
+            "relationship.friendThreshold", 30))
+        return score >= threshold
+            ? VelvetPackStore.text(
+                "relationship.stage.friend", "Friend")
+            : VelvetPackStore.text(
+                "relationship.stage.stranger", "Stranger")
     }
 
     // MARK: - Phase 2 venue cast
@@ -114,7 +190,7 @@ enum NPCData {
     // NPCs never enter the club and the club six never
     // leave it, so club brains are untouched.
 
-    static let streetWalkerA = NPC(
+    private static let baseStreetWalkerA = NPC(
         id: "mina", name: "Mina", role: "Walking Velvet Street",
         bodyColor: UIColor(red: 0.90, green: 0.30, blue: 0.25, alpha: 1),
         skinColor: UIColor(red: 0.62, green: 0.42, blue: 0.28, alpha: 1),
@@ -127,7 +203,7 @@ enum NPCData {
             "You look new here. Start with the club, end wherever the night takes you."
         ])
 
-    static let streetWalkerB = NPC(
+    private static let baseStreetWalkerB = NPC(
         id: "theo", name: "Theo", role: "Walking Velvet Street",
         bodyColor: UIColor(red: 0.20, green: 0.35, blue: 0.70, alpha: 1),
         skinColor: UIColor(red: 0.85, green: 0.62, blue: 0.45, alpha: 1),
@@ -140,7 +216,7 @@ enum NPCData {
             "The chapel at the end of the block is quieter than you would think."
         ])
 
-    static let streetWalkerC = NPC(
+    private static let baseStreetWalkerC = NPC(
         id: "camille", name: "Camille", role: "Shopping Velvet Mall",
         bodyColor: UIColor(red: 0.85, green: 0.65, blue: 0.25, alpha: 1),
         skinColor: UIColor(red: 0.56, green: 0.36, blue: 0.22, alpha: 1),
@@ -153,7 +229,7 @@ enum NPCData {
             "Grab a coffee at Sunset Cafe if you head north."
         ])
 
-    static let streetWalkerD = NPC(
+    private static let baseStreetWalkerD = NPC(
         id: "devon", name: "Devon", role: "Checking out Auto Luxe",
         bodyColor: UIColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1),
         skinColor: UIColor(red: 0.44, green: 0.28, blue: 0.18, alpha: 1),
@@ -166,7 +242,7 @@ enum NPCData {
             "Auto Luxe has the best exotics on this side of town."
         ])
 
-    static let streetWalkerE = NPC(
+    private static let baseStreetWalkerE = NPC(
         id: "chloe", name: "Chloe", role: "Walking South Promenade",
         bodyColor: UIColor(red: 0.78, green: 0.28, blue: 0.52, alpha: 1),
         skinColor: UIColor(red: 0.90, green: 0.74, blue: 0.62, alpha: 1),
@@ -179,7 +255,7 @@ enum NPCData {
             "Watch the supercars cruising down Velvet Strip."
         ])
 
-    static let streetWalkerF = NPC(
+    private static let baseStreetWalkerF = NPC(
         id: "darius", name: "Darius", role: "Heading to Palms Plaza",
         bodyColor: UIColor(red: 0.22, green: 0.48, blue: 0.44, alpha: 1),
         skinColor: UIColor(red: 0.68, green: 0.48, blue: 0.34, alpha: 1),
@@ -192,7 +268,7 @@ enum NPCData {
             "See you at the beach pier later."
         ])
 
-    static let rooftopLoungerA = NPC(
+    private static let baseRooftopLoungerA = NPC(
         id: "nova", name: "Nova", role: "Skyline Rooftop DJ",
         bodyColor: UIColor(red: 0.15, green: 0.70, blue: 0.55, alpha: 1),
         skinColor: UIColor(red: 0.92, green: 0.72, blue: 0.55, alpha: 1),
@@ -205,7 +281,7 @@ enum NPCData {
             "Stay for the last track. The skyline does the rest."
         ])
 
-    static let rooftopLoungerB = NPC(
+    private static let baseRooftopLoungerB = NPC(
         id: "kai", name: "Kai", role: "Near the rooftop cabanas",
         bodyColor: UIColor(red: 0.95, green: 0.60, blue: 0.15, alpha: 1),
         skinColor: UIColor(red: 0.45, green: 0.30, blue: 0.20, alpha: 1),
@@ -218,7 +294,7 @@ enum NPCData {
             "Grab a daybed before someone else claims it."
         ])
 
-    static let boutiqueShopper = NPC(
+    private static let baseBoutiqueShopper = NPC(
         id: "priya", name: "Priya", role: "Shopping at Drip District",
         bodyColor: UIColor(red: 0.85, green: 0.65, blue: 0.10, alpha: 1),
         skinColor: UIColor(red: 0.58, green: 0.38, blue: 0.25, alpha: 1),
@@ -231,7 +307,7 @@ enum NPCData {
             "If you are going to the club after, dress like you mean it."
         ])
 
-    static let boutiqueStaff = NPC(
+    private static let baseBoutiqueStaff = NPC(
         id: "zara", name: "Zara", role: "Drip District stylist",
         bodyColor: UIColor(red: 0.25, green: 0.25, blue: 0.30, alpha: 1),
         skinColor: UIColor(red: 0.96, green: 0.78, blue: 0.62, alpha: 1),
@@ -244,7 +320,7 @@ enum NPCData {
             "Checkout is right here when you are ready."
         ])
 
-    static let apartmentResident = NPC(
+    private static let baseApartmentResident = NPC(
         id: "ren", name: "Ren", role: "Lives at The Residence",
         bodyColor: UIColor(red: 0.45, green: 0.55, blue: 0.85, alpha: 1),
         skinColor: UIColor(red: 0.88, green: 0.66, blue: 0.50, alpha: 1),
@@ -257,7 +333,7 @@ enum NPCData {
             "The window view at night is the whole reason I took this place."
         ])
 
-    static let chapelPartnerA = NPC(
+    private static let baseChapelPartnerA = NPC(
         id: "amara", name: "Amara", role: "At the chapel altar",
         bodyColor: UIColor(red: 0.95, green: 0.92, blue: 0.88, alpha: 1),
         skinColor: UIColor(red: 0.50, green: 0.33, blue: 0.22, alpha: 1),
@@ -270,7 +346,7 @@ enum NPCData {
             "Take a seat in a pew if you are staying."
         ])
 
-    static let chapelPartnerB = NPC(
+    private static let baseChapelPartnerB = NPC(
         id: "elias", name: "Elias", role: "At the chapel altar",
         bodyColor: UIColor(red: 0.12, green: 0.14, blue: 0.25, alpha: 1),
         skinColor: UIColor(red: 0.78, green: 0.56, blue: 0.40, alpha: 1),
@@ -283,7 +359,7 @@ enum NPCData {
             "Thanks for being here. It means a lot."
         ])
 
-    static let chapelOfficiant = NPC(
+    private static let baseChapelOfficiant = NPC(
         id: "pastor_eli", name: "Pastor Eli", role: "Chapel officiant",
         bodyColor: UIColor(red: 0.30, green: 0.20, blue: 0.45, alpha: 1),
         skinColor: UIColor(red: 0.65, green: 0.45, blue: 0.32, alpha: 1),
@@ -296,15 +372,90 @@ enum NPCData {
             "Sit anywhere. The aisle seats go first."
         ])
 
+    // Venue cast with pack overrides applied, same
+    // names and types the layouts already read.
+    @MainActor
+    static var streetWalkerA: NPC {
+        applyingOverride(baseStreetWalkerA)
+    }
+
+    @MainActor
+    static var streetWalkerB: NPC {
+        applyingOverride(baseStreetWalkerB)
+    }
+
+    @MainActor
+    static var streetWalkerC: NPC {
+        applyingOverride(baseStreetWalkerC)
+    }
+
+    @MainActor
+    static var streetWalkerD: NPC {
+        applyingOverride(baseStreetWalkerD)
+    }
+
+    @MainActor
+    static var streetWalkerE: NPC {
+        applyingOverride(baseStreetWalkerE)
+    }
+
+    @MainActor
+    static var streetWalkerF: NPC {
+        applyingOverride(baseStreetWalkerF)
+    }
+
+    @MainActor
+    static var rooftopLoungerA: NPC {
+        applyingOverride(baseRooftopLoungerA)
+    }
+
+    @MainActor
+    static var rooftopLoungerB: NPC {
+        applyingOverride(baseRooftopLoungerB)
+    }
+
+    @MainActor
+    static var boutiqueShopper: NPC {
+        applyingOverride(baseBoutiqueShopper)
+    }
+
+    @MainActor
+    static var boutiqueStaff: NPC {
+        applyingOverride(baseBoutiqueStaff)
+    }
+
+    @MainActor
+    static var apartmentResident: NPC {
+        applyingOverride(baseApartmentResident)
+    }
+
+    @MainActor
+    static var chapelPartnerA: NPC {
+        applyingOverride(baseChapelPartnerA)
+    }
+
+    @MainActor
+    static var chapelPartnerB: NPC {
+        applyingOverride(baseChapelPartnerB)
+    }
+
+    @MainActor
+    static var chapelOfficiant: NPC {
+        applyingOverride(baseChapelOfficiant)
+    }
+
     /// Every venue NPC, for relationship score loading.
-    static let venueAll: [NPC] = [
-        streetWalkerA, streetWalkerB, streetWalkerC,
-        streetWalkerD, streetWalkerE, streetWalkerF,
-        rooftopLoungerA, rooftopLoungerB,
-        boutiqueShopper, boutiqueStaff,
-        apartmentResident,
-        chapelPartnerA, chapelPartnerB, chapelOfficiant
-    ]
+    @MainActor
+    static var venueAll: [NPC] {
+        [
+            streetWalkerA, streetWalkerB, streetWalkerC,
+            streetWalkerD, streetWalkerE, streetWalkerF,
+            rooftopLoungerA, rooftopLoungerB,
+            boutiqueShopper, boutiqueStaff,
+            apartmentResident,
+            chapelPartnerA, chapelPartnerB, chapelOfficiant
+        ]
+    }
 }
 
 struct ChatMessage: Identifiable {
@@ -320,6 +471,7 @@ enum RelationshipStore {
         "relationship.\(npcID)"
     }
 
+    @MainActor
     static func loadAll() -> [String: Int] {
         var scores: [String: Int] = [:]
         for npc in NPCData.all + NPCData.venueAll {

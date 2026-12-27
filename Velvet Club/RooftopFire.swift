@@ -74,7 +74,7 @@ enum RooftopFire {
         for (index, light) in lights.enumerated() {
             let wobble = sin(elapsed * (11.0 + Float(index) * 1.7))
                 + 0.45 * sin(elapsed * (23.0 + Float(index)))
-            let intensity = 1400 + wobble * 380
+            let intensity = Float(VelvetPackStore.number("effects.fireIntensity", 1400)) + wobble * Float(VelvetPackStore.number("effects.fireFlicker", 380))
             let bucket = Int((intensity / 40).rounded())
             guard lastIntensityBucket[index] != bucket else { continue }
             lastIntensityBucket[index] = bucket
@@ -108,7 +108,7 @@ enum RooftopFire {
         particles.speed = 0.42
         let ember = DeviceProfile.budget.emberScale
             * PerformanceGovernor.shared.effectsScale
-        particles.mainEmitter.birthRate = 70 * ember
+        particles.mainEmitter.birthRate = Float(VelvetPackStore.number("effects.flameBirthRate", 70)) * ember
         particles.mainEmitter.lifeSpan = 0.72
         particles.mainEmitter.lifeSpanVariation = 0.18
         particles.mainEmitter.birthRateVariation = 12 * ember
@@ -142,7 +142,7 @@ enum RooftopFire {
         particles.speed = 0.28
         let ember = DeviceProfile.budget.emberScale
             * PerformanceGovernor.shared.effectsScale
-        particles.mainEmitter.birthRate = 18 * ember
+        particles.mainEmitter.birthRate = Float(VelvetPackStore.number("effects.emberBirthRate", 18)) * ember
         particles.mainEmitter.lifeSpan = 1.1
         particles.mainEmitter.size = 0.018
         particles.mainEmitter.sizeVariation = 0.008

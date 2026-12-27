@@ -16,29 +16,35 @@ struct GraphicsSettingsView: View {
     var body: some View {
         NavigationStack {
             ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 16) {
-                    benchmarkCard
-                    presetRow
-                    allEffectsSection
+                VStack(alignment: .leading, spacing: CGFloat(VelvetPackStore.number("graphics.sectionSpacing", 16))) {
+                    if VelvetPackStore.flag("graphics.showBenchmark", true) {
+                        benchmarkCard
+                    }
+                    if VelvetPackStore.flag("graphics.showPresets", true) {
+                        presetRow
+                    }
+                    if VelvetPackStore.flag("graphics.showEffects", true) {
+                        allEffectsSection
+                    }
                 }
-                .padding(16)
+                .padding(CGFloat(VelvetPackStore.number("graphics.padding", 16)))
             }
             .background(
                 LinearGradient(
                     colors: [
-                        Color(red: 0.04, green: 0.03, blue: 0.08),
-                        Color(red: 0.09, green: 0.04, blue: 0.12)
+                        HUDTheme.uiColor("graphics.sheetGradientTop", [0.04, 0.03, 0.08]),
+                        HUDTheme.uiColor("graphics.sheetGradientBottom", [0.09, 0.04, 0.12])
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
                 .ignoresSafeArea()
             )
-            .navigationTitle("Graphics Quality")
+            .navigationTitle(VelvetPackStore.text("text.graphics.title", "Graphics Quality"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
+                    Button(VelvetPackStore.text("text.common.done", "Done")) {
                         viewModel.playUIClose()
                         dismiss()
                     }
@@ -47,15 +53,15 @@ struct GraphicsSettingsView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium, .large])
+        .presentationDetents(VelvetPackStore.flag("graphics.largeDetentOnly", false) ? Set<PresentationDetent>([.large]) : Set<PresentationDetent>([.medium, .large]))
     }
 
     // MARK: - Live FPS benchmark card
 
-    private var benchmarkCard: some View {
+    @MainActor private var benchmarkCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("LIVE BENCHMARK")
+                Text(VelvetPackStore.text("text.graphics.liveBenchmark", "LIVE BENCHMARK"))
                     .font(.system(size: 10, weight: .heavy, design: .rounded))
                     .tracking(1.1)
                     .foregroundStyle(HUDTheme.gold)
@@ -71,19 +77,21 @@ struct GraphicsSettingsView: View {
 
             HStack(spacing: 10) {
                 metricBox(
-                    label: "FPS",
+                    label: VelvetPackStore.text("text.graphics.fps", "FPS"),
                     value: "\(viewModel.framesPerSecond) / \(viewModel.frameRateCap)",
-                    accent: viewModel.framesPerSecond >= max(24, viewModel.frameRateCap - 6)
-                        ? Color.green : HUDTheme.gold
+                    accent: viewModel.framesPerSecond >= max(
+                        Int(VelvetPackStore.number("graphics.fpsGoodMin", 24)),
+                        viewModel.frameRateCap - Int(VelvetPackStore.number("graphics.fpsGoodMargin", 6)))
+                        ? HUDTheme.uiColor("graphics.fpsGood", fallback: .green) : HUDTheme.gold
                 )
                 metricBox(
-                    label: "FRAME TIME",
+                    label: VelvetPackStore.text("text.graphics.frameTime", "FRAME TIME"),
                     value: String(format: "%.1f ms", viewModel.frameTimeMs),
                     accent: .white
                 )
                 metricBox(
-                    label: "ACTIVE",
-                    value: "\(viewModel.graphicsQuality.enabledCount)/11 FX",
+                    label: VelvetPackStore.text("text.graphics.active", "ACTIVE"),
+                    value: "\(viewModel.graphicsQuality.enabledCount)/\(Int(VelvetPackStore.number("graphics.effectCount", 11))) \(VelvetPackStore.text("text.graphics.fxSuffix", "FX"))",
                     accent: HUDTheme.rose
                 )
             }
@@ -93,10 +101,10 @@ struct GraphicsSettingsView: View {
                 set: { _ in viewModel.toggleDebugHUD() }
             )) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("On-Screen FPS Overlay")
+                    Text(VelvetPackStore.text("text.graphics.fpsOverlay", "On-Screen FPS Overlay"))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
-                    Text("Keep FPS, ms, tier, and active effect count visible while driving.")
+                    Text(VelvetPackStore.text("text.graphics.fpsOverlayDetail", "Keep FPS, ms, tier, and active effect count visible while driving."))
                         .font(.system(size: 10.5))
                         .foregroundStyle(.white.opacity(0.65))
                 }
@@ -112,6 +120,7 @@ struct GraphicsSettingsView: View {
         )
     }
 
+    @MainActor
     private func metricBox(label: String, value: String, accent: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
@@ -136,14 +145,40 @@ struct GraphicsSettingsView: View {
 
     // MARK: - Presets
 
-    private var presetRow: some View {
-        HStack(spacing: 8) {
-            presetButton("All Off", config: .allOff)
-            presetButton("All On", config: .readyOn)
-            presetButton("Default", config: .deviceDefault())
+    @MainActor private var presetRow: some View {
+        HStack(spacing: CGFloat(VelvetPackStore.number("graphics.presetSpacing", 8))) {
+            if VelvetPackStore.flag("graphics.showAllOffPreset", true) {
+                presetButton(VelvetPackStore.text("text.graphics.allOff", "All Off"), config: .allOff)
+            }
+            if VelvetPackStore.flag("graphics.showAllOnPreset", true) {
+                presetButton(VelvetPackStore.text("text.graphics.allOn", "All On"), config: .readyOn)
+            }
+            if VelvetPackStore.flag("graphics.showDefaultPreset", true) {
+                presetButton(VelvetPackStore.text("text.graphics.defaultPreset", "Default"),
+                             config: remoteDefaultConfig)
+            }
         }
     }
 
+    /// The Default preset with per-effect remote
+    /// defaults layered over the device default:
+    /// graphics.effect.<id> flags decide each effect,
+    /// defaulting to whatever the device preset chose.
+    /// This is the graphics-defaults hook a pack uses;
+    /// the launch default itself lives in GameViewModel.
+    @MainActor private var remoteDefaultConfig: GraphicsQualityConfig {
+        var config = GraphicsQualityConfig.deviceDefault()
+        for effect in GraphicsEffect.allCases {
+            config.setEnabled(
+                VelvetPackStore.flag(
+                    "graphics.effect.\(effect.id)",
+                    config.isEnabled(effect)),
+                for: effect)
+        }
+        return config
+    }
+
+    @MainActor
     private func presetButton(_ title: String, config: GraphicsQualityConfig) -> some View {
         let isActive = viewModel.graphicsQuality == config
         return Button {
@@ -166,23 +201,25 @@ struct GraphicsSettingsView: View {
 
     // MARK: - All 11 effects
 
-    private var allEffectsSection: some View {
+    @MainActor private var allEffectsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("GRAPHICS EFFECTS (11)")
+                Text("\(VelvetPackStore.text("text.graphics.effects", "GRAPHICS EFFECTS")) (\(Int(VelvetPackStore.number("graphics.effectCount", 11))))")
                     .font(.system(size: 10, weight: .heavy, design: .rounded))
                     .tracking(1.1)
                     .foregroundStyle(HUDTheme.gold)
                 Spacer()
-                Text("Paint: \(CarPaintShader.statusLabel)")
+                Text("\(VelvetPackStore.text("text.graphics.paint", "Paint")): \(CarPaintShader.statusLabel)")
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.62))
             }
 
-            ForEach(GraphicsEffect.allCases, id: \.id) { effect in
+            ForEach(GraphicsEffect.allCases.filter {
+                VelvetPackStore.flag("graphics.effect.\($0.id).visible", true)
+            }, id: \.id) { effect in
                 let isOn = viewModel.graphicsQuality.isEnabled(effect)
                 HStack(spacing: 12) {
-                    Image(systemName: effect.symbol)
+                    Image(systemName: VelvetPackStore.text("text.graphics.effect.\(effect.id).symbol", effect.symbol))
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(isOn ? HUDTheme.gold : Color.white.opacity(0.5))
                         .frame(width: 28, height: 28)
@@ -191,12 +228,12 @@ struct GraphicsSettingsView: View {
 
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
-                            Text("#\(effect.indexNumber) \(effect.title)")
+                            Text("#\(effect.indexNumber) \(VelvetPackStore.text("text.graphics.effect.\(effect.id).title", effect.title))")
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(.white)
                             supportBadge(effect.supportLevel)
                         }
-                        Text(effect.subtitle)
+                        Text(VelvetPackStore.text("text.graphics.effect.\(effect.id).subtitle", effect.subtitle))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.white.opacity(0.65))
                     }
@@ -204,7 +241,7 @@ struct GraphicsSettingsView: View {
                     Spacer()
 
                     Toggle(
-                        effect.title,
+                        VelvetPackStore.text("text.graphics.effect.\(effect.id).title", effect.title),
                         isOn: Binding(
                             get: { isOn },
                             set: { on in viewModel.setGraphicsEffect(effect, enabled: on) }
@@ -224,14 +261,17 @@ struct GraphicsSettingsView: View {
         }
     }
 
+    @MainActor
     private func supportBadge(_ level: GraphicsSupportLevel) -> some View {
         let color: Color
         switch level {
-        case .supported: color = Color.green
+        case .supported:
+            color = HUDTheme.uiColor("graphics.supportSupported", fallback: .green)
         case .partial: color = HUDTheme.gold
-        case .approximation: color = Color.orange
+        case .approximation:
+            color = HUDTheme.uiColor("graphics.supportApproximation", fallback: .orange)
         }
-        return Text(level.label.uppercased())
+        return Text(VelvetPackStore.text("text.graphics.support.\(level.label)", level.label).uppercased())
             .font(.system(size: 8.5, weight: .heavy, design: .rounded))
             .tracking(0.4)
             .foregroundStyle(color)

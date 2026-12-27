@@ -40,10 +40,14 @@ struct ShopItem: Identifiable, Equatable {
     let price: Int
     let detail: String
     let colourwayID: String?
+    /// Gem cost from a pack shop item, 0 for bundled items.
+    var gemsPrice: Int = 0
+    /// Pack asset stem for pack-added items, when given.
+    var asset: String? = nil
 }
 
 enum ShopCatalog {
-    static let items: [ShopItem] = [
+    private static let baseItems: [ShopItem] = [
         // Outfit colourways. Midnight is owned from the start.
         ShopItem(id: "outfit-midnight", name: "Midnight outfit",
                  kind: .outfit, price: 0,
@@ -94,18 +98,87 @@ enum ShopCatalog {
                  detail: "For a proposal later", colourwayID: nil)
     ]
 
+    /// Live catalog. Bundled items keep their kind and
+    /// colourway; a pack can rename, reprice (coins or
+    /// gems) and add outfit, shoe or ring items whose id
+    /// starts with that kind prefix. Pack items of any
+    /// other kind cannot be equipped, so they are skipped.
+    @MainActor
+    static var items: [ShopItem] {
+        let defs = VelvetPackStore.config.shopItems
+        var merged = baseItems.map { base -> ShopItem in
+            let def = defs.first { $0.id == base.id }
+            let label = def.flatMap {
+                $0.label.isEmpty || $0.label == $0.id
+                    ? nil : $0.label
+            }
+            return ShopItem(
+                id: base.id,
+                name: VelvetPackStore.text(
+                    "shop.\(base.id).name", label ?? base.name),
+                kind: base.kind,
+                price: VelvetPackStore.price(base.id, base.price),
+                detail: VelvetPackStore.text(
+                    "shop.\(base.id).detail", base.detail),
+                colourwayID: base.colourwayID,
+                gemsPrice: max(0, Int(VelvetPackStore.number(
+                    "shop.\(base.id).gemsPrice",
+                    Double(def?.gemsPrice ?? 0)))),
+                asset: def?.asset)
+        }
+        for def in defs
+        where !baseItems.contains(where: { $0.id == def.id }) {
+            let kind: ShopItemKind
+            let colourway: String
+            if def.id.hasPrefix("outfit-") {
+                kind = .outfit
+                colourway = def.asset
+                    ?? String(def.id.dropFirst("outfit-".count))
+            } else if def.id.hasPrefix("shoes-") {
+                kind = .shoes
+                colourway = def.asset
+                    ?? String(def.id.dropFirst("shoes-".count))
+            } else if def.id.hasPrefix("ring-") {
+                kind = .ring
+                colourway = def.asset ?? ""
+            } else {
+                continue
+            }
+            merged.append(ShopItem(
+                id: def.id,
+                name: VelvetPackStore.text(
+                    "shop.\(def.id).name",
+                    def.label.isEmpty ? def.id : def.label),
+                kind: kind,
+                price: VelvetPackStore.price(def.id, def.price),
+                detail: VelvetPackStore.text(
+                    "shop.\(def.id).detail", ""),
+                colourwayID: kind == .ring ? nil : colourway,
+                gemsPrice: max(0, Int(VelvetPackStore.number(
+                    "shop.\(def.id).gemsPrice",
+                    Double(def.gemsPrice)))),
+                asset: def.asset))
+        }
+        return merged
+    }
+
+    @MainActor
     static func item(id: String) -> ShopItem? {
         items.first { $0.id == id }
     }
 
+    @MainActor
     static func items(ofKind kind: ShopItemKind) -> [ShopItem] {
         items.filter { $0.kind == kind }
     }
 
     /// Items every new player owns.
-    static let starterOwnedIDs: Set<String> = [
-        "outfit-midnight", "shoes-black"
-    ]
+    @MainActor
+    static var starterOwnedIDs: Set<String> {
+        Set(VelvetPackStore.list(
+            "economy.starterOwnedIDs",
+            ["outfit-midnight", "shoes-black"]))
+    }
 }
 
 /// The three club jobs. Reward is base plus a bonus scaled
@@ -117,54 +190,122 @@ enum JobKind: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Pack job definition with this kind's id, if any.
+    @MainActor
+    var packDef: VelvetPackStore.Config.JobDef? {
+        VelvetPackStore.config.jobs.first { $0.id == rawValue }
+    }
+
+    @MainActor
     var title: String {
+        let bundled: String
         switch self {
-        case .dj: return "DJ set"
-        case .bartender: return "Bartender shift"
-        case .bottleService: return "Bottle service"
+        case .dj: bundled = "DJ set"
+        case .bartender: bundled = "Bartender shift"
+        case .bottleService: bundled = "Bottle service"
         }
+        let packTitle = packDef.flatMap {
+            $0.title.isEmpty || $0.title == $0.id
+                ? nil : $0.title
+        }
+        return VelvetPackStore.text(
+            "job.\(rawValue).title", packTitle ?? bundled)
     }
 
+    @MainActor
     var zoneLabel: String {
+        let bundled: String
         switch self {
-        case .dj: return "DJ stage, north"
-        case .bartender: return "Bar, west"
-        case .bottleService: return "VIP tables, east"
+        case .dj: bundled = "DJ stage, north"
+        case .bartender: bundled = "Bar, west"
+        case .bottleService: bundled = "VIP tables, east"
         }
+        return VelvetPackStore.text(
+            "job.\(rawValue).zoneLabel", bundled)
     }
 
+    @MainActor
     var summary: String {
+        let bundled: String
         switch self {
         case .dj:
-            return "Tap on the beat for 8 beats."
+            let beats = max(1, Int(VelvetPackStore.number(
+                "job.dj.beats", 8)))
+            bundled = "Tap on the beat for \(beats) beats."
         case .bartender:
-            return "Serve 4 orders in the right sequence."
+            let orders = max(1, Int(VelvetPackStore.number(
+                "job.bartender.orders", 4)))
+            bundled = "Serve \(orders) orders in the right sequence."
         case .bottleService:
-            return "Carry the sign through 5 checkpoints."
+            bundled = "Carry the sign through 5 checkpoints."
         }
+        return VelvetPackStore.text(
+            "job.\(rawValue).summary", bundled)
     }
 
+    /// Base pay. A pack job def pay above zero replaces
+    /// the bundled base; rewards.job.<id>.baseReward in
+    /// the rewards table wins over both.
+    @MainActor
     var baseReward: Int {
+        let bundled: Int
         switch self {
-        case .dj: return 60
-        case .bartender: return 50
-        case .bottleService: return 160
+        case .dj: bundled = 60
+        case .bartender: bundled = 50
+        case .bottleService: bundled = 160
         }
+        let packPay = packDef.flatMap { $0.pay > 0 ? $0.pay : nil }
+        return VelvetPackStore.reward(
+            "job.\(rawValue).baseReward", packPay ?? bundled)
     }
 
+    @MainActor
     var bonusReward: Int {
+        let bundled: Int
         switch self {
-        case .dj: return 80
-        case .bartender: return 100
-        case .bottleService: return 80
+        case .dj: bundled = 80
+        case .bartender: bundled = 100
+        case .bottleService: bundled = 80
         }
+        return VelvetPackStore.reward(
+            "job.\(rawValue).bonusReward", bundled)
     }
 
+    @MainActor
     var cooldownSeconds: TimeInterval {
+        let bundled: TimeInterval
         switch self {
-        case .dj, .bartender: return 90
-        case .bottleService: return 180
+        case .dj, .bartender: bundled = 90
+        case .bottleService: bundled = 180
         }
+        return max(0, VelvetPackStore.number(
+            "job.\(rawValue).cooldownSeconds", bundled))
+    }
+
+    /// Task length the mini game is tuned around: DJ set
+    /// length, bottle route full-bonus window end. A pack
+    /// job def durationSeconds replaces the bundled value.
+    @MainActor
+    var durationSeconds: TimeInterval {
+        let bundled: TimeInterval
+        switch self {
+        case .dj: bundled = 6.8
+        case .bartender: bundled = 60
+        case .bottleService: bundled = 105
+        }
+        return max(0.1, VelvetPackStore.number(
+            "job.\(rawValue).durationSeconds",
+            packDef?.durationSeconds ?? bundled))
+    }
+
+    /// Venue the job pays in. Job zones are club
+    /// coordinates, so moving a job also needs zones in
+    /// that venue; the pack value alone only gates pay.
+    @MainActor
+    var venueID: String {
+        VelvetPackStore.text(
+            "job.\(rawValue).venueID",
+            packDef?.venueID ?? "club")
     }
 }
 
@@ -188,8 +329,17 @@ enum PlayerStore {
     private static let ringKey = "velvetclub.phase3.equippedRing"
     private static let jobsKey = "velvetclub.phase3.jobProgress"
 
-    static let startingCoins = 500
-    static let transactionLogLimit = 20
+    @MainActor
+    static var startingCoins: Int {
+        max(0, Int(VelvetPackStore.number(
+            "economy.startCoins", 500)))
+    }
+
+    @MainActor
+    static var transactionLogLimit: Int {
+        max(1, Int(VelvetPackStore.number(
+            "economy.transactionLogLimit", 20)))
+    }
 
     static func loadAppearance() -> PlayerAppearance {
         if let data = UserDefaults.standard.data(forKey: appearanceKey),
@@ -217,6 +367,7 @@ enum PlayerStore {
 
     /// Coins and log. A missing wallet means a new player
     /// and the 500 coin starting balance.
+    @MainActor
     static func loadWallet() -> (coins: Int,
                                  transactions: [WalletTransaction]) {
         let defaults = UserDefaults.standard
@@ -242,6 +393,7 @@ enum PlayerStore {
         }
     }
 
+    @MainActor
     static func loadOwnedItemIDs() -> Set<String> {
         guard let saved = UserDefaults.standard
             .stringArray(forKey: ownedKey) else {

@@ -25,13 +25,12 @@ enum CityDistrict: String, Sendable, CaseIterable {
     case southRing
     case beachfront
     case downtown
-    case airport
 
     var displayName: String {
         switch self {
         case .boulevard: return "Velvet Strip"
         case .diningRow: return "Dining Plaza"
-        case .stadium: return "Velvet Arena & Venues"
+        case .stadium: return "Velvet Arena"
         case .plaza: return "Palms Bayfront Plaza"
         case .motorRow: return "Motor Row"
         case .styleDistrict: return "Style District"
@@ -39,7 +38,6 @@ enum CityDistrict: String, Sendable, CaseIterable {
         case .southRing: return "Ocean Drive"
         case .beachfront: return "Beachfront"
         case .downtown: return "Downtown"
-        case .airport: return "Velvet Airport (VLVT)"
         }
     }
 }
@@ -59,8 +57,6 @@ enum CityPinKind: String, Sendable {
     case fastFood
     case plaza
     case beach
-    case airport
-    case venue
 }
 
 struct CityVenueSpot: Sendable, Identifiable {
@@ -213,13 +209,7 @@ enum CityMap {
         CityPin(id: "plaza", name: "Bayfront",
                 position: SIMD3<Float>(-19, 0, 56), kind: .plaza),
         CityPin(id: "beach", name: "Beach",
-                position: SIMD3<Float>(0, 0, 176), kind: .beach),
-        CityPin(id: "airport", name: "Velvet Airport",
-                position: SIMD3<Float>(-60, 0, -196), kind: .airport),
-        CityPin(id: "symphony", name: "Symphony Hall",
-                position: SIMD3<Float>(142, 0, -138), kind: .venue),
-        CityPin(id: "playhouse", name: "Lumiere Playhouse",
-                position: SIMD3<Float>(142, 0, -68), kind: .venue)
+                position: SIMD3<Float>(0, 0, 176), kind: .beach)
     ]
 
     static let signposts: [CitySignpost] = [
@@ -491,7 +481,6 @@ enum CityMap {
     static func district(at position: SIMD3<Float>) -> CityDistrict {
         if position.z >= 156 { return .beachfront }
         if position.z > 136 { return .southRing }
-        if position.z < -172 && position.x < 148 { return .airport }
         if position.z < -150 { return .northRing }
         if position.x > 148 && position.z < -60 { return .stadium }
         if diningCourt.contains(x: position.x, z: position.z)
@@ -557,6 +546,76 @@ enum CityMap {
 
     static func containsChunk(ix: Int, iz: Int) -> Bool {
         ix >= 0 && iz >= 0 && ix < chunkCountX && iz < chunkCountZ
+    }
+
+    // MARK: - Remote map labels and visibility
+    // Static geometry above stays the bundled truth:
+    // colliders, walk areas and chunking are built from
+    // it at launch, so a pack renames or hides pins and
+    // venues here without moving the world under them.
+
+    @MainActor
+    static func districtLabel(_ district: CityDistrict) -> String {
+        VelvetPackStore.text(
+            "text.map.district.\(district.rawValue)",
+            district.displayName)
+    }
+
+    @MainActor
+    static func pinLabel(_ pin: CityPin) -> String {
+        VelvetPackStore.text("text.map.pin.\(pin.id)", pin.name)
+    }
+
+    /// Pins the expanded map draws. A pack can hide one
+    /// pin (map.pin.<id>.visible) or set the whole set
+    /// and order with the map.visiblePins list.
+    @MainActor
+    static var visiblePins: [CityPin] {
+        let ordered = VelvetPackStore.list(
+            "map.visiblePins", pins.map(\.id))
+        return ordered.compactMap { id in
+            pins.first { $0.id == id }
+        }.filter {
+            VelvetPackStore.flag("map.pin.\($0.id).visible", true)
+        }
+    }
+
+    @MainActor
+    static func venueLabel(_ venue: CityVenueSpot) -> String {
+        VelvetPackStore.text("text.map.venue.\(venue.id)", venue.name)
+    }
+
+    @MainActor
+    static func venuePrompt(_ venue: CityVenueSpot) -> String {
+        VelvetPackStore.text(
+            "text.map.venuePrompt.\(venue.id)", venue.prompt)
+    }
+
+    @MainActor
+    static var visibleVenues: [CityVenueSpot] {
+        venues.filter {
+            VelvetPackStore.flag("map.venue.\($0.id).visible", true)
+        }
+    }
+
+    /// Signpost titles by bundled title, so a pack can
+    /// rename a sign without knowing its index.
+    @MainActor
+    static func signpostTitle(_ post: CitySignpost) -> String {
+        VelvetPackStore.text(
+            "text.map.signpost.\(post.title)", post.title)
+    }
+
+    @MainActor
+    static func deliveryDropoffLabel(id: String,
+                                     bundled: String) -> String {
+        VelvetPackStore.text("text.map.delivery.\(id)", bundled)
+    }
+
+    @MainActor
+    static func deliveryDropoffReward(id: String,
+                                      bundled: Int) -> Int {
+        VelvetPackStore.price("delivery.\(id).reward", bundled)
     }
 
     /// Map a world xz into 0...1 for the minimap.

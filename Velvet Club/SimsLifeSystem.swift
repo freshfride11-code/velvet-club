@@ -43,67 +43,105 @@ enum SimsMoodState: String, Sendable {
         }
     }
 
+    /// Perk text is built from the live multipliers so a
+    /// pack tuning change cannot leave stale percentages
+    /// on screen; mood.<state>.perkSummary overrides it.
+    @MainActor
     var perkSummary: String {
+        let bundled: String
         switch self {
-        case .energized: return "+15% walk speed, +20% job tips"
-        case .flirty: return "+2 bonus bond on social actions"
-        case .inspired: return "+20% job pay & decor bonus"
-        case .happy: return "+10% bonus coins on jobs"
-        case .fine: return "Balanced vibe"
-        case .tired: return "Low energy: sit down or grab coffee"
-        case .hungry: return "Low hunger: grab food on Dining Row"
-        case .lonely: return "Low social: chat or dance nearby"
+        case .energized:
+            bundled = "+\(Int(((walkSpeedMultiplier - 1) * 100).rounded()))% walk speed, +\(Int(((jobPayMultiplier - 1) * 100).rounded()))% job tips"
+        case .flirty:
+            bundled = "+\(socialBonusPoints) bonus bond on social actions"
+        case .inspired:
+            bundled = "+\(Int(((jobPayMultiplier - 1) * 100).rounded()))% job pay & decor bonus"
+        case .happy:
+            bundled = "+\(Int(((jobPayMultiplier - 1) * 100).rounded()))% bonus coins on jobs"
+        case .fine: bundled = "Balanced vibe"
+        case .tired:
+            bundled = "Low energy: sit down or grab coffee"
+        case .hungry:
+            bundled = "Low hunger: grab food on Dining Row"
+        case .lonely:
+            bundled = "Low social: chat or dance nearby"
         }
+        return VelvetPackStore.text(
+            "mood.\(rawValue.lowercased()).perkSummary", bundled)
     }
 
+    @MainActor
     var walkSpeedMultiplier: Float {
+        let bundled: Double
         switch self {
-        case .energized: return 1.15
-        case .tired: return 0.84
-        default: return 1.0
+        case .energized: bundled = 1.15
+        case .tired: bundled = 0.84
+        default: bundled = 1.0
         }
+        return Float(max(0, VelvetPackStore.number(
+            "mood.\(rawValue.lowercased()).walkSpeedMultiplier",
+            bundled)))
     }
 
+    @MainActor
     var jobPayMultiplier: Double {
+        let bundled: Double
         switch self {
-        case .energized, .inspired: return 1.20
-        case .happy: return 1.10
-        default: return 1.0
+        case .energized, .inspired: bundled = 1.20
+        case .happy: bundled = 1.10
+        default: bundled = 1.0
         }
+        return max(0, VelvetPackStore.number(
+            "mood.\(rawValue.lowercased()).jobPayMultiplier",
+            bundled))
     }
 
+    @MainActor
     var socialBonusPoints: Int {
+        let bundled: Int
         switch self {
-        case .flirty: return 2
-        case .happy, .energized: return 1
-        default: return 0
+        case .flirty: bundled = 2
+        case .happy, .energized: bundled = 1
+        default: bundled = 0
         }
+        return Int(VelvetPackStore.number(
+            "mood.\(rawValue.lowercased()).socialBonusPoints",
+            Double(bundled)))
     }
 
+    @MainActor
     var emoji: String {
+        let bundled: String
         switch self {
-        case .energized: return "⚡"
-        case .flirty: return "😍"
-        case .inspired: return "✨"
-        case .happy: return "😊"
-        case .fine: return "😌"
-        case .tired: return "😴"
-        case .hungry: return "🍽️"
-        case .lonely: return "💭"
+        case .energized: bundled = "⚡"
+        case .flirty: bundled = "😍"
+        case .inspired: bundled = "✨"
+        case .happy: bundled = "😊"
+        case .fine: bundled = "😌"
+        case .tired: bundled = "😴"
+        case .hungry: bundled = "🍽️"
+        case .lonely: bundled = "💭"
         }
+        return VelvetPackStore.text(
+            "mood.\(rawValue.lowercased()).emoji", bundled)
     }
 
+    @MainActor
     var bannerHeadline: String {
+        let bundled: String
         switch self {
-        case .energized: return "You're feeling Energized!"
-        case .flirty: return "You're feeling Flirtatious!"
-        case .inspired: return "You're feeling Inspired!"
-        case .happy: return "You're feeling Happy!"
-        case .fine: return "Feeling Balanced"
-        case .tired: return "You're feeling Tired..."
-        case .hungry: return "You're getting Hungry..."
-        case .lonely: return "You're feeling Lonely..."
+        case .energized: bundled = "You're feeling Energized!"
+        case .flirty: bundled = "You're feeling Flirtatious!"
+        case .inspired: bundled = "You're feeling Inspired!"
+        case .happy: bundled = "You're feeling Happy!"
+        case .fine: bundled = "Feeling Balanced"
+        case .tired: bundled = "You're feeling Tired..."
+        case .hungry: bundled = "You're getting Hungry..."
+        case .lonely: bundled = "You're feeling Lonely..."
         }
+        return VelvetPackStore.text(
+            "mood.\(rawValue.lowercased()).bannerHeadline",
+            bundled)
     }
 
     var sfx: CityAudio.GameSFX {
@@ -126,15 +164,18 @@ enum Haptics {
     private static let notifyGen = UINotificationFeedbackGenerator()
 
     static func tap() {
-        lightGen.impactOccurred(intensity: 0.75)
+        lightGen.impactOccurred(intensity: CGFloat(
+            VelvetPackStore.number("haptics.tapIntensity", 0.75)))
     }
 
     static func medium() {
-        mediumGen.impactOccurred(intensity: 0.85)
+        mediumGen.impactOccurred(intensity: CGFloat(
+            VelvetPackStore.number("haptics.mediumIntensity", 0.85)))
     }
 
     static func heavy() {
-        heavyGen.impactOccurred(intensity: 0.95)
+        heavyGen.impactOccurred(intensity: CGFloat(
+            VelvetPackStore.number("haptics.heavyIntensity", 0.95)))
     }
 
     static func selection() {
@@ -169,23 +210,35 @@ enum SimsNeedsStore {
     private static let socialKey = "vc.sims.social"
     private static let hungerKey = "vc.sims.hunger"
 
+    @MainActor
+    static var maxNeed: Int {
+        max(1, Int(VelvetPackStore.number("needs.max", 100)))
+    }
+
+    @MainActor
     static func loadSocial() -> Int {
         if UserDefaults.standard.object(forKey: socialKey) == nil {
-            return 82
+            return min(maxNeed, max(0, Int(
+                VelvetPackStore.number(
+                    "needs.startSocial", 82))))
         }
-        return min(100, max(0, UserDefaults.standard.integer(forKey: socialKey)))
+        return min(maxNeed, max(0, UserDefaults.standard.integer(forKey: socialKey)))
     }
 
+    @MainActor
     static func loadHunger() -> Int {
         if UserDefaults.standard.object(forKey: hungerKey) == nil {
-            return 85
+            return min(maxNeed, max(0, Int(
+                VelvetPackStore.number(
+                    "needs.startHunger", 85))))
         }
-        return min(100, max(0, UserDefaults.standard.integer(forKey: hungerKey)))
+        return min(maxNeed, max(0, UserDefaults.standard.integer(forKey: hungerKey)))
     }
 
+    @MainActor
     static func save(social: Int, hunger: Int) {
-        UserDefaults.standard.set(min(100, max(0, social)), forKey: socialKey)
-        UserDefaults.standard.set(min(100, max(0, hunger)), forKey: hungerKey)
+        UserDefaults.standard.set(min(maxNeed, max(0, social)), forKey: socialKey)
+        UserDefaults.standard.set(min(maxNeed, max(0, hunger)), forKey: hungerKey)
     }
 }
 
@@ -199,13 +252,17 @@ enum SimsQuickSocialAction: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    @MainActor
     var title: String {
+        let bundled: String
         switch self {
-        case .compliment: return "Compliment"
-        case .flirt: return "Flirt"
-        case .dance: return "Dance"
-        case .gift: return "Gift (25)"
+        case .compliment: bundled = "Compliment"
+        case .flirt: bundled = "Flirt"
+        case .dance: bundled = "Dance"
+        case .gift: bundled = "Gift (\(coinCost))"
         }
+        return VelvetPackStore.text(
+            "social.\(rawValue).title", bundled)
     }
 
     var symbol: String {
@@ -217,24 +274,41 @@ enum SimsQuickSocialAction: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    @MainActor
     var coinCost: Int {
-        self == .gift ? 25 : 0
+        max(0, Int(VelvetPackStore.number(
+            "social.\(rawValue).coinCost",
+            self == .gift ? 25 : 0)))
     }
 
+    /// Reaction text reads social.<action>.reactionLine
+    /// (social.flirt.reactionLineStranger for strangers);
+    /// {name} in a pack line becomes the NPC name.
+    @MainActor
     func reactionLine(for npc: NPC, stage: RelationshipStage) -> String {
+        let key: String
+        let bundled: String
         switch self {
         case .compliment:
-            return "\(npc.name): \"Appreciate that. You have a good eye.\""
+            key = "social.compliment.reactionLine"
+            bundled = "{name}: \"Appreciate that. You have a good eye.\""
         case .flirt:
             if stage == .stranger {
-                return "\(npc.name): \"Smooth. Let's see if you can keep up.\""
+                key = "social.flirt.reactionLineStranger"
+                bundled = "{name}: \"Smooth. Let's see if you can keep up.\""
+            } else {
+                key = "social.flirt.reactionLine"
+                bundled = "{name}: \"You always know how to get my attention.\""
             }
-            return "\(npc.name): \"You always know how to get my attention.\""
         case .dance:
-            return "\(npc.name): \"Now this is my track. Don't stop.\""
+            key = "social.dance.reactionLine"
+            bundled = "{name}: \"Now this is my track. Don't stop.\""
         case .gift:
-            return "\(npc.name): \"Wait, for me? You just made my night.\""
+            key = "social.gift.reactionLine"
+            bundled = "{name}: \"Wait, for me? You just made my night.\""
         }
+        return VelvetPackStore.text(key, bundled)
+            .replacingOccurrences(of: "{name}", with: npc.name)
     }
 }
 
@@ -255,7 +329,7 @@ struct ApartmentDecorItem: Identifiable, Equatable, Sendable {
 }
 
 enum ApartmentDecorCatalog {
-    static let all: [ApartmentDecorItem] = [
+    private static let baseAll: [ApartmentDecorItem] = [
         ApartmentDecorItem(
             id: "decor-lamp",
             name: "Gold Arc Lamp",
@@ -338,6 +412,30 @@ enum ApartmentDecorCatalog {
             accentColor: SIMD3<Float>(0.92, 0.72, 0.32))
     ]
 
+    /// Live catalog: pack reprices and renames bundled
+    /// decor. Pack-added decor has no verified slot in
+    /// the apartment, so new ids are not spawned here.
+    @MainActor
+    static var all: [ApartmentDecorItem] {
+        baseAll.map { base in
+            ApartmentDecorItem(
+                id: base.id,
+                name: VelvetPackStore.text(
+                    "decor.\(base.id).name", base.name),
+                category: VelvetPackStore.text(
+                    "decor.\(base.id).category", base.category),
+                price: VelvetPackStore.price(base.id, base.price),
+                detail: VelvetPackStore.text(
+                    "decor.\(base.id).detail", base.detail),
+                usdzName: VelvetPackStore.text(
+                    "decor.\(base.id).asset", base.usdzName),
+                slotPosition: base.slotPosition,
+                slotYaw: base.slotYaw,
+                accentColor: base.accentColor)
+        }
+    }
+
+    @MainActor
     static func item(id: String) -> ApartmentDecorItem? {
         all.first { $0.id == id }
     }

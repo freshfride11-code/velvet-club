@@ -38,16 +38,34 @@ enum GerstnerWater {
 
     // Ocean wave spectrum: 4 Gerstner components,
     // long swell to short chop.
-    static let waves: [Wave] = [
-        Wave(direction: simd_normalize(SIMD2<Float>(1, 0.35)),
-             steepness: 0.16, wavelength: 26, speed: 1.05),
-        Wave(direction: simd_normalize(SIMD2<Float>(0.7, -1)),
-             steepness: 0.14, wavelength: 13, speed: 1.35),
-        Wave(direction: simd_normalize(SIMD2<Float>(-0.4, 1)),
-             steepness: 0.11, wavelength: 6.5, speed: 1.8),
-        Wave(direction: simd_normalize(SIMD2<Float>(1, -0.6)),
-             steepness: 0.08, wavelength: 3.2, speed: 2.4),
-    ]
+    static var waves: [Wave] {
+        let steepScale = Float(VelvetPackStore.number(
+            "water.steepnessScale", 1))
+        let lengthScale = Float(VelvetPackStore.number(
+            "water.wavelengthScale", 1))
+        let speedScale = Float(VelvetPackStore.number(
+            "water.speedScale", 1))
+        func wave(_ index: Int, _ direction: SIMD2<Float>,
+                  _ steepness: Double, _ wavelength: Double,
+                  _ speed: Double) -> Wave {
+            Wave(direction: simd_normalize(direction),
+                 steepness: Float(VelvetPackStore.number(
+                     "water.wave\(index)Steepness", steepness))
+                     * steepScale,
+                 wavelength: Float(VelvetPackStore.number(
+                     "water.wave\(index)Wavelength", wavelength))
+                     * lengthScale,
+                 speed: Float(VelvetPackStore.number(
+                     "water.wave\(index)Speed", speed))
+                     * speedScale)
+        }
+        return [
+            wave(0, SIMD2<Float>(1, 0.35), 0.16, 26, 1.05),
+            wave(1, SIMD2<Float>(0.7, -1), 0.14, 13, 1.35),
+            wave(2, SIMD2<Float>(-0.4, 1), 0.11, 6.5, 1.8),
+            wave(3, SIMD2<Float>(1, -0.6), 0.08, 3.2, 2.4)
+        ]
+    }
 
     /// Gerstner displacement + analytic normal at a
     /// world xz. Also the buoyancy sampler: boats and
@@ -55,12 +73,18 @@ enum GerstnerWater {
     static func sample(
         at xz: SIMD2<Float>, time: Float
     ) -> (position: SIMD3<Float>, normal: SIMD3<Float>) {
+        sample(at: xz, time: time, waves: waves)
+    }
+
+    private static func sample(
+        at xz: SIMD2<Float>, time: Float, waves: [Wave]
+    ) -> (position: SIMD3<Float>, normal: SIMD3<Float>) {
         var p = SIMD3<Float>(xz.x, 0, xz.y)
         var tangent = SIMD3<Float>(1, 0, 0)
         var binormal = SIMD3<Float>(0, 0, 1)
         for wave in waves {
             let k = 2 * Float.pi / wave.wavelength
-            let c = sqrt(9.8 / k) * wave.speed
+            let c = sqrt(Float(VelvetPackStore.number("water.gravity", 9.8)) / k) * wave.speed
             let d = wave.direction
             let f = k * (simd_dot(d, xz) - c * time)
             let a = wave.steepness / k
@@ -118,11 +142,11 @@ enum GerstnerWater {
         var material = PhysicallyBasedMaterial()
         material.baseColor = .init(
             tint: UIColor(red: 0.03, green: 0.42, blue: 0.52, alpha: 1))
-        material.roughness = .init(floatLiteral: 0.06)
-        material.metallic = .init(floatLiteral: 0.0)
-        material.clearcoat = .init(floatLiteral: 1.0)
-        material.clearcoatRoughness = .init(floatLiteral: 0.08)
-        material.blending = .transparent(opacity: .init(floatLiteral: 0.88))
+        material.roughness = .init(floatLiteral: Float(VelvetPackStore.number("water.roughness", 0.06)))
+        material.metallic = .init(floatLiteral: Float(VelvetPackStore.number("water.metallic", 0.0)))
+        material.clearcoat = .init(floatLiteral: Float(VelvetPackStore.number("water.clearcoat", 1.0)))
+        material.clearcoatRoughness = .init(floatLiteral: Float(VelvetPackStore.number("water.clearcoatRoughness", 0.08)))
+        material.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("water.opacity", 0.88))))
         material.opacityThreshold = 0
         material.faceCulling = .none
         return material
@@ -131,7 +155,7 @@ enum GerstnerWater {
     private static func makeCausticsMaterial() -> UnlitMaterial {
         var material = UnlitMaterial(
             color: UIColor(red: 0.55, green: 0.95, blue: 1.0, alpha: 1))
-        material.blending = .transparent(opacity: .init(floatLiteral: 0.16))
+        material.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("water.causticsOpacity", 0.16))))
         material.opacityThreshold = 0
         material.faceCulling = .none
         material.readsDepth = true
@@ -148,8 +172,8 @@ enum GerstnerWater {
     ) -> Entity {
         let holder = Entity()
         holder.name = name
-        let segX = max(4, min(48, Int(width / 2)))
-        let segZ = max(4, min(32, Int(depth / 2)))
+        let segX = max(4, min(Int(VelvetPackStore.number("water.maxSegmentsX", 48)), Int(width / max(Float(VelvetPackStore.number("water.segmentMetres", 2)), 0.1))))
+        let segZ = max(4, min(Int(VelvetPackStore.number("water.maxSegmentsZ", 32)), Int(depth / max(Float(VelvetPackStore.number("water.segmentMetres", 2)), 0.1))))
         let entity = ModelEntity()
         entity.name = name + "Surface"
         entity.model = ModelComponent(
@@ -161,12 +185,14 @@ enum GerstnerWater {
         // same Gerstner phase, additive-looking unlit.
         let caustics = ModelEntity()
         caustics.name = name + "Caustics"
-        caustics.position.y = -0.35
+        caustics.position.y = Float(VelvetPackStore.number("water.causticsDepth", -0.35))
         caustics.model = ModelComponent(
             mesh: mesh(origin: centre, width: width, depth: depth,
                        segX: segX / 2, segZ: segZ / 2, time: 0),
             materials: [makeCausticsMaterial()])
-        holder.addChild(caustics)
+        if VelvetPackStore.flag("water.causticsEnabled", true) {
+            holder.addChild(caustics)
+        }
         surfaces.removeAll { $0.entity == nil }
         surfaces.append(Surface(
             entity: entity, caustics: caustics, origin: centre,
@@ -179,6 +205,7 @@ enum GerstnerWater {
         origin: SIMD3<Float>, width: Float, depth: Float,
         segX: Int, segZ: Int, time: Float
     ) -> MeshResource {
+        let waveSet = waves
         var positions: [SIMD3<Float>] = []
         var normals: [SIMD3<Float>] = []
         var uvs: [SIMD2<Float>] = []
@@ -191,13 +218,13 @@ enum GerstnerWater {
                     (u - 0.5) * width, (v - 0.5) * depth)
                 let world = SIMD2<Float>(
                     origin.x + local.x, origin.z + local.y)
-                let s = sample(at: world, time: time)
+                let s = sample(at: world, time: time, waves: waveSet)
                 positions.append(SIMD3<Float>(
                     origin.x + local.x + (s.position.x - world.x),
                     origin.y + s.position.y,
                     origin.z + local.y + (s.position.z - world.y)))
                 normals.append(s.normal)
-                uvs.append(SIMD2<Float>(u * width / 4, v * depth / 4))
+                uvs.append(SIMD2<Float>(u * width / Float(VelvetPackStore.number("water.uvScale", 4)), v * depth / Float(VelvetPackStore.number("water.uvScale", 4))))
             }
         }
         var indices: [UInt32] = []
@@ -229,7 +256,7 @@ enum GerstnerWater {
     /// wave phase is continuous so motion stays smooth
     /// at the 30 FPS cap.
     static func update(time: Float) {
-        guard time - lastUpdate > 0.05 else { return }
+        guard time - lastUpdate > Float(VelvetPackStore.number("water.updateInterval", 0.05)) else { return }
         lastUpdate = time
         surfaces.removeAll { $0.entity == nil }
         for surface in surfaces {
@@ -244,7 +271,7 @@ enum GerstnerWater {
                     depth: surface.depth,
                     segX: max(2, surface.segmentsX / 2),
                     segZ: max(2, surface.segmentsZ / 2),
-                    time: time * 1.35 + 2.1)
+                    time: time * Float(VelvetPackStore.number("water.causticsTimeScale", 1.35)) + Float(VelvetPackStore.number("water.causticsPhase", 2.1)))
             }
         }
     }

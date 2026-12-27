@@ -91,7 +91,8 @@ struct JobSheetView: View {
         let remaining = Int(
             viewModel.jobCooldownRemaining(kind).rounded())
         return VStack(alignment: .leading, spacing: 8) {
-            Text("This job is resting.")
+            Text(VelvetPackStore.text(
+                    "job.cooldownTitle", "This job is resting."))
                 .font(.headline)
             Text("Come back in \(remaining) seconds. Other jobs still pay.")
                 .font(.subheadline)
@@ -109,8 +110,42 @@ struct JobSheetView: View {
 private struct DJTaskView: View {
     @ObservedObject var viewModel: GameViewModel
 
-    private let totalBeats = 8
-    private let beatSeconds = 0.85
+    @MainActor
+    private var totalBeats: Int {
+        max(1, Int(VelvetPackStore.number("job.dj.beats", 8)))
+    }
+
+    /// Beat length: job.dj.beatSeconds wins, otherwise
+    /// the job duration spread over the beats
+    /// (6.8 s over 8 beats is the bundled 0.85 s).
+    @MainActor
+    private var beatSeconds: Double {
+        max(0.05, VelvetPackStore.number(
+            "job.dj.beatSeconds",
+            JobKind.dj.durationSeconds / Double(totalBeats)))
+    }
+
+    @MainActor
+    private var perfectScore: Int {
+        Int(VelvetPackStore.number("job.dj.perfectScore", 100))
+    }
+
+    @MainActor
+    private var closeScore: Int {
+        Int(VelvetPackStore.number("job.dj.closeScore", 60))
+    }
+
+    @MainActor
+    private var perfectThreshold: Double {
+        min(max(VelvetPackStore.number(
+            "job.dj.perfectThreshold", 0.8), 0), 1)
+    }
+
+    @MainActor
+    private var closeThreshold: Double {
+        min(max(VelvetPackStore.number(
+            "job.dj.closeThreshold", 0.62), 0), 1)
+    }
 
     @State private var beat = 0
     @State private var phase: Double = 0
@@ -157,8 +192,10 @@ private struct DJTaskView: View {
                 // Marked zone, last fifth of the beat
                 RoundedRectangle(cornerRadius: 6)
                     .fill(Color.green.opacity(0.45))
-                    .frame(width: geometry.size.width * 0.2)
-                    .offset(x: geometry.size.width * 0.8)
+                    .frame(width: geometry.size.width
+                        * CGFloat(1 - perfectThreshold))
+                    .offset(x: geometry.size.width
+                        * CGFloat(perfectThreshold))
                 RoundedRectangle(cornerRadius: 6)
                     .fill(Color.primary)
                     .frame(width: max(
@@ -172,7 +209,7 @@ private struct DJTaskView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Set finished.")
                 .font(.headline)
-            Text("Score \(score) of \(totalBeats * 100). Earned \(reward) coins. Wallet: \(viewModel.coins) coins.")
+            Text("Score \(score) of \(totalBeats * perfectScore). Earned \(reward) coins. Wallet: \(viewModel.coins) coins.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -180,7 +217,8 @@ private struct DJTaskView: View {
 
     private func tick() {
         guard running, !finished else { return }
-        phase += 0.03 / beatSeconds
+        phase += VelvetPackStore.number(
+            "job.dj.tickSeconds", 0.03) / beatSeconds
         if phase >= 1 {
             lastResult = "Missed that beat."
             advance()
@@ -189,12 +227,12 @@ private struct DJTaskView: View {
 
     private func tap() {
         guard running, !finished else { return }
-        if phase >= 0.8 {
-            score += 100
-            lastResult = "On the beat. 100 points."
-        } else if phase >= 0.62 {
-            score += 60
-            lastResult = "Close. 60 points."
+        if phase >= perfectThreshold {
+            score += perfectScore
+            lastResult = "On the beat. \(perfectScore) points."
+        } else if phase >= closeThreshold {
+            score += closeScore
+            lastResult = "Close. \(closeScore) points."
         } else {
             lastResult = "Too early. No points."
         }
@@ -208,7 +246,8 @@ private struct DJTaskView: View {
             finished = true
             running = false
             reward = viewModel.completeJob(
-                .dj, score: score, maxScore: totalBeats * 100)
+                .dj, score: score,
+                maxScore: totalBeats * perfectScore)
         }
     }
 }
@@ -221,10 +260,38 @@ private struct DJTaskView: View {
 private struct BartenderTaskView: View {
     @ObservedObject var viewModel: GameViewModel
 
-    private let drinks = ["Mojito", "Negroni", "Spritz",
-                          "Martini", "Margarita", "Old Fashioned"]
-    private let totalOrders = 4
-    private let drinksPerOrder = 3
+    @MainActor
+    private var drinks: [String] {
+        let configured = VelvetPackStore.list(
+            "job.bartender.drinks",
+            ["Mojito", "Negroni", "Spritz",
+             "Martini", "Margarita", "Old Fashioned"])
+        return configured.isEmpty ? ["Mojito"] : configured
+    }
+
+    @MainActor
+    private var totalOrders: Int {
+        max(1, Int(VelvetPackStore.number(
+            "job.bartender.orders", 4)))
+    }
+
+    @MainActor
+    private var drinksPerOrder: Int {
+        max(1, Int(VelvetPackStore.number(
+            "job.bartender.drinksPerOrder", 3)))
+    }
+
+    @MainActor
+    private var correctScore: Int {
+        Int(VelvetPackStore.number(
+            "job.bartender.correctScore", 25))
+    }
+
+    @MainActor
+    private var wrongPenalty: Int {
+        max(0, Int(VelvetPackStore.number(
+            "job.bartender.wrongPenalty", 10)))
+    }
 
     @State private var order: [String] = []
     @State private var orderNumber = 0
@@ -235,7 +302,10 @@ private struct BartenderTaskView: View {
     @State private var reward = 0
     @State private var running = false
 
-    private var maxScore: Int { totalOrders * drinksPerOrder * 25 }
+    @MainActor
+    private var maxScore: Int {
+        totalOrders * drinksPerOrder * correctScore
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -309,7 +379,7 @@ private struct BartenderTaskView: View {
             return
         }
         if drink == order[stepInOrder] {
-            score += 25
+            score += correctScore
             stepInOrder += 1
             message = "Right drink."
             if stepInOrder >= order.count {
@@ -326,7 +396,7 @@ private struct BartenderTaskView: View {
                 }
             }
         } else {
-            score = max(score - 10, 0)
+            score = max(score - wrongPenalty, 0)
             stepInOrder = 0
             message = "Wrong drink. Start this order again."
         }
@@ -345,7 +415,9 @@ private struct BottleBriefView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Carry the sign from the VIP tables through each checkpoint. Faster routes pay more.")
+            Text(VelvetPackStore.text(
+                "job.bottleService.brief",
+                "Carry the sign from the VIP tables through each checkpoint. Faster routes pay more."))
                 .font(.subheadline)
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(ClubLayout.bottleRoute.enumerated()),

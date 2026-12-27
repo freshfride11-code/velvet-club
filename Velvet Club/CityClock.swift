@@ -64,12 +64,18 @@ enum CityTimePhase: String, Sendable, CaseIterable {
 
     static func phase(at hours: Float) -> CityTimePhase {
         let wrapped = CityClock.wrapHours(hours)
+        let dawn = Float(VelvetPackStore.number("clock.dawnStartHour", 5))
+        let morning = Float(VelvetPackStore.number("clock.morningStartHour", 7))
+        let midday = Float(VelvetPackStore.number("clock.middayStartHour", 11))
+        let sunset = Float(VelvetPackStore.number("clock.sunsetStartHour", 16.5))
+        let dusk = Float(VelvetPackStore.number("clock.duskStartHour", 19))
+        let night = Float(VelvetPackStore.number("clock.nightStartHour", 20.5))
         switch wrapped {
-        case 5..<7: return .dawn
-        case 7..<11: return .morning
-        case 11..<16.5: return .midday
-        case 16.5..<19: return .sunset
-        case 19..<20.5: return .dusk
+        case dawn..<morning: return .dawn
+        case morning..<midday: return .morning
+        case midday..<sunset: return .midday
+        case sunset..<dusk: return .sunset
+        case dusk..<night: return .dusk
         default: return .night
         }
     }
@@ -81,9 +87,11 @@ struct CityClock: Sendable {
 
     /// Cinematic pace: 0.15 in-game minutes per real second
     /// (~6.7 real minutes per in-game hour, ~18 min golden sunset).
-    static let gameMinutesPerRealSecond: Float = 0.15
+    static var gameMinutesPerRealSecond: Float { Float(VelvetPackStore.number("clock.minutesPerSecond", 0.15)) }
     /// 160 real minutes for one full Velvet City day.
-    static let realSecondsPerGameDay: Float = 24 * 60 / gameMinutesPerRealSecond
+    static var realSecondsPerGameDay: Float {
+        24 * 60 / max(gameMinutesPerRealSecond, 0.0001)
+    }
 
     /// Clock time in hours, 0 up to but not including 24.
     private(set) var hours: Float
@@ -99,6 +107,9 @@ struct CityClock: Sendable {
     ) -> CityClock {
         let parts = calendar.dateComponents(
             [.hour, .minute, .second], from: now)
+        if !VelvetPackStore.flag("clock.startFromLocalTime", true) {
+            return CityClock(hours: Float(VelvetPackStore.number("clock.startHour", 12)))
+        }
         let hour = Float(parts.hour ?? 12)
         let minute = Float(parts.minute ?? 0)
         let second = Float(parts.second ?? 0)
@@ -130,7 +141,7 @@ struct CityClock: Sendable {
     }
 
     var paceLabel: String {
-        "Cinematic pace · ~18 min sunset"
+        VelvetPackStore.text("clock.paceLabel", "Cinematic pace · ~18 min sunset")
     }
 
     /// Advances by real seconds. Hitch or background
@@ -138,6 +149,7 @@ struct CityClock: Sendable {
     mutating func advance(realSeconds: Float) {
         guard realSeconds > 0, realSeconds.isFinite else { return }
         let gameHours = realSeconds
+            * Float(VelvetPackStore.number("clock.rateScale", 1))
             * (Self.gameMinutesPerRealSecond / 60)
         hours = Self.wrapHours(hours + gameHours)
     }

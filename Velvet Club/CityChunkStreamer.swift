@@ -67,8 +67,8 @@ final class CityMeshBank {
             roughnessName: "tex-asphalt-rough",
             normalName: "tex-asphalt-normal",
             fallbackColor: UIColor(red: 0.36, green: 0.37, blue: 0.39, alpha: 1),
-            fallbackRoughness: 0.72,
-            metallic: 0.02)
+            fallbackRoughness: Float(VelvetPackStore.number("road.roughness", 0.72)),
+            metallic: Float(VelvetPackStore.number("road.metallic", 0.02)))
         sidewalk = Self.texturedPBR(
             colorName: "tex-sidewalk-color",
             roughnessName: "tex-sidewalk-rough",
@@ -124,16 +124,16 @@ final class CityMeshBank {
             roughness: 0.65, metallic: 0)
         windowGlow = Self.emissive(
             UIColor(red: 1.0, green: 0.84, blue: 0.52, alpha: 1),
-            glow: 1.4)
+            glow: Float(VelvetPackStore.number("stream.windowGlowIntensity", 1.4)))
         neonPink = Self.emissive(
             UIColor(red: 1.0, green: 0.28, blue: 0.64, alpha: 1),
-            glow: 2.4)
+            glow: Float(VelvetPackStore.number("stream.neonPinkIntensity", 2.4)))
         neonGold = Self.emissive(
             UIColor(red: 0.14, green: 0.92, blue: 0.88, alpha: 1),
-            glow: 2.2)
+            glow: Float(VelvetPackStore.number("stream.neonGoldIntensity", 2.2)))
         lampGlow = Self.emissive(
             UIColor(red: 1.0, green: 0.88, blue: 0.62, alpha: 1),
-            glow: 2.2)
+            glow: Float(VelvetPackStore.number("stream.lampGlowIntensity", 2.2)))
         foliage = Self.pbr(
             UIColor(red: 0.18, green: 0.48, blue: 0.22, alpha: 1),
             roughness: 0.82, metallic: 0)
@@ -166,7 +166,7 @@ final class CityMeshBank {
         var hazeMaterial = UnlitMaterial(
             color: UIColor(red: 0.64, green: 0.82, blue: 0.96, alpha: 1))
         hazeMaterial.blending = .transparent(
-            opacity: .init(floatLiteral: 0.16))
+            opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeMaterialOpacity", 0.16))))
         hazeMaterial.opacityThreshold = 0
         hazeMaterial.faceCulling = .none
         hazeMaterial.readsDepth = true
@@ -321,6 +321,42 @@ final class CityChunkStreamer {
         root.isEnabled = false
     }
 
+    /// districtDefs["street"] multipliers; a field
+    /// only applies when positive, else the matching
+    /// district.street.* number (default 1).
+    private static var districtPropDensity: Float {
+        if let def = VelvetPackStore.config
+            .districtDefs["street"],
+           Float(def.propDensity ?? 0) > 0 {
+            return Float(def.propDensity ?? 1)
+        }
+        return Float(VelvetPackStore.number(
+            "district.street.propDensity", 1))
+    }
+
+    private static var districtLightScale: Float {
+        if let def = VelvetPackStore.config
+            .districtDefs["street"],
+           Float(def.lightScale ?? 0) > 0 {
+            return Float(def.lightScale ?? 1)
+        }
+        return Float(VelvetPackStore.number(
+            "district.street.lightScale", 1))
+    }
+
+    /// Absolute fog override from districtDefs when
+    /// positive, else nil (sample haze is used).
+    private static var districtFogDensity: Float? {
+        if let def = VelvetPackStore.config
+            .districtDefs["street"],
+           Float(def.fogDensity ?? 0) > 0 {
+            return Float(def.fogDensity ?? 0)
+        }
+        let tuned = Float(VelvetPackStore.number(
+            "district.street.fogDensity", 0))
+        return tuned > 0 ? tuned : nil
+    }
+
     func attach(to parent: Entity) {
         if root.parent == nil {
             parent.addChild(root)
@@ -332,14 +368,14 @@ final class CityChunkStreamer {
             let baseHolder = Entity()
             baseHolder.name = "cityBaseGround"
             let ground = bank.entity(
-                mesh: bank.plane(width: 540, depth: 420),
+                mesh: bank.plane(width: Float(VelvetPackStore.number("stream.groundWidth", 540)), depth: Float(VelvetPackStore.number("stream.groundDepth", 420))),
                 material: bank.lotPad,
                 at: SIMD3<Float>(0, -0.06, -24),
                 name: "cityLandBase")
             baseHolder.addChild(ground)
             // Sparkling turquoise Atlantic Ocean stretching all the way to the horizon
             let seaHorizon = bank.entity(
-                mesh: bank.plane(width: 960, depth: 420),
+                mesh: bank.plane(width: Float(VelvetPackStore.number("stream.seaWidth", 960)), depth: Float(VelvetPackStore.number("stream.seaDepth", 420))),
                 material: bank.water,
                 at: SIMD3<Float>(0, -0.025, 396),
                 name: "atlanticHorizonWater")
@@ -347,11 +383,13 @@ final class CityChunkStreamer {
             root.addChild(baseHolder)
             baseGround = baseHolder
         }
-        if skylineRoot == nil {
+        if skylineRoot == nil,
+           VelvetPackStore.flag("stream.skylineEnabled", true) {
             skylineRoot = makeSkyline()
             if let skylineRoot { root.addChild(skylineRoot) }
         }
-        if hazeRoot == nil {
+        if hazeRoot == nil,
+           VelvetPackStore.flag("stream.hazeEnabled", true) {
             hazeRoot = makeHaze()
             if let hazeRoot { root.addChild(hazeRoot) }
         }
@@ -359,7 +397,9 @@ final class CityChunkStreamer {
             railRoot = makePerimeterRailings()
             if let railRoot { root.addChild(railRoot) }
         }
-        skyLife.attach(to: root)
+        if VelvetPackStore.flag("stream.skyLifeEnabled", true) {
+            skyLife.attach(to: root)
+        }
     }
 
     /// Pack applied: rebuild the material bank so pack
@@ -407,7 +447,7 @@ final class CityChunkStreamer {
         }
         root.isEnabled = true
         updateHaze()
-        skyLife.update(dt: dt, active: true)
+        skyLife.update(dt: dt, active: VelvetPackStore.flag("stream.skyLifeEnabled", true))
 
         let coord = CityMap.chunkCoord(for: playerPosition)
         let playerKey = pack(coord.ix, coord.iz)
@@ -444,21 +484,21 @@ final class CityChunkStreamer {
             + Int(sample.lampGlow * 20) * 32
             + Int(sample.neonGlow * 20) * 1024
         guard force || bucket != lastGlowBucket
-                || atmosphereTimer >= 0.35 else { return }
+                || atmosphereTimer >= Float(VelvetPackStore.number("stream.atmosphereRefreshSeconds", 0.35)) else { return }
         atmosphereTimer = 0
         lastGlowBucket = bucket
         paintGlow(glowWindows, glow: sample.windowGlow,
                   day: SIMD3<Float>(0.42, 0.52, 0.64),
                   night: SIMD3<Float>(1.0, 0.78, 0.42),
-                  peak: 1.7)
+                  peak: Float(VelvetPackStore.number("stream.windowGlowPeak", 1.7)) * Self.districtLightScale)
         paintGlow(glowLamps, glow: sample.lampGlow,
                   day: SIMD3<Float>(0.46, 0.48, 0.50),
                   night: SIMD3<Float>(1.0, 0.84, 0.52),
-                  peak: 2.4)
+                  peak: Float(VelvetPackStore.number("stream.lampGlowPeak", 2.4)) * Self.districtLightScale)
         paintGlow(glowNeon, glow: sample.neonGlow,
                   day: SIMD3<Float>(0.72, 0.38, 0.52),
                   night: SIMD3<Float>(1.0, 0.42, 0.68),
-                  peak: 2.2)
+                  peak: Float(VelvetPackStore.number("stream.neonGlowPeak", 2.2)) * Self.districtLightScale)
         paintHaze(sample)
     }
 
@@ -466,11 +506,19 @@ final class CityChunkStreamer {
 
     private func rebuildPending(around coord: (ix: Int, iz: Int)) {
         pending.removeAll(keepingCapacity: true)
-        let fullR = DeviceProfile.budget.chunkFullRadius
-        let shellR = DeviceProfile.budget.chunkShellRadius
+        // stream.radius / stream.shellRadius override
+        // the device budget radii when positive.
+        let radiusOverride = Float(VelvetPackStore.number("stream.radius", 0))
+        let shellOverride = Float(VelvetPackStore.number("stream.shellRadius", 0))
+        let fullR = radiusOverride > 0 ? radiusOverride
+            : DeviceProfile.budget.chunkFullRadius
+                * Float(VelvetPackStore.number("stream.radiusScale", 1))
+        let shellR = shellOverride > 0 ? shellOverride
+            : DeviceProfile.budget.chunkShellRadius
+                * Float(VelvetPackStore.number("stream.shellRadiusScale", 1))
         let thermal = PerformanceGovernor.shared.appliedThermal
         let fullLimit = thermal == .serious || thermal == .critical
-            ? CityMap.chunkSize * 0.6 : fullR
+            ? CityMap.chunkSize * Float(VelvetPackStore.number("stream.thermalFullRadiusScale", 0.6)) : fullR
         let shellLimit = thermal == .critical
             ? fullLimit : shellR
 
@@ -508,7 +556,7 @@ final class CityChunkStreamer {
     private func streamOneChunk(footprintMB: Double) {
         guard !pending.isEmpty else { return }
         let next = pending.removeFirst()
-        let immediateNeighbor = next.dist <= CityMap.chunkSize * 1.5
+        let immediateNeighbor = next.dist <= CityMap.chunkSize * Float(VelvetPackStore.number("stream.immediateNeighborScale", 1.5))
         if !immediateNeighbor {
             if PerformanceGovernor.shared.pauseBackgroundStreaming {
                 return
@@ -572,7 +620,7 @@ final class CityChunkStreamer {
     private func addRoadTiles(to holder: Entity,
                               origin: SIMD3<Float>,
                               detailed: Bool) {
-        let tile: Float = 6
+        let tile: Float = Float(VelvetPackStore.number("stream.roadTileSize", 6))
         var z: Float = 0
         while z < CityMap.chunkSize {
             var x: Float = 0
@@ -651,7 +699,7 @@ final class CityChunkStreamer {
                     to: holder, local: local,
                     width: width, height: height, depth: depth))
                 let variants = ["city-building-a", "city-building-b", "city-building-c"]
-                let count = max(1, min(3, Int((width / 12.0).rounded(.down))))
+                let count = max(1, min(Int(VelvetPackStore.number("stream.maxShellBuildingsPerLot", 3)), Int((width / Float(VelvetPackStore.number("stream.shellBuildingWidth", 12.0))).rounded(.down))))
                 let spacing = width / Float(count)
                 let startX = (lot.0 - origin.x) + spacing * 0.5
                 let baseIndex = abs(Int(cx) + Int(cz))
@@ -675,7 +723,7 @@ final class CityChunkStreamer {
                             local: SIMD3<Float>,
                             width: Float, height: Float, depth: Float) -> [Entity] {
         var added: [Entity] = []
-        let rows = max(1, Int(height / 3.2))
+        let rows = max(1, Int(height / Float(VelvetPackStore.number("stream.windowRowHeight", 3.2))))
         for row in 0..<rows {
             let y = 1.6 + Float(row) * 3.0
             let window = bank.entity(
@@ -699,7 +747,8 @@ final class CityChunkStreamer {
                 else { continue }
                 addLamp(to: holder, origin: origin, world: world)
             }
-            x += 16
+            x += max(1, Float(VelvetPackStore.number("stream.furnitureSpacing", 16))
+                / max(Self.districtPropDensity, 0.05))
         }
         if origin.z > 20 && origin.z < 100 {
             addTree(to: holder, origin: origin,
@@ -713,7 +762,7 @@ final class CityChunkStreamer {
         let local = SIMD3<Float>(
             world.x - origin.x, 0, world.z - origin.z)
         let pole = bank.entity(
-            mesh: bank.cylinder(height: 5.2, radius: 0.08),
+            mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.lampHeight", 5.2)), radius: 0.08),
             material: bank.metal,
             at: SIMD3<Float>(local.x, 2.6, local.z),
             name: "lampPole")
@@ -789,10 +838,12 @@ final class CityChunkStreamer {
             size = SIMD3<Float>(50, 18, 52)
             glow = bank.neonPink
         }
+        let venueScale = Float(VelvetPackStore.number("venue.buildingScale", 1))
+        let scaledSize = size * venueScale
         holder.addChild(bank.entity(
-            mesh: bank.box(size),
+            mesh: bank.box(scaledSize),
             material: bank.facadeBrick,
-            at: SIMD3<Float>(local.x, size.y * 0.5, local.z),
+            at: SIMD3<Float>(local.x, scaledSize.y * 0.5, local.z),
             name: "venueBody_\(venue.id)"))
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(size.x * 0.7, 1.1, 0.18)),
@@ -1007,7 +1058,7 @@ final class CityChunkStreamer {
         // Cap the permanent horizon ring to 8 bright white/aqua-glass Miami skyscraper prototypes
         // strictly OUTSIDE the playable road grid (|x| >= 274 or z <= -206 or offshore z >= 260)
         // so the Brickell & South Beach skyline towers gleamingly in every direction.
-        let skylinePool = Array(catalog.miamiSkyscrapers.prefix(8))
+        let skylinePool = Array(catalog.miamiSkyscrapers.prefix(max(1, Int(VelvetPackStore.number("stream.skylinePoolSize", 8)))))
         let towers: [(x: Float, z: Float, yaw: Float, scale: Float, seed: Int, special: String?)] = [
             // East Brickell & South Beach high-rise wall
             (276, -42, 0, 1.55, 101, nil),
@@ -1058,14 +1109,14 @@ final class CityChunkStreamer {
                     }
                     clone.position = pos
                     clone.orientation = simd_quatf(angle: t.yaw, axis: SIMD3<Float>(0, 1, 0))
-                    clone.scale = clone.scale * SIMD3<Float>(repeating: t.scale)
+                    clone.scale = clone.scale * SIMD3<Float>(repeating: t.scale * Float(VelvetPackStore.number("stream.skylineScale", 1)))
                     holder.addChild(clone)
                 }
             }
             return holder
         }
         for t in towers {
-            let h: Float = 36 * t.scale
+            let h: Float = Float(VelvetPackStore.number("stream.skylineFallbackHeight", 36)) * t.scale * Float(VelvetPackStore.number("stream.skylineScale", 1))
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(18, h, 14)),
                 material: bank.facadeCool,
@@ -1080,13 +1131,13 @@ final class CityChunkStreamer {
         holder.name = "duskHorizonHaze"
         var skyHaze = UnlitMaterial(
             color: UIColor(red: 0.74, green: 0.86, blue: 0.98, alpha: 1))
-        skyHaze.blending = .transparent(opacity: .init(floatLiteral: 0.10))
+        skyHaze.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeOpacity", 0.10))))
         skyHaze.opacityThreshold = 0
         skyHaze.faceCulling = .none
         skyHaze.readsDepth = true
         skyHaze.writesDepth = false
         let band = bank.entity(
-            mesh: bank.cylinder(height: 26, radius: 248),
+            mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.hazeHeight", 26)), radius: Float(VelvetPackStore.number("stream.hazeRadius", 248))),
             material: skyHaze,
             at: SIMD3<Float>(0, 10, 0),
             name: "hazeBand")
@@ -1106,7 +1157,7 @@ final class CityChunkStreamer {
         let maxX = CityMap.maxX - CityMap.railingInset
         let minZ = CityMap.minZ + CityMap.railingInset
         let maxZ = CityMap.ocean.minZ - 0.6
-        let height: Float = 1.15
+        let height: Float = Float(VelvetPackStore.number("stream.railingHeight", 1.15))
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(maxX - minX, height, 0.18)),
             material: bank.railing,
@@ -1197,7 +1248,7 @@ final class CityChunkStreamer {
         material.metallic = .init(floatLiteral: 0)
         if glow > 0.04 {
             material.emissiveColor = .init(color: ui)
-            material.emissiveIntensity = 0.12 + glow * peak
+            material.emissiveIntensity = Float(VelvetPackStore.number("stream.glowEmissiveBase", 0.12)) + glow * peak
         }
         for entity in entities {
             entity.model?.materials = [material]
@@ -1212,8 +1263,10 @@ final class CityChunkStreamer {
                 green: CGFloat(sample.hazeColor.y),
                 blue: CGFloat(sample.hazeColor.z),
                 alpha: 1))
+        let fog = Self.districtFogDensity
+            ?? sample.hazeOpacity * Float(VelvetPackStore.number("weather.fogDensity", 1))
         material.blending = .transparent(
-            opacity: .init(floatLiteral: sample.hazeOpacity))
+            opacity: .init(floatLiteral: fog))
         material.opacityThreshold = 0
         material.faceCulling = .none
         material.readsDepth = true

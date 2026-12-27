@@ -73,16 +73,29 @@ final class CityEnvironmentController {
     private(set) var trafficPhaseSeconds: Float = 0
 
     /// Seconds for one full 24 hour cycle.
-    static let cycleDurationSeconds: Float =
+    static var cycleDurationSeconds: Float {
         CityClock.realSecondsPerGameDay
+    }
+
+    /// districtDefs["street"] light multiplier when a
+    /// usable lightScale is set, else 1.
+    static var districtLightScale: Float {
+        if let def = VelvetPackStore.config
+            .districtDefs["street"],
+           Float(def.lightScale ?? 0) > 0 {
+            return Float(def.lightScale ?? 1)
+        }
+        return Float(VelvetPackStore.number(
+            "district.street.lightScale", 1))
+    }
 
     // City centre and sky extents. The dome sits well
     // past the 535 x 440 m district grid and inside the
     // camera far plane. Clouds stay inside the dome
     // ellipsoid so the dome depth never clips them.
     private static let centre = SIMD3<Float>(0, 0, 0)
-    private static let skyRadius: Float = 430
-    private static let skySquash: Float = 0.62
+    private static var skyRadius: Float { Float(VelvetPackStore.number("weather.skyRadius", 430)) }
+    private static var skySquash: Float { Float(VelvetPackStore.number("weather.skySquash", 0.62)) }
 
     private var sunSin: Float = 0
     private var moonSin: Float = 0
@@ -172,10 +185,12 @@ final class CityEnvironmentController {
     }
 
     private var trafficState: TrafficState {
+        let green = Float(VelvetPackStore.number("trafficLight.greenSeconds", 7))
+        let yellow = Float(VelvetPackStore.number("trafficLight.yellowSeconds", 2))
         switch trafficPhaseSeconds {
-        case ..<7: return .eastWestGreen
-        case ..<9: return .eastWestYellow
-        case ..<16: return .northSouthGreen
+        case ..<green: return .eastWestGreen
+        case ..<(green + yellow): return .eastWestYellow
+        case ..<(green * 2 + yellow): return .northSouthGreen
         default: return .northSouthYellow
         }
     }
@@ -218,10 +233,13 @@ final class CityEnvironmentController {
     @discardableResult
     func update(dt: Float, venue: Venue,
                 playerPosition: SIMD3<Float>) -> Float {
-        let step = min(max(dt, 0), 1)
+        let step = min(max(dt, 0), Float(VelvetPackStore.number("weather.maxDt", 1)))
         clock.advance(realSeconds: step)
+        let lightCycle = max(1,
+            (Float(VelvetPackStore.number("trafficLight.greenSeconds", 7))
+                + Float(VelvetPackStore.number("trafficLight.yellowSeconds", 2))) * 2)
         trafficPhaseSeconds = (trafficPhaseSeconds + step)
-            .truncatingRemainder(dividingBy: 18)
+            .truncatingRemainder(dividingBy: lightCycle)
         computeState()
 
         let outdoor = venue == .street || venue == .rooftop
@@ -424,7 +442,7 @@ final class CityEnvironmentController {
         let glow = Self.clamp(1 - daylight, 0, 1)
         if glow > 0.04 {
             material.emissiveColor = .init(color: uiColour(colour))
-            material.emissiveIntensity = 0.15 + glow * 1.85
+            material.emissiveIntensity = Float(VelvetPackStore.number("weather.windowEmissiveBase", 0.15)) + glow * Float(VelvetPackStore.number("weather.windowEmissiveScale", 1.85))
         }
         return material
     }
@@ -544,7 +562,7 @@ final class CityEnvironmentController {
         moonSin = atmosphere.moonSin
         daylight = atmosphere.daylight
         nightFactor = atmosphere.nightFactor
-        isNight = daylight < 0.35
+        isNight = daylight < Float(VelvetPackStore.number("weather.nightThreshold", 0.35))
         duskFactor = max(atmosphere.duskFactor, atmosphere.dawnFactor)
         trafficGreenForEastWest = trafficState == .eastWestGreen
         trafficYellowForEastWest = trafficState == .eastWestYellow
@@ -557,9 +575,9 @@ final class CityEnvironmentController {
     private func placeBodies() {
         let sunAngle = atmosphere.sunAngle
         let sunPosition = SIMD3<Float>(
-            Self.centre.x + cos(sunAngle) * 310,
-            sin(sunAngle) * 160,
-            Self.centre.z - 48)
+            Self.centre.x + cos(sunAngle) * Float(VelvetPackStore.number("weather.sunDistance", 310)),
+            sin(sunAngle) * Float(VelvetPackStore.number("weather.sunHeight", 160)),
+            Self.centre.z - Float(VelvetPackStore.number("weather.sunNorthOffset", 48)))
         sunGroup.position = sunPosition
         sunGroup.isEnabled = sunSin > -0.07
         sunGroup.look(at: Self.centre, from: sunPosition,
@@ -567,9 +585,9 @@ final class CityEnvironmentController {
 
         let moonAngle = sunAngle + Float.pi
         let moonPosition = SIMD3<Float>(
-            Self.centre.x + cos(moonAngle) * 300,
-            sin(moonAngle) * 148,
-            Self.centre.z + 52)
+            Self.centre.x + cos(moonAngle) * Float(VelvetPackStore.number("weather.moonDistance", 300)),
+            sin(moonAngle) * Float(VelvetPackStore.number("weather.moonHeight", 148)),
+            Self.centre.z + Float(VelvetPackStore.number("weather.moonSouthOffset", 52)))
         moonGroup.position = moonPosition
         moonGroup.isEnabled = moonSin > -0.07
         moonGroup.look(at: Self.centre, from: moonPosition,
@@ -595,12 +613,12 @@ final class CityEnvironmentController {
 
         // Intensity writes are throttled. Direction still
         // tracks every frame so the sun arc stays smooth.
-        let rewriteLights = lightRefreshTimer >= 0.25
+        let rewriteLights = lightRefreshTimer >= Float(VelvetPackStore.number("weather.lightRefreshSeconds", 0.25))
             || lastSunIntensity < 0
         if rewriteLights {
             lightRefreshTimer = 0
             let skyCfg = VelvetPackStore.config.sky
-            let sunStrength = atmosphere.sunIntensity * 0.92
+            let sunStrength = atmosphere.sunIntensity * Float(VelvetPackStore.number("weather.sunScale", 0.92)) * Self.districtLightScale
                 * skyCfg.sunIntensity * skyCfg.exposure
             sunLight.isEnabled = sunStrength > 20 && sunSin > -0.04
             if abs(sunStrength - lastSunIntensity) > 8
@@ -622,12 +640,12 @@ final class CityEnvironmentController {
                 relativeTo: nil)
             skyFillLight.components.set(DirectionalLightComponent(
                 color: Self.uiColour(atmosphere.ambientColor),
-                intensity: (1400 + atmosphere.daylight * 2200)
+                intensity: (Float(VelvetPackStore.number("weather.skyFillBase", 1400)) + atmosphere.daylight * Float(VelvetPackStore.number("weather.skyFillPerDaylight", 2200)))
                     * skyCfg.skyFillScale * skyCfg.exposure,
                 isRealWorldProxy: false))
 
             let moonStrength = atmosphere.moonIntensity
-                * Self.clamp(moonSin * 1.6, 0, 1)
+                * Self.clamp(moonSin * Float(VelvetPackStore.number("weather.moonRamp", 1.6)), 0, 1) * Float(VelvetPackStore.number("weather.moonScale", 1))
             moonLight.isEnabled = moonStrength > 18 && moonSin > -0.02
             if abs(moonStrength - lastMoonIntensity) > 6
                 || lastMoonIntensity < 0 {
@@ -644,9 +662,10 @@ final class CityEnvironmentController {
                 lastAmbientIntensity = atmosphere.ambientIntensity
                 ambientLight.components.set(PointLightComponent(
                     color: Self.uiColour(atmosphere.ambientColor),
-                    intensity: atmosphere.ambientIntensity * 0.55
-                        * skyCfg.ambientScale * skyCfg.exposure,
-                    attenuationRadius: 240))
+                    intensity: atmosphere.ambientIntensity * Float(VelvetPackStore.number("weather.ambientScale", 0.55))
+                        * skyCfg.ambientScale * skyCfg.exposure
+                        * Self.districtLightScale,
+                    attenuationRadius: Float(VelvetPackStore.number("weather.ambientRadius", 240))))
             }
         }
 
@@ -662,7 +681,9 @@ final class CityEnvironmentController {
     private func relocateLightPool(playerPosition: SIMD3<Float>,
                                    venue: Venue,
                                    lampStrength: Float) {
-        guard venue == .street, lampStrength > 0.02 else {
+        guard venue == .street, lampStrength > 0.02,
+              VelvetPackStore.flag("weather.lampsEnabled", true)
+        else {
             for lamp in lampLights {
                 lamp.entity.isEnabled = false
             }
@@ -679,19 +700,19 @@ final class CityEnvironmentController {
             if index < ranked.count {
                 let target = ranked[index].0
                 var position = lamp.entity.position
-                position += (target - position) * 0.18
+                position += (target - position) * Float(VelvetPackStore.number("weather.lampFollowFactor", 0.18))
                 lamp.entity.position = position
                 lampLights[index].position = position
                 let distance = sqrt(ranked[index].1)
-                let near = Self.smoothstep(48, 18, distance)
-                let intensity = 1350 * lampStrength * max(near, 0.35)
+                let near = Self.smoothstep(Float(VelvetPackStore.number("weather.lampNearFar", 48)), Float(VelvetPackStore.number("weather.lampNearClose", 18)), distance)
+                let intensity = Float(VelvetPackStore.number("weather.lampIntensity", 1350)) * lampStrength * max(near, Float(VelvetPackStore.number("weather.lampMinNear", 0.35))) * Self.districtLightScale
                 lamp.entity.isEnabled = intensity > 20
                 if lamp.entity.isEnabled {
                     lamp.entity.components.set(PointLightComponent(
                         color: UIColor(red: 1.0, green: 0.80,
                                        blue: 0.52, alpha: 1),
                         intensity: intensity,
-                        attenuationRadius: 22))
+                        attenuationRadius: Float(VelvetPackStore.number("weather.lampRadius", 22))))
                 }
             } else {
                 lamp.entity.isEnabled = false
@@ -709,7 +730,7 @@ final class CityEnvironmentController {
     private func refreshVisuals(force: Bool) {
         if !force {
             let hoursMoved = abs(clock.hours - lastVisualHours)
-            if visualRefreshTimer < 0.40,
+            if visualRefreshTimer < Float(VelvetPackStore.number("weather.visualRefreshSeconds", 0.40)),
                hoursMoved < 0.04,
                abs(daylight - lastVisualDaylight) < 0.008,
                abs(duskFactor - lastVisualDusk) < 0.008 {
@@ -738,7 +759,7 @@ final class CityEnvironmentController {
             dome.model?.materials = [material]
         }
 
-        starsRoot.isEnabled = atmosphere.starVisibility > 0.04
+        starsRoot.isEnabled = VelvetPackStore.flag("weather.starsEnabled", true) && atmosphere.starVisibility > Float(VelvetPackStore.number("weather.starThreshold", 0.04))
         if starsRoot.isEnabled {
             let starColour = Self.lerp(
                 SIMD3<Float>(0.35, 0.42, 0.62),
@@ -1016,16 +1037,16 @@ final class CityEnvironmentController {
         // so the field is the same every launch. Sizes
         // vary, a subset twinkles in updateStars.
         var random = SeededRandom(seed: 0x51A7)
-        for index in 0..<110 {
+        for index in 0..<max(0, Int(VelvetPackStore.number("weather.starCount", 110))) {
             let azimuth = random.nextFloat() * 2 * Float.pi
             let elevation = 0.14 + random.nextFloat() * 1.28
-            let radius: Float = 184
+            let radius: Float = Float(VelvetPackStore.number("weather.starRadius", 184))
             let horizontal = radius * cos(elevation)
             let position = SIMD3<Float>(
                 Self.centre.x + horizontal * cos(azimuth),
                 radius * sin(elevation) * Self.skySquash,
                 Self.centre.z + horizontal * sin(azimuth))
-            let size = 0.9 + random.nextFloat() * 1.9
+            let size = Float(VelvetPackStore.number("weather.starSizeBase", 0.9)) + random.nextFloat() * Float(VelvetPackStore.number("weather.starSizeRange", 1.9))
             let star = makeSprite(
                 name: "star_\(index)",
                 width: size, height: size)
@@ -1043,8 +1064,8 @@ final class CityEnvironmentController {
     private func updateStars() {
         guard starsRoot.isEnabled else { return }
         for star in starSprites {
-            let twinkle = 0.82
-                + 0.18 * sin(elapsed * 2.1 + star.phase)
+            let twinkle = Float(VelvetPackStore.number("weather.starTwinkleBase", 0.82))
+                + Float(VelvetPackStore.number("weather.starTwinkleAmount", 0.18)) * sin(elapsed * Float(VelvetPackStore.number("weather.starTwinkleSpeed", 2.1)) + star.phase)
             let size = star.baseScale * twinkle
             star.entity.scale = SIMD3<Float>(size, size, 1)
         }
@@ -1086,16 +1107,15 @@ final class CityEnvironmentController {
             // Heights clear the tallest towers: no cloud
             // sprite bottom comes near a roofline. Widths
             // and opacity are down from the old blanket.
-            (.cirrus, 7,
-             ["cloud-cirrus-a", "cloud-cirrus-b"],
-             132...162, 84...132, 2, 0.9, 0.34),
-            (.cumulus, 14,
-             ["cloud-cumulus-a", "cloud-cumulus-b",
-              "cloud-cumulus-c"],
-             112...142, 54...90, 3, 1.4, 0.52),
-            (.stratus, 6,
-             ["cloud-stratus-a"],
-             106...130, 70...108, 2, 1.8, 0.38)
+            (.cirrus, VelvetPackStore.flag("weather.cloudsEnabled", true) ? max(0, Int(VelvetPackStore.number("weather.cloudCirrusCount", 7))) : 0,
+             VelvetPackStore.list("weather.cloudCirrusVariants", ["cloud-cirrus-a", "cloud-cirrus-b"]),
+             Float(VelvetPackStore.number("weather.cloudCirrusMinHeight", 132))...Float(VelvetPackStore.number("weather.cloudCirrusMaxHeight", 162)), Float(VelvetPackStore.number("weather.cloudCirrusMinWidth", 84))...Float(VelvetPackStore.number("weather.cloudCirrusMaxWidth", 132)), max(1, Int(VelvetPackStore.number("weather.cloudCirrusSprites", 2))), Float(VelvetPackStore.number("weather.cloudCirrusSpeed", 0.9)), Float(VelvetPackStore.number("weather.cloudCirrusOpacity", 0.34))),
+            (.cumulus, VelvetPackStore.flag("weather.cloudsEnabled", true) ? max(0, Int(VelvetPackStore.number("weather.cloudCumulusCount", 14))) : 0,
+             VelvetPackStore.list("weather.cloudCumulusVariants", ["cloud-cumulus-a", "cloud-cumulus-b", "cloud-cumulus-c"]),
+             Float(VelvetPackStore.number("weather.cloudCumulusMinHeight", 112))...Float(VelvetPackStore.number("weather.cloudCumulusMaxHeight", 142)), Float(VelvetPackStore.number("weather.cloudCumulusMinWidth", 54))...Float(VelvetPackStore.number("weather.cloudCumulusMaxWidth", 90)), max(1, Int(VelvetPackStore.number("weather.cloudCumulusSprites", 3))), Float(VelvetPackStore.number("weather.cloudCumulusSpeed", 1.4)), Float(VelvetPackStore.number("weather.cloudCumulusOpacity", 0.52))),
+            (.stratus, VelvetPackStore.flag("weather.cloudsEnabled", true) ? max(0, Int(VelvetPackStore.number("weather.cloudStratusCount", 6))) : 0,
+             VelvetPackStore.list("weather.cloudStratusVariants", ["cloud-stratus-a"]),
+             Float(VelvetPackStore.number("weather.cloudStratusMinHeight", 106))...Float(VelvetPackStore.number("weather.cloudStratusMaxHeight", 130)), Float(VelvetPackStore.number("weather.cloudStratusMinWidth", 70))...Float(VelvetPackStore.number("weather.cloudStratusMaxWidth", 108)), max(1, Int(VelvetPackStore.number("weather.cloudStratusSprites", 2))), Float(VelvetPackStore.number("weather.cloudStratusSpeed", 1.8)), Float(VelvetPackStore.number("weather.cloudStratusOpacity", 0.38)))
         ]
 
         for spec in specs {
@@ -1128,9 +1148,11 @@ final class CityEnvironmentController {
                     ? 0.44 : 0.22
 
                 for spriteIndex in 0..<spec.sprites {
-                    let variant = spec.variants[
-                        (index + spriteIndex)
-                            % spec.variants.count]
+                    let variant = spec.variants.isEmpty
+                        ? "cloud-cumulus-a"
+                        : spec.variants[
+                            (index + spriteIndex)
+                                % spec.variants.count]
                     let spread = Float(spriteIndex)
                         - Float(spec.sprites - 1) / 2
                     let width = baseWidth
@@ -1210,9 +1232,9 @@ final class CityEnvironmentController {
     ) -> SIMD3<Float> {
         let south: Float
         switch layer {
-        case .cirrus: south = 0.16
-        case .cumulus: south = 0.22
-        case .stratus: south = 0.28
+        case .cirrus: south = Float(VelvetPackStore.number("weather.windSouthCirrus", 0.16))
+        case .cumulus: south = Float(VelvetPackStore.number("weather.windSouthCumulus", 0.22))
+        case .stratus: south = Float(VelvetPackStore.number("weather.windSouthStratus", 0.28))
         }
         return simd_normalize(SIMD3<Float>(1, 0, south))
     }
@@ -1231,12 +1253,12 @@ final class CityEnvironmentController {
             // lulling stratus, which reads as weather,
             // while the layer averages keep their
             // order.
-            let gust = 1 + 0.18
-                * sin(elapsed * 0.13 + cloud.phase * 2.3)
+            let gust = 1 + Float(VelvetPackStore.number("weather.cloudGustAmount", 0.18))
+                * sin(elapsed * Float(VelvetPackStore.number("weather.cloudGustSpeed", 0.13)) + cloud.phase * 2.3)
             cloud.root.position += cloud.wind
                 * (cloud.speed * gust * dt)
             cloud.root.position.y = cloud.baseY
-                + sin(elapsed * 0.05 + cloud.phase) * 0.7
+                + sin(elapsed * Float(VelvetPackStore.number("weather.cloudBobSpeed", 0.05)) + cloud.phase) * Float(VelvetPackStore.number("weather.cloudBobAmount", 0.7))
             let limit = Self.maxCloudRadius(
                 y: cloud.root.position.y)
             // Split the offset from centre into a part
@@ -1579,7 +1601,10 @@ final class CityEnvironmentController {
         // anchors. Every lamp head stays emissive.
         let lamps = Entity()
         lamps.name = "streetLampLights"
-        let pool = max(1, DeviceProfile.budget.streetLightPool)
+        let poolCap = Int(VelvetPackStore.number("weather.lampPoolCap", 0))
+        let pool = max(1, poolCap > 0
+            ? min(poolCap, DeviceProfile.budget.streetLightPool)
+            : DeviceProfile.budget.streetLightPool)
         for index in 0..<pool {
             let position = SIMD3<Float>(0, 5.4, 4.25)
             let light = Entity()
@@ -1601,6 +1626,7 @@ final class CityEnvironmentController {
             ImageBasedLightComponent.self] else { return }
         let exponent = atmosphere.iblExponent
             * VelvetPackStore.config.sky.exposure
+            * Float(VelvetPackStore.number("weather.iblScale", 1))
         guard force || abs(exponent - lastIBLExponent) > 0.015
         else { return }
         lastIBLExponent = exponent

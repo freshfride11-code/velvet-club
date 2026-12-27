@@ -16,15 +16,15 @@ import simd
 
 enum CityCamera {
 
-    static let streetDistance: Float = 6.2
-    static let streetHeight: Float = 2.05
-    static let driveDistance: Float = 8.4
-    static let previewDistance: Float = 6.2
-    static let minPitch: Float = 0.08
-    static let maxPitch: Float = 0.22
-    static let defaultPitch: Float = 0.12
-    static let clearance: Float = 0.55
-    static let minBoom: Float = 5.4
+    static var streetDistance: Float { Float(VelvetPackStore.number("camera.distance", 6.2)) }
+    static var streetHeight: Float { Float(VelvetPackStore.number("camera.height", 2.05)) }
+    static var driveDistance: Float { Float(VelvetPackStore.number("camera.driveDistance", 8.4)) }
+    static var previewDistance: Float { Float(VelvetPackStore.number("camera.previewDistance", 6.2)) }
+    static var minPitch: Float { Float(VelvetPackStore.number("camera.minPitch", 0.08)) }
+    static var maxPitch: Float { Float(VelvetPackStore.number("camera.maxPitch", 0.22)) }
+    static var defaultPitch: Float { Float(VelvetPackStore.number("camera.defaultPitch", 0.12)) }
+    static var clearance: Float { Float(VelvetPackStore.number("camera.clearance", 0.55)) }
+    static var minBoom: Float { Float(VelvetPackStore.number("camera.minBoom", 5.4)) }
 
     struct Pose {
         var position: SIMD3<Float>
@@ -52,9 +52,9 @@ enum CityCamera {
         var position = target + offset
         // Keep the authored over-shoulder height even if
         // pitch is nudged, so the horizon stays readable.
-        let wantedY = targetY + (streetHeight - 1.45)
-        if distance >= streetDistance - 0.2 {
-            position.y = max(position.y, wantedY * 0.92)
+        let wantedY = targetY + (streetHeight - Float(VelvetPackStore.number("camera.targetHeightOffset", 1.45)))
+        if distance >= streetDistance - Float(VelvetPackStore.number("camera.heightBand", 0.2)) {
+            position.y = max(position.y, wantedY * Float(VelvetPackStore.number("camera.minHeightFactor", 0.92)))
         }
         return Pose(position: position, target: target)
     }
@@ -75,7 +75,7 @@ enum CityCamera {
         let length = simd_length(boom)
         guard length > 0.001 else { return desired }
         let minT = min(1, minBoom / length)
-        let steps = 12
+        let steps = max(1, Int(VelvetPackStore.number("camera.boomSteps", 12)))
         for step in 1...steps {
             let t = 1 - Float(step) / Float(steps) * (1 - minT)
             let sample = target + boom * t
@@ -111,7 +111,7 @@ enum CityCamera {
         dt: Float,
         rate: Float
     ) -> SIMD3<Float> {
-        let blend = 1 - exp(-rate * max(dt, 0))
+        let blend = 1 - exp(-rate * Float(VelvetPackStore.number("camera.smoothingScale", 1)) * max(dt, 0))
         return current + (target - current) * blend
     }
 
@@ -124,7 +124,7 @@ enum CityCamera {
         var delta = target - current
         while delta > .pi { delta -= 2 * .pi }
         while delta < -.pi { delta += 2 * .pi }
-        let blend = 1 - exp(-rate * max(dt, 0))
+        let blend = 1 - exp(-rate * Float(VelvetPackStore.number("camera.angleSmoothingScale", 1)) * max(dt, 0))
         return current + delta * blend
     }
 
@@ -140,7 +140,7 @@ enum CityCamera {
             0,
             lookTarget.z - cameraPosition.z)
         let length = simd_length(forward)
-        if length < 0.05 {
+        if length < Float(VelvetPackStore.number("camera.minForwardLength", 0.05)) {
             forward = SIMD3<Float>(
                 -sin(fallbackYaw), 0, -cos(fallbackYaw))
         } else {

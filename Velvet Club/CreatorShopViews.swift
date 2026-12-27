@@ -42,32 +42,37 @@ struct CreatorSheetView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    characterPicker
-                    bodyPresetSection
-                    shortBlackDressSection
-                    if draft.blackDressID != "none" {
-                        swatchSection(
-                            title: "Black dress shade",
-                            options: AppearanceCatalog.blackShades,
-                            selectedID: draft.blackShadeID,
-                            lockedID: { _ in nil }
-                        ) { draft.blackShadeID = $0 }
+                    if VelvetPackStore.flag("creator.showCharacterPicker", true) {
+                        characterPicker
                     }
+                    if VelvetPackStore.flag("creator.showBodySection", true) {
+                        bodySection
+                    }
+                    if VelvetPackStore.flag("creator.showDressSection", true) {
+                        dressSection
+                    }
+                    if VelvetPackStore.flag("creator.showSkinTones", true) {
                     swatchSection(
-                        title: "Skin tone",
-                        options: AppearanceCatalog.skinTones,
+                        title: VelvetPackStore.text("text.creator.skinTone", "Skin tone"),
+                        options: AppearanceCatalog.remoteSkinTones,
                         selectedID: draft.skinToneID,
                         lockedID: { _ in nil }
                     ) { draft.skinToneID = $0 }
+                    }
+                    if VelvetPackStore.flag("creator.showHairColours", true) {
                     swatchSection(
-                        title: "Hair colour",
-                        options: AppearanceCatalog.hairColours,
+                        title: VelvetPackStore.text("text.creator.hairColour", "Hair colour"),
+                        options: AppearanceCatalog.remoteHairColours,
                         selectedID: draft.hairColourID,
                         lockedID: { _ in nil }
                     ) { draft.hairColourID = $0 }
-                    hairstylePicker
+                    }
+                    if VelvetPackStore.flag("creator.showHairstyles", true) {
+                        hairstylePicker
+                    }
+                    if VelvetPackStore.flag("creator.showOutfitColourways", true) {
                     swatchSection(
-                        title: "Outfit colourway",
+                        title: VelvetPackStore.text("text.creator.outfitColourway", "Outfit colourway"),
                         options: AppearanceCatalog.outfitColourways,
                         selectedID: draft.outfitColourwayID,
                         lockedID: { option in
@@ -75,43 +80,49 @@ struct CreatorSheetView: View {
                                 kind: .outfit, colourwayID: option.id)
                                 ? nil
                                 : ShopCatalog.item(
-                                    id: "outfit-\(option.id)")?.price
+                                    id: "outfit-\(option.id)").map {
+                                        AppearanceCatalog.outfitPrice(
+                                            id: option.id, bundled: $0.price)
+                                    }
                         }
-                    ) {
-                        draft.blackDressID = "none"
-                        draft.outfitColourwayID = $0
+                    ) { draft.outfitColourwayID = $0 }
                     }
+                    if VelvetPackStore.flag("creator.showShoeColours", true) {
                     swatchSection(
-                        title: "Shoe colour",
-                        options: AppearanceCatalog.shoeColours,
+                        title: VelvetPackStore.text("text.creator.shoeColour", "Shoe colour"),
+                        options: AppearanceCatalog.remoteShoeColours,
                         selectedID: draft.shoeColourID,
                         lockedID: { option in
                             viewModel.isColourwayOwned(
                                 kind: .shoes, colourwayID: option.id)
                                 ? nil
                                 : ShopCatalog.item(
-                                    id: "shoes-\(option.id)")?.price
+                                    id: "shoes-\(option.id)").map {
+                                        AppearanceCatalog.shoePrice(
+                                            id: option.id, bundled: $0.price)
+                                    }
                         }
                     ) { draft.shoeColourID = $0 }
+                    }
                     if !lockedMessage.isEmpty {
                         Text(lockedMessage)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
-                    Text("Adult proportions & short black dresses apply live PBR fabric finishes.")
+                    Text(VelvetPackStore.text("text.creator.hairstyleNote", "One base hairstyle per character. Length and volume adjust the same hair."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
                 .padding()
             }
-            .navigationTitle("Creator")
+            .navigationTitle(VelvetPackStore.text("text.creator.title", "Creator"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Close") { dismiss() }
+                    Button(VelvetPackStore.text("text.common.close", "Close")) { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Apply") {
+                    Button(VelvetPackStore.text("text.creator.apply", "Apply")) {
                         applied = true
                         viewModel.applyAppearance(draft)
                         saved = draft
@@ -136,197 +147,97 @@ struct CreatorSheetView: View {
         }
     }
 
-    private var bodySection: some View {
+    @MainActor private var bodySection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Body").font(.headline)
+            Text(VelvetPackStore.text("text.creator.body", "Body")).font(.headline)
             HStack(spacing: 8) {
-                Button("Hourglass") {
-                    draft.hips = 1.22; draft.waist = 0.82
-                    draft.bust = 1.12; draft.shoulders = 0.96
-                    draft.muscle = 1.0
+                Button(VelvetPackStore.text("text.creator.preset.hourglass", "Hourglass")) {
+                    draft.hips = VelvetPackStore.number("creator.preset.hourglass.hips", 1.22); draft.waist = VelvetPackStore.number("creator.preset.hourglass.waist", 0.82)
+                    draft.bust = VelvetPackStore.number("creator.preset.hourglass.bust", 1.12); draft.shoulders = VelvetPackStore.number("creator.preset.hourglass.shoulders", 0.96)
+                    draft.muscle = VelvetPackStore.number("creator.preset.hourglass.muscle", 1.0)
                 }
-                Button("Athletic") {
-                    draft.hips = 0.98; draft.waist = 0.92
-                    draft.bust = 0.98; draft.shoulders = 1.12
-                    draft.muscle = 1.10
+                Button(VelvetPackStore.text("text.creator.preset.athletic", "Athletic")) {
+                    draft.hips = VelvetPackStore.number("creator.preset.athletic.hips", 0.98); draft.waist = VelvetPackStore.number("creator.preset.athletic.waist", 0.92)
+                    draft.bust = VelvetPackStore.number("creator.preset.athletic.bust", 0.98); draft.shoulders = VelvetPackStore.number("creator.preset.athletic.shoulders", 1.12)
+                    draft.muscle = VelvetPackStore.number("creator.preset.athletic.muscle", 1.10)
                 }
-                Button("Slender") {
-                    draft.hips = 0.90; draft.waist = 0.88
-                    draft.bust = 0.90; draft.shoulders = 0.92
-                    draft.muscle = 0.95
+                Button(VelvetPackStore.text("text.creator.preset.slender", "Slender")) {
+                    draft.hips = VelvetPackStore.number("creator.preset.slender.hips", 0.90); draft.waist = VelvetPackStore.number("creator.preset.slender.waist", 0.88)
+                    draft.bust = VelvetPackStore.number("creator.preset.slender.bust", 0.90); draft.shoulders = VelvetPackStore.number("creator.preset.slender.shoulders", 0.92)
+                    draft.muscle = VelvetPackStore.number("creator.preset.slender.muscle", 0.95)
                 }
-                Button("Reset") {
-                    draft.hips = 1; draft.waist = 1; draft.bust = 1
-                    draft.shoulders = 1; draft.muscle = 1
-                    draft.height = 1
+                Button(VelvetPackStore.text("text.creator.preset.reset", "Reset")) {
+                    draft.hips = VelvetPackStore.number("creator.preset.reset.hips", 1); draft.waist = VelvetPackStore.number("creator.preset.reset.waist", 1); draft.bust = VelvetPackStore.number("creator.preset.reset.bust", 1)
+                    draft.shoulders = VelvetPackStore.number("creator.preset.reset.shoulders", 1); draft.muscle = VelvetPackStore.number("creator.preset.reset.muscle", 1)
+                    draft.height = VelvetPackStore.number("creator.preset.reset.height", 1)
                 }
             }
             .buttonStyle(.bordered)
-            bodySlider("Hips", $draft.hips)
-            bodySlider("Waist", $draft.waist)
-            bodySlider(draft.gender == .female ? "Bust" : "Chest",
+            bodySlider(VelvetPackStore.text("text.creator.hips", "Hips"), $draft.hips)
+            bodySlider(VelvetPackStore.text("text.creator.waist", "Waist"), $draft.waist)
+            bodySlider(draft.gender == .female
+                        ? VelvetPackStore.text("text.creator.bust", "Bust")
+                        : VelvetPackStore.text("text.creator.chest", "Chest"),
                        $draft.bust)
-            bodySlider("Shoulders", $draft.shoulders)
-            bodySlider("Muscle", $draft.muscle)
-            bodySlider("Height", $draft.height)
+            bodySlider(VelvetPackStore.text("text.creator.shoulders", "Shoulders"), $draft.shoulders)
+            bodySlider(VelvetPackStore.text("text.creator.muscle", "Muscle"), $draft.muscle)
+            bodySlider(VelvetPackStore.text("text.creator.height", "Height"), $draft.height)
         }
     }
 
+    @MainActor
     private func bodySlider(
         _ title: String, _ value: Binding<Double>
     ) -> some View {
         HStack {
             Text(title).frame(width: 86, alignment: .leading)
-            Slider(value: value, in: 0.82...1.30)
+            Slider(value: value, in: VelvetPackStore.number("creator.bodySliderMin", 0.82)...VelvetPackStore.number("creator.bodySliderMax", 1.30))
             Text(String(format: "%.2f", value.wrappedValue))
                 .font(.caption.monospacedDigit())
                 .frame(width: 38)
         }
     }
 
-    private var dressSection: some View {
+    @MainActor private var dressSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(draft.gender == .female
-                 ? "Short black dress" : "Outfit style")
+                 ? VelvetPackStore.text("text.creator.shortBlackDress", "Short black dress")
+                 : VelvetPackStore.text("text.creator.outfitStyle", "Outfit style"))
                 .font(.headline)
-            Picker("Dress style", selection: $draft.dressStyleID) {
-                ForEach(AppearanceCatalog.dressStyles.indices,
+            Picker(VelvetPackStore.text("text.creator.dressStyle", "Dress style"), selection: $draft.dressStyleID) {
+                ForEach(AppearanceCatalog.remoteDressStyles.indices,
                         id: \.self) { index in
-                    let style = AppearanceCatalog.dressStyles[index]
+                    let style = AppearanceCatalog.remoteDressStyles[index]
                     Text(style.label).tag(style.id)
                 }
             }
             .pickerStyle(.menu)
             if draft.gender == .female {
-                Text("Wearing a short black dress. Pick a silhouette, then an outfit colourway below to change the colour.")
+                Text(VelvetPackStore.text("text.creator.dressNote", "Wearing a short black dress. Pick a silhouette, then an outfit colourway below to change the colour."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
     }
 
-    private var characterPicker: some View {
+    @MainActor private var characterPicker: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Character")
+            Text(VelvetPackStore.text("text.creator.character", "Character"))
                 .font(.headline)
-            Picker("Character", selection: $draft.gender) {
-                Text("Female").tag(PlayerGender.female)
-                Text("Male").tag(PlayerGender.male)
+            Picker(VelvetPackStore.text("text.creator.character", "Character"), selection: $draft.gender) {
+                Text(VelvetPackStore.text("text.creator.female", "Female")).tag(PlayerGender.female)
+                Text(VelvetPackStore.text("text.creator.male", "Male")).tag(PlayerGender.male)
             }
             .pickerStyle(.segmented)
         }
     }
 
-    private var bodyPresetSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Body & Proportions")
-                    .font(.headline)
-                Spacer()
-                Text(draft.bodyPreset.label)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(AppearanceCatalog.bodyPresets) { preset in
-                        let active = draft.bodyPresetID == preset.id
-                        Button {
-                            draft.bodyPresetID = preset.id
-                            draft.hipWidth = preset.hipWidth
-                            draft.waistWidth = preset.waistWidth
-                            draft.heightScale = preset.heightScale
-                        } label: {
-                            Text(preset.label)
-                                .font(.caption.weight(active ? .bold : .medium))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(active ? Color.pink.opacity(0.25) : Color.secondary.opacity(0.14))
-                                .clipShape(Capsule())
-                                .overlay(Capsule().stroke(active ? Color.pink : Color.clear, lineWidth: 1.5))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            VStack(spacing: 6) {
-                HStack {
-                    Text("Hips").font(.caption).frame(width: 50, alignment: .leading)
-                    Slider(value: $draft.hipWidth, in: 0.85...1.30)
-                    Text(String(format: "%.0f%%", draft.hipWidth * 100)).font(.caption2).frame(width: 38)
-                }
-                HStack {
-                    Text("Waist").font(.caption).frame(width: 50, alignment: .leading)
-                    Slider(value: $draft.waistWidth, in: 0.72...1.18)
-                    Text(String(format: "%.0f%%", draft.waistWidth * 100)).font(.caption2).frame(width: 38)
-                }
-                HStack {
-                    Text("Height").font(.caption).frame(width: 50, alignment: .leading)
-                    Slider(value: $draft.heightScale, in: 0.90...1.12)
-                    Text(String(format: "%.0f%%", draft.heightScale * 100)).font(.caption2).frame(width: 38)
-                }
-            }
-        }
-    }
-
-    private var shortBlackDressSection: some View {
+    @MainActor private var hairstylePicker: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Short Black Dresses")
-                    .font(.headline)
-                Spacer()
-                Text(draft.blackDress?.label ?? "Off")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    let noneActive = draft.blackDressID == "none"
-                    Button {
-                        draft.blackDressID = "none"
-                    } label: {
-                        Text("Standard")
-                            .font(.caption.weight(noneActive ? .bold : .medium))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(noneActive ? Color.primary.opacity(0.18) : Color.secondary.opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                    }
-                    .buttonStyle(.plain)
-
-                    ForEach(AppearanceCatalog.shortBlackDresses) { dress in
-                        let active = draft.blackDressID == dress.id
-                        Button {
-                            draft.blackDressID = dress.id
-                            draft.blackShadeID = dress.defaultShadeID
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(dress.label)
-                                    .font(.caption.weight(active ? .bold : .semibold))
-                                Text(dress.silhouette)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 7)
-                            .background(active ? Color.black.opacity(0.85) : Color.secondary.opacity(0.14))
-                            .foregroundStyle(active ? Color.white : Color.primary)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(active ? Color.pink : Color.clear, lineWidth: 1.5))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-
-    private var hairstylePicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Hairstyle")
+            Text(VelvetPackStore.text("text.creator.hairstyle", "Hairstyle"))
                 .font(.headline)
-            Picker("Hairstyle", selection: $draft.hairstyleID) {
-                ForEach(AppearanceCatalog.hairstyles) { style in
+            Picker(VelvetPackStore.text("text.creator.hairstyle", "Hairstyle"), selection: $draft.hairstyleID) {
+                ForEach(AppearanceCatalog.remoteHairstyles) { style in
                     Text(style.label).tag(style.id)
                 }
             }
@@ -338,6 +249,7 @@ struct CreatorSheetView: View {
     /// selected one. Locked options show a lock and the
     /// shop price, and tapping one explains instead of
     /// applying it.
+    @MainActor
     private func swatchSection(
         title: String,
         options: [ColourOption],
@@ -362,7 +274,7 @@ struct CreatorSheetView: View {
                                price: lockedID(option)) {
                             if let price = lockedID(option) {
                                 lockedMessage =
-                                    "\(option.label) is locked. Buy it in the Shop for \(price) coins."
+                                    "\(option.label) \(VelvetPackStore.text("text.creator.lockedSuffix", "is locked. Buy it in the Shop for")) \(price) \(VelvetPackStore.text("text.hud.coins", "coins"))."
                             } else {
                                 pick(option.id)
                             }
@@ -374,6 +286,7 @@ struct CreatorSheetView: View {
         }
     }
 
+    @MainActor
     private func swatch(option: ColourOption, selected: Bool,
                         price: Int?,
                         action: @escaping () -> Void) -> some View {
@@ -382,14 +295,14 @@ struct CreatorSheetView: View {
                 ZStack {
                     Circle()
                         .fill(option.swiftUIColor)
-                        .frame(width: 44, height: 44)
+                        .frame(width: CGFloat(VelvetPackStore.number("creator.swatchSize", 44)), height: CGFloat(VelvetPackStore.number("creator.swatchSize", 44)))
                         .overlay(
                             Circle().stroke(
                                 selected ? Color.primary
                                     : Color.secondary.opacity(0.4),
                                 lineWidth: selected ? 3 : 1))
                     if price != nil {
-                        Image(systemName: "lock.fill")
+                        Image(systemName: VelvetPackStore.text("text.creator.icon.locked", "lock.fill"))
                             .font(.caption)
                             .foregroundStyle(.white)
                             .shadow(radius: 2)
@@ -400,11 +313,11 @@ struct CreatorSheetView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            .frame(width: 56)
+            .frame(width: CGFloat(VelvetPackStore.number("creator.swatchCellWidth", 56)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(
-            price.map { "\(option.label), locked, \($0) coins" }
+            price.map { "\(option.label), \(VelvetPackStore.text("text.creator.locked", "locked")), \($0) \(VelvetPackStore.text("text.hud.coins", "coins"))" }
                 ?? option.label)
     }
 }
@@ -421,9 +334,9 @@ struct ShopSheetView: View {
             List {
                 Section {
                     HStack {
-                        Text("Wallet")
+                        Text(VelvetPackStore.text("text.hud.wallet", "Wallet"))
                         Spacer()
-                        Text("\(viewModel.coins) coins")
+                        Text("\(viewModel.coins) \(VelvetPackStore.text("text.hud.coins", "coins"))")
                             .fontWeight(.semibold)
                     }
                     if !message.isEmpty {
@@ -432,53 +345,108 @@ struct ShopSheetView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                shopSection(title: "Outfit colourways", kind: .outfit)
-                shopSection(title: "Shoes", kind: .shoes)
-                shopSection(title: "Rings", kind: .ring)
+                ForEach(VelvetPackStore.list(
+                    "shop.sections", ["outfit", "shoes", "rings"]),
+                    id: \.self) { section in
+                    switch section {
+                    case "outfit":
+                        if VelvetPackStore.flag("shop.showOutfitSection", true) {
+                            shopSection(title: VelvetPackStore.text("text.shop.outfitSection", "Outfit colourways"), kind: .outfit)
+                        }
+                    case "shoes":
+                        if VelvetPackStore.flag("shop.showShoesSection", true) {
+                            shopSection(title: VelvetPackStore.text("text.shop.shoesSection", "Shoes"), kind: .shoes)
+                        }
+                    case "rings":
+                        if VelvetPackStore.flag("shop.showRingsSection", true) {
+                            shopSection(title: VelvetPackStore.text("text.shop.ringsSection", "Rings"), kind: .ring)
+                        }
+                    default:
+                        EmptyView()
+                    }
+                }
             }
-            .navigationTitle("Boutique")
+            .navigationTitle(VelvetPackStore.text("text.shop.title", "Boutique"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button(VelvetPackStore.text("text.common.done", "Done")) { dismiss() }
                 }
             }
         }
         .presentationDetents([.medium, .large])
     }
 
+    @MainActor
     private func shopSection(title: String,
                              kind: ShopItemKind) -> some View {
         Section(title) {
-            ForEach(ShopCatalog.items(ofKind: kind)) { item in
+            ForEach(ShopCatalog.items(ofKind: kind).filter {
+                VelvetPackStore.flag("shop.\($0.id).visible", true)
+            }) { item in
                 shopRow(item)
+            }
+            // Pack-only shop items for this section, shown
+            // with their remote label and price. Buying
+            // still needs a bundled catalogue entry, so
+            // these render as display rows until then.
+            ForEach(VelvetPackStore.config.shopItems.filter { def in
+                def.id.hasPrefix(kind.rawValue + "-")
+                    && ShopCatalog.item(id: def.id) == nil
+                    && VelvetPackStore.flag("shop.\(def.id).visible", true)
+            }) { def in
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(def.label.isEmpty ? def.id : def.label)
+                        if def.gemsPrice > 0 {
+                            Text("\(def.gemsPrice) \(VelvetPackStore.text("text.shop.gems", "gems"))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Text("\(def.price)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
 
+    @MainActor
     private func shopRow(_ item: ShopItem) -> some View {
-        HStack(spacing: 12) {
+        let remoteDef = VelvetPackStore.config.shopItems
+            .first { $0.id == item.id }
+        let itemPrice = VelvetPackStore.price(
+            "shop.\(item.id).price",
+            VelvetPackStore.price(item.id, item.price))
+        let defLabel = remoteDef.flatMap {
+            $0.label.isEmpty ? nil : $0.label
+        }
+        let itemName = VelvetPackStore.text(
+            "text.shop.\(item.id).name", defLabel ?? item.name)
+        return HStack(spacing: 12) {
             swatchDot(for: item)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.name)
-                Text(item.detail)
+                Text(itemName)
+                Text(VelvetPackStore.text("text.shop.\(item.id).detail", item.detail))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             if viewModel.isEquipped(item) {
-                Text("Equipped")
+                Text(VelvetPackStore.text("text.shop.equipped", "Equipped"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
             } else if viewModel.isOwned(item.id) {
-                Button("Equip") {
+                Button(VelvetPackStore.text("text.shop.equip", "Equip")) {
                     if viewModel.equipItem(item) {
-                        message = "Equipped \(item.name)."
+                        message = "\(VelvetPackStore.text("text.shop.equipped", "Equipped")) \(itemName)."
                     }
                 }
                 .buttonStyle(.bordered)
             } else {
-                Button("Buy \(item.price)") {
+                Button("\(VelvetPackStore.text("text.shop.buy", "Buy")) \(itemPrice)") {
                     message = viewModel.buyItem(item)
                 }
                 .buttonStyle(.borderedProminent)
@@ -488,10 +456,11 @@ struct ShopSheetView: View {
 
     /// Colour dot for outfit and shoe items, ring icon
     /// for rings.
+    @MainActor
     @ViewBuilder
     private func swatchDot(for item: ShopItem) -> some View {
         if item.kind == .ring {
-            Image(systemName: "circle.circle")
+            Image(systemName: VelvetPackStore.text("text.shop.icon.ring", "circle.circle"))
                 .font(.title3)
                 .frame(width: 30, height: 30)
         } else if let colourwayID = item.colourwayID,
@@ -505,6 +474,7 @@ struct ShopSheetView: View {
         }
     }
 
+    @MainActor
     private func colourOption(kind: ShopItemKind,
                               id: String) -> ColourOption? {
         switch kind {
@@ -512,7 +482,7 @@ struct ShopSheetView: View {
             return AppearanceCatalog.outfitColourways
                 .first { $0.id == id }
         case .shoes:
-            return AppearanceCatalog.shoeColours.first { $0.id == id }
+            return AppearanceCatalog.remoteShoeColours.first { $0.id == id }
         case .ring:
             return nil
         }
@@ -530,18 +500,18 @@ struct WalletSheetView: View {
             List {
                 Section {
                     HStack {
-                        Text("Balance")
+                        Text(VelvetPackStore.text("text.wallet.balance", "Balance"))
                         Spacer()
-                        Text("\(viewModel.coins) coins")
+                        Text("\(viewModel.coins) \(VelvetPackStore.text("text.hud.coins", "coins"))")
                             .font(.title3.weight(.bold))
                     }
-                    Text("Earn coins from jobs at the DJ stage, the bar and the VIP tables. Spend them in the Boutique.")
+                    Text(VelvetPackStore.text("text.wallet.intro", "Earn coins from jobs at the DJ stage, the bar and the VIP tables. Spend them in the Boutique."))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-                Section("Recent activity") {
+                Section(VelvetPackStore.text("text.wallet.recentActivity", "Recent activity")) {
                     if viewModel.transactions.isEmpty {
-                        Text("No activity yet.")
+                        Text(VelvetPackStore.text("text.wallet.noActivity", "No activity yet."))
                             .foregroundStyle(.secondary)
                     }
                     ForEach(viewModel.transactions) { transaction in
@@ -565,13 +535,13 @@ struct WalletSheetView: View {
                         }
                     }
                 }
-                Section("Jobs") {
+                Section(VelvetPackStore.text("text.wallet.jobs", "Jobs")) {
                     ForEach(JobKind.allCases) { kind in
                         let record = viewModel.progress(for: kind)
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(kind.title)
-                                Text("\(kind.zoneLabel). \(record.completions) done, \(record.totalEarned) coins earned.")
+                                Text("\(kind.zoneLabel). \(record.completions) \(VelvetPackStore.text("text.wallet.done", "done")), \(record.totalEarned) \(VelvetPackStore.text("text.wallet.coinsEarned", "coins earned")).")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -583,20 +553,23 @@ struct WalletSheetView: View {
                     }
                 }
             }
-            .navigationTitle("Wallet")
+            .navigationTitle(VelvetPackStore.text("text.hud.wallet", "Wallet"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button(VelvetPackStore.text("text.common.done", "Done")) { dismiss() }
                 }
             }
         }
         .presentationDetents([.medium, .large])
     }
 
+    @MainActor
     private func cooldownText(for kind: JobKind) -> String {
         let remaining = viewModel.jobCooldownRemaining(kind)
-        if remaining <= 0 { return "Ready" }
-        return "Wait \(Int(remaining.rounded()))s"
+        if remaining <= 0 {
+            return VelvetPackStore.text("text.wallet.ready", "Ready")
+        }
+        return "\(VelvetPackStore.text("text.wallet.wait", "Wait")) \(Int(remaining.rounded()))s"
     }
 }

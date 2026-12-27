@@ -145,6 +145,25 @@ struct PlayerAppearance: Codable, Equatable {
         AppearanceCatalog.hairstyles.first { $0.id == hairstyleID }
             ?? AppearanceCatalog.hairstyles[0]
     }
+
+    // Remote-catalogue lookups, used by the tint pass
+    // and creator so pack colours and labels apply live.
+    @MainActor var remoteSkinTone: ColourOption {
+        AppearanceCatalog.remoteSkinTones.first { $0.id == skinToneID }
+            ?? skinTone
+    }
+    @MainActor var remoteHairColour: ColourOption {
+        AppearanceCatalog.remoteHairColours.first { $0.id == hairColourID }
+            ?? hairColour
+    }
+    @MainActor var remoteShoeColour: ColourOption {
+        AppearanceCatalog.remoteShoeColours.first { $0.id == shoeColourID }
+            ?? shoeColour
+    }
+    @MainActor var remoteHairstyle: HairstyleOption {
+        AppearanceCatalog.remoteHairstyles.first { $0.id == hairstyleID }
+            ?? hairstyle
+    }
 }
 
 enum AppearanceCatalog {
@@ -204,8 +223,12 @@ enum AppearanceCatalog {
     /// Bundled colourways plus pack config colourways.
     /// A pack entry with a bundled id recolours that
     /// entry in place; new ids append in pack order.
-    /// Read live, so a pack applied mid-session shows in
-    /// the creator and shop without relaunching.
+    /// outfitDefs (by colourway id or outfit-<id>) and
+    /// uiColors/text overrides apply on top, and the
+    /// creator.outfitColourways list can reorder or
+    /// hide options. Read live, so a pack applied
+    /// mid-session shows in the creator and shop
+    /// without relaunching.
     @MainActor
     static var outfitColourways: [ColourOption] {
         var merged = bundledOutfitColourways
@@ -223,7 +246,138 @@ enum AppearanceCatalog {
                 merged.append(option)
             }
         }
-        return merged
+        // outfitDefs: relabel/recolour bundled ids and
+        // add new colourways that carry an rgb.
+        for (key, def) in VelvetPackStore.config.outfitDefs
+            .sorted(by: { $0.key < $1.key }) {
+            let id = key.hasPrefix("outfit-")
+                ? String(key.dropFirst("outfit-".count)) : key
+            guard !id.isEmpty else { continue }
+            if let index = merged.firstIndex(where: { $0.id == id }) {
+                let base = merged[index]
+                let rgb = def.rgb ?? []
+                merged[index] = ColourOption(
+                    id: id,
+                    label: def.label ?? base.label,
+                    red: rgb.count > 0 ? min(max(Double(rgb[0]), 0), 1) : base.red,
+                    green: rgb.count > 1 ? min(max(Double(rgb[1]), 0), 1) : base.green,
+                    blue: rgb.count > 2 ? min(max(Double(rgb[2]), 0), 1) : base.blue)
+            } else if let rgb = def.rgb, rgb.count >= 3 {
+                merged.append(ColourOption(
+                    id: id, label: def.label ?? id,
+                    red: min(max(Double(rgb[0]), 0), 1),
+                    green: min(max(Double(rgb[1]), 0), 1),
+                    blue: min(max(Double(rgb[2]), 0), 1)))
+            }
+        }
+        let relabelled = merged.map {
+            remoteColour($0, group: "outfit")
+        }
+        return ordered(relabelled,
+                       listKey: "creator.outfitColourways")
+    }
+
+    /// One bundled colour with uiColors and text label
+    /// overrides for its group, e.g. creator.skin.fair
+    /// in uiColors and text.creator.skin.fair in texts.
+    @MainActor
+    static func remoteColour(_ option: ColourOption,
+                             group: String) -> ColourOption {
+        let rgb = VelvetPackStore.config.uiColors[
+            "creator.\(group).\(option.id)"] ?? []
+        return ColourOption(
+            id: option.id,
+            label: VelvetPackStore.text(
+                "text.creator.\(group).\(option.id)", option.label),
+            red: rgb.count > 0 ? min(max(Double(rgb[0]), 0), 1) : option.red,
+            green: rgb.count > 1 ? min(max(Double(rgb[1]), 0), 1) : option.green,
+            blue: rgb.count > 2 ? min(max(Double(rgb[2]), 0), 1) : option.blue)
+    }
+
+    /// Order and filter a catalogue by a remote id list.
+    /// The default list is every bundled id in order, so
+    /// no pack means no change. Unknown ids are ignored;
+    /// an empty result falls back to the full catalogue
+    /// so the creator never shows an empty picker.
+    @MainActor
+    static func ordered<T: Identifiable>(
+        _ options: [T], listKey: String
+    ) -> [T] where T.ID == String {
+        let ids = VelvetPackStore.list(listKey, options.map(\.id))
+        let picked = ids.compactMap { id in
+            options.first { $0.id == id }
+        }
+        return picked.isEmpty ? options : picked
+    }
+
+    @MainActor
+    static var remoteSkinTones: [ColourOption] {
+        ordered(skinTones.map { remoteColour($0, group: "skin") },
+                listKey: "creator.skinTones")
+    }
+
+    @MainActor
+    static var remoteHairColours: [ColourOption] {
+        ordered(hairColours.map { remoteColour($0, group: "hair") },
+                listKey: "creator.hairColours")
+    }
+
+    @MainActor
+    static var remoteShoeColours: [ColourOption] {
+        ordered(shoeColours.map { remoteColour($0, group: "shoes") },
+                listKey: "creator.shoeColours")
+    }
+
+    @MainActor
+    static var remoteDressStyles: [(id: String, label: String)] {
+        let labelled = dressStyles.map {
+            (id: $0.id,
+             label: VelvetPackStore.text(
+                 "text.creator.dress.\($0.id)", $0.label))
+        }
+        let ids = VelvetPackStore.list(
+            "creator.dressStyles", labelled.map { $0.id })
+        let picked = ids.compactMap { id in
+            labelled.first { $0.id == id }
+        }
+        return picked.isEmpty ? labelled : picked
+    }
+
+    @MainActor
+    static var remoteHairstyles: [HairstyleOption] {
+        let scaled = hairstyles.map { style in
+            HairstyleOption(
+                id: style.id,
+                label: VelvetPackStore.text(
+                    "text.creator.hairstyle.\(style.id)", style.label),
+                scale: SIMD3<Float>(
+                    Float(VelvetPackStore.number(
+                        "creator.hairstyle.\(style.id).scaleX",
+                        Double(style.scale.x))),
+                    Float(VelvetPackStore.number(
+                        "creator.hairstyle.\(style.id).scaleY",
+                        Double(style.scale.y))),
+                    Float(VelvetPackStore.number(
+                        "creator.hairstyle.\(style.id).scaleZ",
+                        Double(style.scale.z)))))
+        }
+        return ordered(scaled, listKey: "creator.hairstyles")
+    }
+
+    /// Remote price for an outfit colourway. Checks the
+    /// outfit.<id>.price price key first, then the
+    /// shop item and outfitDefs entry for the id.
+    @MainActor
+    static func outfitPrice(id: String, bundled: Int) -> Int {
+        let byID = VelvetPackStore.price("outfit-\(id)", bundled)
+        let byDef = VelvetPackStore.price(id, byID)
+        return VelvetPackStore.price("outfit.\(id).price", byDef)
+    }
+
+    @MainActor
+    static func shoePrice(id: String, bundled: Int) -> Int {
+        let byID = VelvetPackStore.price("shoes-\(id)", bundled)
+        return VelvetPackStore.price("shoes.\(id).price", byID)
     }
 
     /// Shoe colours. Black is the free starter.
@@ -276,14 +430,22 @@ enum AppearanceTint {
     /// DressBody reads as outfit and HairCap reads as hair.
     private static func category(forName name: String) -> Category? {
         let lower = name.lowercased()
-        let shoeWords = ["shoe", "heel", "boot", "sneaker", "footwear"]
-        let hairWords = ["hair", "wig", "ponytail", "braid"]
-        let outfitWords = ["dress", "top", "shirt", "jacket", "pants",
-                           "trouser", "bottom", "skirt", "suit",
-                           "outfit", "cloth", "garment", "legs",
-                           "sleeve", "blazer", "gown"]
-        let skinWords = ["skin", "body", "face", "head", "arm",
-                         "hand", "neck"]
+        let shoeWords = VelvetPackStore.list(
+            "creator.keywords.shoes",
+            ["shoe", "heel", "boot", "sneaker", "footwear"])
+        let hairWords = VelvetPackStore.list(
+            "creator.keywords.hair",
+            ["hair", "wig", "ponytail", "braid"])
+        let outfitWords = VelvetPackStore.list(
+            "creator.keywords.outfit",
+            ["dress", "top", "shirt", "jacket", "pants",
+             "trouser", "bottom", "skirt", "suit",
+             "outfit", "cloth", "garment", "legs",
+             "sleeve", "blazer", "gown"])
+        let skinWords = VelvetPackStore.list(
+            "creator.keywords.skin",
+            ["skin", "body", "face", "head", "arm",
+             "hand", "neck"])
         if shoeWords.contains(where: { lower.contains($0) }) { return .shoes }
         if hairWords.contains(where: { lower.contains($0) }) { return .hair }
         if outfitWords.contains(where: { lower.contains($0) }) { return .outfit }
@@ -312,7 +474,7 @@ enum AppearanceTint {
                                with colour: UIColor) -> RealityKit.Material {
         if var pbr = material as? PhysicallyBasedMaterial {
             if pbr.baseColor.texture != nil {
-                pbr.baseColor.tint = blend(colour, towardWhite: 0.45)
+                pbr.baseColor.tint = blend(colour, towardWhite: CGFloat(VelvetPackStore.number("creator.tintBlendToWhite", 0.45)))
             } else {
                 pbr.baseColor.tint = colour
             }
@@ -351,16 +513,17 @@ enum AppearanceTint {
         var tintedCount = 0
         func colour(for category: Category) -> UIColor {
             switch category {
-            case .skin: return appearance.skinTone.uiColor
-            case .hair: return appearance.hairColour.uiColor
+            case .skin: return appearance.remoteSkinTone.uiColor
+            case .hair: return appearance.remoteHairColour.uiColor
             case .outfit: return appearance.outfitColourway.uiColor
-            case .shoes: return appearance.shoeColour.uiColor
+            case .shoes: return appearance.remoteShoeColour.uiColor
             }
         }
         // Category inherits down the tree, so a named group
         // such as Dress recolours its unnamed mesh children.
         func walk(_ entity: Entity, inherited: Category?) {
-            if entity.name == "clubSign" { return }
+            if VelvetPackStore.list("creator.tintSkipNames", ["clubSign"])
+                .contains(entity.name) { return }
             let entityCategory = category(forName: entity.name)
                 ?? inherited
             if let model = entity as? ModelEntity,
@@ -384,13 +547,13 @@ enum AppearanceTint {
                 }
             }
             if category(forName: entity.name) == .hair,
-               entity.position.y > 1.0 {
+               entity.position.y > Float(VelvetPackStore.number("creator.hairScaleMinY", 1.0)) {
                 let key = ObjectIdentifier(entity)
                 if originalHairScales[key] == nil {
                     originalHairScales[key] = entity.scale
                 }
                 let base = originalHairScales[key] ?? entity.scale
-                entity.scale = base * appearance.hairstyle.scale
+                entity.scale = base * appearance.remoteHairstyle.scale
             }
             for child in entity.children {
                 walk(child, inherited: entityCategory)

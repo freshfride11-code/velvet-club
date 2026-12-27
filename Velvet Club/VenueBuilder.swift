@@ -24,18 +24,26 @@ enum VenueBuilder {
         bank: CityMeshBank,
         full: Bool
     ) {
+        // districtDefs street density/light, read once
+        // per chunk build by the helpers below.
         addGround(to: holder, origin: origin, bank: bank, detailed: full)
         addLots(to: holder, origin: origin, bank: bank, full: full)
         addCanalMarina(to: holder, origin: origin, bank: bank, full: full)
         if full {
-            addFurniture(to: holder, origin: origin, bank: bank)
+            if VelvetPackStore.flag(
+                "venue.furnitureEnabled", true) {
+                addFurniture(to: holder, origin: origin, bank: bank)
+            }
             addVenues(to: holder, origin: origin, bank: bank)
             addPark(to: holder, origin: origin, bank: bank)
             addDiningCourt(to: holder, origin: origin, bank: bank)
             addArena(to: holder, origin: origin, bank: bank)
             addClubForecourt(to: holder, origin: origin, bank: bank)
             addBeachfront(to: holder, origin: origin, bank: bank)
-            addSignposts(to: holder, origin: origin, bank: bank)
+            if VelvetPackStore.flag(
+                "venue.signpostsEnabled", true) {
+                addSignposts(to: holder, origin: origin, bank: bank)
+            }
         } else {
             addBeachfront(to: holder, origin: origin, bank: bank)
         }
@@ -55,7 +63,7 @@ enum VenueBuilder {
         let chunkMaxZ = origin.z + CityMap.chunkSize
 
         // 1. Base terrain tiles (turquoise ocean/canal, warm Miami sand, vibrant emerald park turf, bright limestone urban base)
-        let tile: Float = 8
+        let tile: Float = Float(VelvetPackStore.number("venue.groundTileSize", 8))
         var z: Float = 0
         while z < CityMap.chunkSize {
             var x: Float = 0
@@ -123,7 +131,7 @@ enum VenueBuilder {
             guard rx2 - rx1 > 0.2, rz2 - rz1 > 0.2 else { continue }
             var segZ = rz1
             while segZ < rz2 {
-                let nextZ = min(rz2, segZ + 8.0)
+                let nextZ = min(rz2, segZ + Float(VelvetPackStore.number("venue.roadSegmentLength", 8.0)))
                 let segDepth = nextZ - segZ
                 let segWidth = rx2 - rx1
                 let lx = (rx1 + rx2) * 0.5 - origin.x
@@ -186,7 +194,7 @@ enum VenueBuilder {
             let lz = (rz1 + rz2) * 0.5 - origin.z
             var segX = rx1
             while segX < rx2 {
-                let nextX = min(rx2, segX + 8.0)
+                let nextX = min(rx2, segX + Float(VelvetPackStore.number("venue.roadSegmentLength", 8.0)))
                 let segWidth = nextX - segX
                 let lx = (segX + nextX) * 0.5 - origin.x
                 holder.addChild(bank.entity(
@@ -213,10 +221,10 @@ enum VenueBuilder {
             for (sx1, sx2) in spans {
                 var cx = sx1
                 while cx < sx2 {
-                    let nx = min(sx2, cx + 4.0)
+                    let nx = min(sx2, cx + Float(VelvetPackStore.number("venue.sidewalkTileSize", 4.0)))
                     var cz = bz1
                     while cz < bz2 {
-                        let nz = min(bz2, cz + 4.0)
+                        let nz = min(bz2, cz + Float(VelvetPackStore.number("venue.sidewalkTileSize", 4.0)))
                         holder.addChild(bank.entity(
                             mesh: bank.plane(width: nx - cx, depth: nz - cz),
                             material: bank.sidewalk,
@@ -459,7 +467,7 @@ enum VenueBuilder {
                     at: SIMD3<Float>(cx, 0, cz),
                     yaw: yaw,
                     fitFootprint: SIMD2<Float>(heroWidth, safeFootprint.y),
-                    heightBoost: 1.15,
+                    heightBoost: Float(VelvetPackStore.number("venue.heroHeightBoost", 1.15)),
                     replacing: [])
                 // Flank wide 56 m blocks with gleaming white Art Deco / Brickell wings so the street canyon feels lush & dense
                 if width > 44 && !catalog.miamiArtDeco.isEmpty {
@@ -473,7 +481,7 @@ enum VenueBuilder {
                                 at: SIMD3<Float>(cx + side * 19.0, 0, cz),
                                 yaw: yaw,
                                 fitFootprint: SIMD2<Float>(15.0, safeFootprint.y),
-                                heightBoost: 1.18,
+                                heightBoost: Float(VelvetPackStore.number("venue.wingHeightBoost", 1.18)),
                                 replacing: [])
                         }
                     }
@@ -485,26 +493,50 @@ enum VenueBuilder {
             // pastel Ocean Drive Art Deco, and gleaming Venetian Island waterfront villas.
             let pool: [String]
             let heightBoost: Float
+            // districtDefs by lot style, then street:
+            // lightScale multiplies height boost,
+            // propDensity scales buildings per lot.
+            let districtDef = VelvetPackStore.config
+                .districtDefs[String(describing: lot.style)]
+                ?? VelvetPackStore.config.districtDefs["street"]
+            let districtLight: Float = {
+                if let def = districtDef,
+                   Float(def.lightScale ?? 0) > 0 {
+                    return Float(def.lightScale ?? 1)
+                }
+                return Float(VelvetPackStore.number("district.street.lightScale", 1))
+            }()
+            let districtDensity: Float = {
+                if let def = districtDef,
+                   Float(def.propDensity ?? 0) > 0 {
+                    return Float(def.propDensity ?? 1)
+                }
+                return Float(VelvetPackStore.number("district.street.propDensity", 1))
+            }()
             switch lot.style {
             case .downtown:
                 pool = catalog.miamiSkyscrapers.isEmpty ? catalog.buildings : catalog.miamiSkyscrapers
-                heightBoost = 1.32
+                heightBoost = Float(VelvetPackStore.number("venue.heightBoostDowntown", 1.32)) * districtLight
             case .brick, .venue:
                 pool = catalog.miamiArtDeco.isEmpty ? catalog.buildings : catalog.miamiArtDeco
-                heightBoost = 1.10
+                heightBoost = Float(VelvetPackStore.number("venue.heightBoostBrick", 1.10)) * districtLight
             default:
                 if worldCZ > 118 && !catalog.miamiVillas.isEmpty {
                     pool = catalog.miamiVillas
-                    heightBoost = 1.05
+                    heightBoost = Float(VelvetPackStore.number("venue.heightBoostVilla", 1.05)) * districtLight
                 } else {
                     pool = catalog.miamiArtDeco.isEmpty ? catalog.buildings : catalog.miamiArtDeco
-                    heightBoost = 1.12
+                    heightBoost = Float(VelvetPackStore.number("venue.heightBoostDefault", 1.12)) * districtLight
                 }
             }
 
             let isDeepWaterfront = lot.style == .downtown && depth >= 36
-            let maxCount = full ? (lot.style == .downtown ? 3 : 3) : 2
-            let count = max(1, min(maxCount, Int((width / 15.0).rounded(.down))))
+            let authoredMax = full
+                ? Int(VelvetPackStore.number("venue.maxBuildingsPerLot", 3))
+                : Int(VelvetPackStore.number("venue.maxShellBuildingsPerLot", 2))
+            let maxCount = max(1, Int(
+                (Float(authoredMax) * districtDensity).rounded()))
+            let count = max(1, min(maxCount, Int((width / Float(VelvetPackStore.number("venue.buildingSlotWidth", 15.0))).rounded(.down))))
             let spacing = width / Float(count)
             let startX = (lot.minX - origin.x) + spacing * 0.5
             let lotSeed = Int(worldCX * 31) ^ Int(worldCZ * 131)
@@ -547,7 +579,7 @@ enum VenueBuilder {
             }
 
             // Iconic Brickell / Wynwood colorful street-art murals on street-facing downtown podiums (photo-5.jpg)
-            if full && lot.style == .downtown && width >= 28 && worldCZ > -90 && worldCZ < 80 {
+            if full && VelvetPackStore.flag("venue.muralsEnabled", true) && lot.style == .downtown && width >= 28 && worldCZ > -90 && worldCZ < 80 {
                 let muralZ = worldCZ < 0 ? (lot.maxZ - origin.z + 0.18) : (lot.minZ - origin.z - 0.18)
                 let muralPanel = bank.entity(
                     mesh: bank.box(SIMD3<Float>(min(16.0, width * 0.36), 9.5, 0.24)),
@@ -588,7 +620,7 @@ enum VenueBuilder {
         width: Float, height: Float, depth: Float
     ) -> [Entity] {
         var added: [Entity] = []
-        let rows = max(1, Int(height / 3.4))
+        let rows = max(1, Int(height / Float(VelvetPackStore.number("venue.windowRowHeight", 3.4))))
         for row in 0..<rows {
             let y = 2.0 + Float(row) * 3.1
             let win = bank.entity(
@@ -686,7 +718,9 @@ enum VenueBuilder {
                     }
                 }
             }
-            x += 11
+            x += max(1, Float(VelvetPackStore.number("venue.furnitureSpacing", 11))
+                / max(Float(VelvetPackStore.number(
+                    "district.street.propDensity", 1)), 0.05))
         }
 
         // Ocean Drive sidewalk café patio umbrella tables + lush hibiscus planters along storefronts (clear of doorways)
@@ -737,7 +771,9 @@ enum VenueBuilder {
                     }
                 }
             }
-            hx += 8
+            hx += max(1, Float(VelvetPackStore.number("venue.hedgeSpacing", 8))
+                / max(Float(VelvetPackStore.number(
+                    "district.street.propDensity", 1)), 0.05))
         }
 
         // Traffic light gantries at major boulevard intersections (when bundled).
@@ -989,7 +1025,15 @@ enum VenueBuilder {
             guard contains(origin: origin,
                            x: venue.counter.x,
                            z: venue.counter.z) else { continue }
-            let shopAsset = "shop-\(venue.id)"
+            let shopAsset: String = {
+                if let asset = VelvetPackStore.config
+                    .venueDefs[venue.id]?.asset, !asset.isEmpty {
+                    return asset
+                }
+                return VelvetPackStore.text(
+                    "venue.\(venue.id).asset",
+                    "shop-\(venue.id)")
+            }()
             if catalog.exists(shopAsset) {
                 upgradeWithUSDZ(
                     named: shopAsset,
@@ -1028,9 +1072,9 @@ enum VenueBuilder {
         else { return }
         let local = SIMD3<Float>(
             centre.x - origin.x, 0, centre.z - origin.z)
-        if CityAssetCatalog.shared.exists("landmark-stadium") {
+        if CityAssetCatalog.shared.exists(VelvetPackStore.text("venue.arena.asset", "landmark-stadium")) {
             upgradeWithUSDZ(
-                named: "landmark-stadium",
+                named: VelvetPackStore.text("venue.arena.asset", "landmark-stadium"),
                 into: holder,
                 at: local,
                 yaw: Float.pi,
@@ -1427,7 +1471,7 @@ enum VenueBuilder {
                 let ez = b.extents.z
                 if ex.isFinite && ez.isFinite && ex > 0.05 && ez > 0.05 {
                     let sXZ: Float = (ex > limit.x || ez > limit.y)
-                        ? max(0.35, min(1.0, min(limit.x / ex, limit.y / ez)))
+                        ? max(Float(VelvetPackStore.number("venue.fitMinScale", 0.35)), min(1.0, min(limit.x / ex, limit.y / ez)))
                         : 1.0
                     let sY: Float = max(sXZ, 1.0) * heightBoost
                     clone.scale = clone.scale * SIMD3<Float>(sXZ, sY, sXZ)

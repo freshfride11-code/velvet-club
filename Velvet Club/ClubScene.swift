@@ -71,7 +71,17 @@ enum ClubScene {
     /// headroom. No floor discs under the targets: the
     /// lasers carry the moving geometry, the spots carry
     /// the actual light.
-    static let movingHeadRig: [(position: SIMD3<Float>,
+    static var movingHeadRig: [(position: SIMD3<Float>,
+                                 color: UIColor,
+                                 intensity: Float)] {
+        authoredMovingHeadRig.map {
+            (position: $0.position, color: $0.color,
+             intensity: $0.intensity
+                * Float(VelvetPackStore.number(
+                    "club.movingHeadIntensityScale", 1)))
+        }
+    }
+    private static let authoredMovingHeadRig: [(position: SIMD3<Float>,
                                  color: UIColor,
                                  intensity: Float)] = [
         (SIMD3<Float>(-6, 6.6, -5), neonGreen, 9500),
@@ -104,7 +114,24 @@ enum ClubScene {
     /// stretches the beam to reach, so beams sweep and
     /// cross like a real laser show. Floor targets sweep
     /// across the floor, wall targets sweep along the wall.
-    static let laserRig: [(origin: SIMD3<Float>,
+    static var laserRig: [(origin: SIMD3<Float>,
+                            target: SIMD3<Float>,
+                            color: UIColor,
+                            sweep: SIMD3<Float>,
+                            speed: Float, phase: Float,
+                            thickness: Float)] {
+        let speedScale = Float(VelvetPackStore.number(
+            "club.laserSpeedScale", 1))
+        let thicknessScale = Float(VelvetPackStore.number(
+            "club.laserThicknessScale", 1))
+        return authoredLaserRig.map {
+            (origin: $0.origin, target: $0.target,
+             color: $0.color, sweep: $0.sweep,
+             speed: $0.speed * speedScale, phase: $0.phase,
+             thickness: $0.thickness * thicknessScale)
+        }
+    }
+    private static let authoredLaserRig: [(origin: SIMD3<Float>,
                             target: SIMD3<Float>,
                             color: UIColor,
                             sweep: SIMD3<Float>,
@@ -148,14 +175,21 @@ enum ClubScene {
     /// club still reads, with fewer entities and shared
     /// materials at install time. GameViewModel sweeps
     /// against this list, never the full rig table.
-    static let laserActiveRigAll: [(origin: SIMD3<Float>,
+    static var laserActiveRigAll: [(origin: SIMD3<Float>,
                             target: SIMD3<Float>,
                             color: UIColor,
                             sweep: SIMD3<Float>,
                             speed: Float, phase: Float,
-                            thickness: Float)] =
-        [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 17, 20, 22, 24]
-            .map { laserRig[$0] }
+                            thickness: Float)] {
+            let authored = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10,
+                            13, 15, 17, 20, 22, 24]
+            let listed = VelvetPackStore.list(
+                "club.laserIndices", []).compactMap { Int($0) }
+            let indices = listed.isEmpty ? authored : listed
+            return indices.filter {
+                $0 >= 0 && $0 < laserRig.count
+            }.map { laserRig[$0] }
+    }
 
     /// Tier laser cap. Safe devices install none;
     /// Medium keeps 8 of the 16 authored beams.
@@ -166,7 +200,11 @@ enum ClubScene {
                             sweep: SIMD3<Float>,
                             speed: Float, phase: Float,
                             thickness: Float)] {
-        Array(laserActiveRigAll.prefix(DeviceProfile.budget.lasers))
+        Array(laserActiveRigAll.prefix(
+            VelvetPackStore.flag("club.lasersEnabled", true)
+                ? min(DeviceProfile.budget.lasers,
+                      max(0, Int(VelvetPackStore.number("club.maxLasers", 16))))
+                : 0))
     }
 
     /// Procedural room, animated effects and lights. The room
@@ -190,7 +228,7 @@ enum ClubScene {
         addNeonStrips(to: procedural)
         addTrusses(to: procedural)
         root.addChild(procedural)
-        addLights(to: root, limit: 2)
+        addLights(to: root, limit: Int(VelvetPackStore.number("club.initialLights", 2)))
         return root
     }
 
@@ -218,7 +256,7 @@ enum ClubScene {
     static func addLayeredEffects(to root: Entity) {
         if root.findEntity(named: "clubLight_2") == nil {
             addLayeredStageLights(to: root)
-            addLights(to: root, limit: 4, skip: 2)
+            addLights(to: root, limit: Int(VelvetPackStore.number("club.layeredLights", 4)), skip: Int(VelvetPackStore.number("club.initialLights", 2)))
         }
     }
 
@@ -309,8 +347,8 @@ enum ClubScene {
     @MainActor
     private static func addDanceFloorTiles(to root: Entity) {
         let centre = ClubLayout.danceFloorCentre
-        let columns = 7
-        let rows = 5
+        let columns = max(1, Int(VelvetPackStore.number("club.tileColumns", 7)))
+        let rows = max(1, Int(VelvetPackStore.number("club.tileRows", 5)))
         let tileW = ClubLayout.danceFloorWidth / Float(columns)
         let tileD = ClubLayout.danceFloorDepth / Float(rows)
         for column in 0..<columns {
@@ -371,9 +409,9 @@ enum ClubScene {
             if index < PerformanceGovernor.shared.effectiveMovingHeadsLit {
                 holder.components.set(SpotLightComponent(
                     color: spec.color, intensity: spec.intensity,
-                    innerAngleInDegrees: 17,
-                    outerAngleInDegrees: 31,
-                    attenuationRadius: 17))
+                    innerAngleInDegrees: Float(VelvetPackStore.number("club.movingHeadInnerAngle", 17)),
+                    outerAngleInDegrees: Float(VelvetPackStore.number("club.movingHeadOuterAngle", 31)),
+                    attenuationRadius: Float(VelvetPackStore.number("club.movingHeadRadius", 17))))
             }
             // Fixture body and glowing lens block
             holder.addChild(box(size: SIMD3<Float>(0.42, 0.34, 0.42),
@@ -466,7 +504,18 @@ enum ClubScene {
     // magenta, cyan across every layer.
 
     /// Stage uplight rig, aimed up at the DJ and LED wall.
-    static let stageUpRig: [(position: SIMD3<Float>,
+    static var stageUpRig: [(position: SIMD3<Float>,
+                              target: SIMD3<Float>,
+                              color: UIColor,
+                              intensity: Float)] {
+        authoredStageUpRig.map {
+            (position: $0.position, target: $0.target,
+             color: $0.color, intensity: $0.intensity
+                * Float(VelvetPackStore.number(
+                    "club.stageUpIntensityScale", 1)))
+        }
+    }
+    private static let authoredStageUpRig: [(position: SIMD3<Float>,
                               target: SIMD3<Float>,
                               color: UIColor,
                               intensity: Float)] = [
@@ -544,9 +593,9 @@ enum ClubScene {
             holder.position = spec.position
             holder.components.set(SpotLightComponent(
                 color: spec.color, intensity: spec.intensity,
-                innerAngleInDegrees: 24,
-                outerAngleInDegrees: 42,
-                attenuationRadius: 13))
+                innerAngleInDegrees: Float(VelvetPackStore.number("club.stageUpInnerAngle", 24)),
+                outerAngleInDegrees: Float(VelvetPackStore.number("club.stageUpOuterAngle", 42)),
+                attenuationRadius: Float(VelvetPackStore.number("club.stageUpRadius", 13))))
             aim(holder, from: spec.position, at: spec.target)
             holder.addChild(box(
                 size: SIMD3<Float>(0.30, 0.30, 0.34), at: .zero,
@@ -815,7 +864,19 @@ enum ClubScene {
     // the crowd at the stage sides so foreground heads and
     // shoulders catch coloured edges against the dark room,
     // warm DJ key. Short radii keep corners dark.
-    static let lightRig: [(name: String, position: SIMD3<Float>,
+    static var lightRig: [(name: String, position: SIMD3<Float>,
+                            color: UIColor, intensity: Float,
+                            radius: Float)] {
+        authoredLightRig.map {
+            (name: $0.name, position: $0.position,
+             color: $0.color, intensity: $0.intensity
+                * Float(VelvetPackStore.number(
+                    "club.lightIntensityScale", 1)),
+             radius: $0.radius * Float(VelvetPackStore.number(
+                    "club.lightRadiusScale", 1)))
+        }
+    }
+    private static let authoredLightRig: [(name: String, position: SIMD3<Float>,
                             color: UIColor, intensity: Float,
                             radius: Float)] = [
         ("clubLight_0", SIMD3<Float>(0, 6.2, -2),

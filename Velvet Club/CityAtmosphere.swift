@@ -47,8 +47,8 @@ enum CityAtmosphere {
     /// Sun clears the horizon a little after 5:00 and
     /// drops a little before 19:30, so dawn and dusk
     /// have room to breathe.
-    static let sunriseHour: Float = 5.35
-    static let sunsetHour: Float = 19.15
+    static var sunriseHour: Float { Float(VelvetPackStore.number("weather.sunriseHour", 5.35)) }
+    static var sunsetHour: Float { Float(VelvetPackStore.number("weather.sunsetHour", 19.15)) }
 
     static func sample(hours: Float) -> CityAtmosphereSample {
         let wrapped = CityClock.wrapHours(hours)
@@ -69,7 +69,7 @@ enum CityAtmosphere {
         return CityAtmosphereSample(
             hours: wrapped,
             phase: phase,
-            daylight: daylight,
+            daylight: min(1, max(0, daylight * Float(VelvetPackStore.number("weather.daylightScale", 1)))),
             nightFactor: nightFactor,
             duskFactor: mix(a.duskFactor, b.duskFactor, t),
             dawnFactor: mix(a.dawnFactor, b.dawnFactor, t),
@@ -78,17 +78,17 @@ enum CityAtmosphere {
             skyZenith: mix(a.skyZenith, b.skyZenith, t),
             skyCeiling: mix(a.skyCeiling, b.skyCeiling, t),
             sunColor: mix(a.sunColor, b.sunColor, t),
-            sunIntensity: mix(a.sunIntensity, b.sunIntensity, t),
-            moonIntensity: mix(a.moonIntensity, b.moonIntensity, t),
+            sunIntensity: mix(a.sunIntensity, b.sunIntensity, t) * Float(VelvetPackStore.number("weather.sunIntensityScale", 1)),
+            moonIntensity: mix(a.moonIntensity, b.moonIntensity, t) * Float(VelvetPackStore.number("weather.moonIntensityScale", 1)),
             ambientColor: mix(a.ambientColor, b.ambientColor, t),
-            ambientIntensity: mix(a.ambientIntensity, b.ambientIntensity, t),
-            lampGlow: mix(a.lampGlow, b.lampGlow, t),
-            windowGlow: mix(a.windowGlow, b.windowGlow, t),
-            neonGlow: mix(a.neonGlow, b.neonGlow, t),
-            starVisibility: mix(a.starVisibility, b.starVisibility, t),
+            ambientIntensity: mix(a.ambientIntensity, b.ambientIntensity, t) * Float(VelvetPackStore.number("weather.ambientIntensityScale", 1)),
+            lampGlow: VelvetPackStore.flag("weather.lampsEnabled", true) ? mix(a.lampGlow, b.lampGlow, t) * Float(VelvetPackStore.number("weather.lampGlowScale", 1)) : 0,
+            windowGlow: mix(a.windowGlow, b.windowGlow, t) * Float(VelvetPackStore.number("weather.windowGlowScale", 1)),
+            neonGlow: VelvetPackStore.flag("weather.neonEnabled", true) ? mix(a.neonGlow, b.neonGlow, t) * Float(VelvetPackStore.number("weather.neonGlowScale", 1)) : 0,
+            starVisibility: VelvetPackStore.flag("weather.starsEnabled", true) ? mix(a.starVisibility, b.starVisibility, t) * Float(VelvetPackStore.number("weather.starVisibilityScale", 1)) : 0,
             hazeColor: mix(a.hazeColor, b.hazeColor, t),
-            hazeOpacity: mix(a.hazeOpacity, b.hazeOpacity, t),
-            iblExponent: mix(a.iblExponent, b.iblExponent, t),
+            hazeOpacity: mix(a.hazeOpacity, b.hazeOpacity, t) * Float(VelvetPackStore.number("weather.fogDensity", 1)),
+            iblExponent: mix(a.iblExponent, b.iblExponent, t) * Float(VelvetPackStore.number("weather.iblScale", 1)),
             sunAngle: sunAngle,
             sunSin: sunSin,
             moonSin: moonSin)

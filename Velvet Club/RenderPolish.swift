@@ -19,9 +19,11 @@ import UIKit
 enum RenderPolish {
 
     private static var cachedDuskEnvironment: EnvironmentResource?
+    private static var cachedGeneration = -1
 
     static func clearCachedIBL() {
         cachedDuskEnvironment = nil
+        cachedGeneration = -1
     }
 
     /// Loads the dusk equirectangular HDRI once and caches the
@@ -30,7 +32,8 @@ enum RenderPolish {
     @MainActor
     static func applyImageBasedLighting(to root: Entity) async {
         let environment: EnvironmentResource
-        if let cached = cachedDuskEnvironment {
+        if let cached = cachedDuskEnvironment,
+           cachedGeneration == VelvetPackStore.generation {
             environment = cached
         } else {
             guard let image = loadEquirectangular() else { return }
@@ -38,6 +41,7 @@ enum RenderPolish {
                 let compiled = try await EnvironmentResource(
                     equirectangular: image, withName: "VelvetDusk")
                 cachedDuskEnvironment = compiled
+                cachedGeneration = VelvetPackStore.generation
                 environment = compiled
             } catch {
                 // Point, spot and directional lights still carry
@@ -109,8 +113,8 @@ enum RenderPolish {
                 // Wet evening asphalt sits in 0.58...0.68 so
                 // stretched road quads stop throwing harsh
                 // diagonal white streaks.
-                pbr.roughness = .init(floatLiteral: 0.62)
-                pbr.metallic = .init(floatLiteral: 0.02)
+                pbr.roughness = .init(floatLiteral: Float(VelvetPackStore.number("road.roughness", 0.62)))
+                pbr.metallic = .init(floatLiteral: Float(VelvetPackStore.number("road.metallic", 0.02)))
                 return pbr
             }
             if isWetFloor(label) {
@@ -231,16 +235,33 @@ enum RenderPolish {
         }
     }
 
+    /// Pack HDRI first (textures/, sky/, then the pack root
+    /// paths), bundled copy second. A pack file that fails
+    /// to decode falls through to the bundle instead of
+    /// leaving the scene without image based light.
     private static func loadEquirectangular() -> CGImage? {
         let candidates = [
             ("dusk-hdri", "jpg"),
             ("dusk", "png")
         ]
         for (name, ext) in candidates {
-            if let url = Bundle.main.url(forResource: name, withExtension: ext),
-               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
-                return image
+            let packURLs = [
+                VelvetPackStore.textureURL(named: name),
+                VelvetPackStore.skyTextureURL(named: name),
+                VelvetPackStore.fileURL(
+                    relativePath: "sky/\(name).\(ext)"),
+                VelvetPackStore.fileURL(
+                    relativePath: "textures/\(name).\(ext)")
+            ].compactMap { $0 }
+            let bundleURL = Bundle.main.url(
+                forResource: name, withExtension: ext)
+            for url in packURLs + [bundleURL].compactMap({ $0 }) {
+                if let source = CGImageSourceCreateWithURL(
+                    url as CFURL, nil),
+                   let image = CGImageSourceCreateImageAtIndex(
+                    source, 0, nil) {
+                    return image
+                }
             }
         }
         return nil

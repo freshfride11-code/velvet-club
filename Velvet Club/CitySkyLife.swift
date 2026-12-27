@@ -50,14 +50,45 @@ final class CitySkyLife {
         root.isEnabled = false
     }
 
+    /// spawnTables["sky"] entry for a craft kind
+    /// (helicopter/blimp/jet/bird), by kind or id.
+    private static func skySpawn(
+        _ kind: String
+    ) -> VelvetPackStore.Config.SpawnEntry? {
+        (VelvetPackStore.config.spawnTables["sky"] ?? [])
+            .first { ($0.kind ?? "") == kind
+                || ($0.id ?? "") == kind }
+    }
+
+    /// Angular/linear speed for a craft: spawn entry
+    /// speed when positive, else the authored default,
+    /// scaled by sky.<kind>SpeedScale.
+    private static func skySpeed(_ kind: String,
+                                 default fallback: Float) -> Float {
+        let base: Float
+        if let entry = skySpawn(kind),
+           Double(entry.speed ?? 0) > 0 {
+            base = Float(entry.speed ?? 0)
+        } else {
+            base = fallback
+        }
+        return base * Float(VelvetPackStore.number(
+            "sky.\(kind)SpeedScale", 1))
+    }
+
     func attach(to parent: Entity) {
         if root.parent == nil {
             parent.addChild(root)
         }
         if !built {
             built = true
-            buildBirdFlocks()
-            buildHelicopter()
+            if VelvetPackStore.flag("sky.birdsEnabled", true) {
+                buildBirdFlocks()
+            }
+            if VelvetPackStore.flag(
+                "sky.helicopterEnabled", true) {
+                buildHelicopter()
+            }
             buildBlimpAndJet()
         }
         root.isEnabled = true
@@ -77,7 +108,7 @@ final class CitySkyLife {
             let angle = bird.phase + elapsed * bird.angularSpeed
             let x = bird.center.x + cos(angle) * bird.radiusX
             let z = bird.center.y + sin(angle) * bird.radiusZ
-            let bob = sin(elapsed * 1.4 + bird.flapPhase) * 0.9
+            let bob = sin(elapsed * Float(VelvetPackStore.number("sky.birdBobSpeed", 1.4)) + bird.flapPhase) * Float(VelvetPackStore.number("sky.birdBobAmount", 0.9))
             bird.holder.position = SIMD3<Float>(x, bird.altitude + bob, z)
 
             // Tangent direction along the ellipse
@@ -87,8 +118,8 @@ final class CitySkyLife {
             bird.holder.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
 
             // Smooth periodic flap + glide cycle
-            let glideCycle = sin(elapsed * 0.65 + bird.flapPhase)
-            let flapAmp: Float = glideCycle > -0.25 ? 0.58 : 0.12
+            let glideCycle = sin(elapsed * Float(VelvetPackStore.number("sky.birdGlideSpeed", 0.65)) + bird.flapPhase)
+            let flapAmp: Float = glideCycle > -0.25 ? Float(VelvetPackStore.number("sky.birdFlapAmplitude", 0.58)) : Float(VelvetPackStore.number("sky.birdGlideAmplitude", 0.12))
             let flap = sin(elapsed * bird.flapSpeed + bird.flapPhase) * flapAmp
             bird.leftWing.orientation = simd_quatf(angle: flap, axis: SIMD3<Float>(0, 0, 1))
             bird.rightWing.orientation = simd_quatf(angle: -flap, axis: SIMD3<Float>(0, 0, 1))
@@ -96,12 +127,12 @@ final class CitySkyLife {
 
         // Animate patrolling city helicopter over Velvet Strip
         if let heli = helicopterHolder {
-            heliAngle += dt * 0.085
-            let rx: Float = 96
-            let rz: Float = 54
+            heliAngle += dt * Self.skySpeed("helicopter", default: 0.085)
+            let rx: Float = Float(VelvetPackStore.number("sky.helicopterRadiusX", 96))
+            let rz: Float = Float(VelvetPackStore.number("sky.helicopterRadiusZ", 54))
             let hx = cos(heliAngle) * rx
             let hz = -16 + sin(heliAngle) * rz
-            let hy: Float = 44 + sin(elapsed * 0.6) * 1.6
+            let hy: Float = Float(VelvetPackStore.number("sky.helicopterAltitude", 44)) + sin(elapsed * 0.6) * Float(VelvetPackStore.number("sky.helicopterBobAmount", 1.6))
             heli.position = SIMD3<Float>(hx, hy, hz)
 
             let dx = -sin(heliAngle) * rx
@@ -112,32 +143,34 @@ final class CitySkyLife {
             heli.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0)) * bank * pitch
 
             mainRotor?.orientation = simd_quatf(
-                angle: elapsed * 24, axis: SIMD3<Float>(0, 1, 0))
+                angle: elapsed * Float(VelvetPackStore.number("sky.helicopterMainRotorSpeed", 24)), axis: SIMD3<Float>(0, 1, 0))
             tailRotor?.orientation = simd_quatf(
-                angle: elapsed * 34, axis: SIMD3<Float>(1, 0, 0))
+                angle: elapsed * Float(VelvetPackStore.number("sky.helicopterTailRotorSpeed", 34)), axis: SIMD3<Float>(1, 0, 0))
 
             if let light = navLight {
-                let blinkOn = (elapsed.truncatingRemainder(dividingBy: 1.1)) < 0.22
+                let blinkOn = (elapsed.truncatingRemainder(dividingBy: Float(VelvetPackStore.number("sky.helicopterBlinkPeriod", 1.1)))) < Float(VelvetPackStore.number("sky.helicopterBlinkDuty", 0.22))
                 light.isEnabled = blinkOn
             }
         }
 
         // Slow-drifting neon blimp high over downtown
         if let blimp = blimpHolder {
-            blimpAngle += dt * 0.022
-            let bx = cos(blimpAngle) * 145
-            let bz = -45 + sin(blimpAngle) * 95
-            blimp.position = SIMD3<Float>(bx, 74 + sin(elapsed * 0.35) * 1.8, bz)
-            let dx = -sin(blimpAngle) * 145
-            let dz = cos(blimpAngle) * 95
+            blimpAngle += dt * Self.skySpeed("blimp", default: 0.022)
+            let blimpRx = Float(VelvetPackStore.number("sky.blimpRadiusX", 145))
+            let blimpRz = Float(VelvetPackStore.number("sky.blimpRadiusZ", 95))
+            let bx = cos(blimpAngle) * blimpRx
+            let bz = Float(VelvetPackStore.number("sky.blimpCentreZ", -45)) + sin(blimpAngle) * blimpRz
+            blimp.position = SIMD3<Float>(bx, Float(VelvetPackStore.number("sky.blimpAltitude", 74)) + sin(elapsed * 0.35) * Float(VelvetPackStore.number("sky.blimpBobAmount", 1.8)), bz)
+            let dx = -sin(blimpAngle) * blimpRx
+            let dz = cos(blimpAngle) * blimpRz
             blimp.orientation = simd_quatf(angle: atan2(dx, dz), axis: SIMD3<Float>(0, 1, 0))
         }
 
         // High-altitude executive jet flyover along the sunset horizon
         if let jet = jetHolder {
-            jetProgress = (jetProgress + dt * 22).truncatingRemainder(dividingBy: 560)
-            let jx = -280 + jetProgress
-            jet.position = SIMD3<Float>(jx, 96, -120)
+            jetProgress = (jetProgress + dt * Self.skySpeed("jet", default: 22)).truncatingRemainder(dividingBy: Float(VelvetPackStore.number("sky.jetRange", 560)))
+            let jx = Float(VelvetPackStore.number("sky.jetStartX", -280)) + jetProgress
+            jet.position = SIMD3<Float>(jx, Float(VelvetPackStore.number("sky.jetAltitude", 96)), Float(VelvetPackStore.number("sky.jetZ", -120)))
             jet.orientation = simd_quatf(angle: Float.pi * 0.5, axis: SIMD3<Float>(0, 1, 0))
         }
     }
@@ -160,11 +193,34 @@ final class CitySkyLife {
             size: SIMD3<Float>(0.48, 0.025, 0.18), cornerRadius: 0.01)
 
         // 3 distinct flocks circling above Velvet Strip, Palms Park, and the skyline
-        let flocks: [(center: SIMD2<Float>, rx: Float, rz: Float, alt: Float, count: Int, speed: Float, white: Bool)] = [
-            (SIMD2<Float>(18, 6), 46, 26, 20, 7, 0.24, false),
-            (SIMD2<Float>(-36, -12), 54, 30, 26, 6, -0.20, true),
-            (SIMD2<Float>(12, 68), 44, 34, 22, 5, 0.22, true),
+        let authoredFlocks: [(center: SIMD2<Float>, rx: Float, rz: Float, alt: Float, count: Int, speed: Float, white: Bool)] = [
+            (SIMD2<Float>(18, 6), 46, 26, Float(VelvetPackStore.number("sky.flock0Altitude", 20)), max(0, Int(VelvetPackStore.number("sky.flock0Count", 7))), Float(VelvetPackStore.number("sky.flock0Speed", 0.24)), false),
+            (SIMD2<Float>(-36, -12), 54, 30, Float(VelvetPackStore.number("sky.flock1Altitude", 26)), max(0, Int(VelvetPackStore.number("sky.flock1Count", 6))), Float(VelvetPackStore.number("sky.flock1Speed", -0.20)), true),
+            (SIMD2<Float>(12, 68), 44, 34, Float(VelvetPackStore.number("sky.flock2Altitude", 22)), max(0, Int(VelvetPackStore.number("sky.flock2Count", 5))), Float(VelvetPackStore.number("sky.flock2Speed", 0.22)), true),
         ]
+        // spawnTables["birds"]: each entry is a flock,
+        // count birds at entry speed (sign kept from the
+        // authored slot when speed is a magnitude),
+        // cycling authored centres/radii/altitudes.
+        let birdTable = VelvetPackStore.config
+            .spawnTables["birds"] ?? []
+        let flocks: [(center: SIMD2<Float>, rx: Float, rz: Float, alt: Float, count: Int, speed: Float, white: Bool)]
+        if birdTable.isEmpty {
+            flocks = authoredFlocks
+        } else {
+            flocks = birdTable.enumerated().map { index, entry in
+                let slot = authoredFlocks[
+                    index % authoredFlocks.count]
+                let speed = Double(entry.speed ?? 0) > 0
+                    ? Float(entry.speed ?? 0)
+                        * (slot.speed < 0 ? -1 : 1)
+                    : slot.speed
+                return (center: slot.center, rx: slot.rx,
+                        rz: slot.rz, alt: slot.alt,
+                        count: max(0, Int(entry.count ?? slot.count)),
+                        speed: speed, white: slot.white)
+            }
+        }
 
         for (fi, flock) in flocks.enumerated() {
             let mat = flock.white ? gullWhite : darkFeather
@@ -201,9 +257,9 @@ final class CitySkyLife {
                     radiusX: flock.rx + Float(i % 4) * 2.2,
                     radiusZ: flock.rz + Float((i + 1) % 3) * 1.8,
                     altitude: flock.alt + Float(i % 3) * 1.4,
-                    angularSpeed: flock.speed,
+                    angularSpeed: flock.speed * Float(VelvetPackStore.number("sky.birdSpeedScale", 1)),
                     phase: Float(fi) * 2.1 + spread,
-                    flapSpeed: 7.5 + Float(i % 3) * 0.8,
+                    flapSpeed: Float(VelvetPackStore.number("sky.birdFlapSpeed", 7.5)) + Float(i % 3) * Float(VelvetPackStore.number("sky.birdFlapSpeedStep", 0.8)),
                     flapPhase: Float(i) * 1.3 + Float(fi) * 0.7))
             }
         }
@@ -302,8 +358,10 @@ final class CitySkyLife {
         navLight = beacon
 
         // Auto-upgrade to real 3D USDZ helicopter if bundled
-        let heliName = CityAssetCatalog.shared.exists("sky-vip-heli")
-            ? "sky-vip-heli" : "city-helicopter"
+        let heliPreferred = VelvetPackStore.text(
+            "sky.helicopterAsset", "sky-vip-heli")
+        let heliName = CityAssetCatalog.shared.exists(heliPreferred)
+            ? heliPreferred : "city-helicopter"
         if CityAssetCatalog.shared.exists(heliName) {
             Task { @MainActor in
                 guard holder.parent != nil,
@@ -317,7 +375,11 @@ final class CitySkyLife {
 
     private func buildBlimpAndJet() {
         let catalog = CityAssetCatalog.shared
-        let blimpAsset = catalog.exists("sky-blimp-neon") ? "sky-blimp-neon"
+        let blimpPreferred = VelvetPackStore.text(
+            "sky.blimpAsset", "sky-blimp-neon")
+        let blimpAsset = !VelvetPackStore.flag(
+                "sky.blimpEnabled", true) ? nil
+            : catalog.exists(blimpPreferred) ? blimpPreferred
             : (catalog.exists("sky-blimp") ? "sky-blimp" : nil)
         if let blimpAsset {
             let holder = Entity()
@@ -332,7 +394,11 @@ final class CitySkyLife {
             }
         }
 
-        let jetAsset = catalog.exists("sky-bizjet-g650") ? "sky-bizjet-g650"
+        let jetPreferred = VelvetPackStore.text(
+            "sky.jetAsset", "sky-bizjet-g650")
+        let jetAsset = !VelvetPackStore.flag(
+                "sky.jetEnabled", true) ? nil
+            : catalog.exists(jetPreferred) ? jetPreferred
             : (catalog.exists("city-airplane") ? "city-airplane" : nil)
         if let jetAsset {
             let holder = Entity()

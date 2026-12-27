@@ -49,8 +49,13 @@ struct RelationshipState: Codable {
     var marriedAt: String? = nil
 
     /// Anti grind cap. One night can only move things so far.
-    static let dailyPointCap = 12
+    @MainActor
+    static var dailyPointCap: Int {
+        max(0, Int(VelvetPackStore.number(
+            "relationship.dailyPointCap", 12)))
+    }
 
+    @MainActor
     mutating func addPoints(_ points: Int, today: String) -> Int {
         if pointsDay != today {
             pointsDay = today
@@ -58,7 +63,9 @@ struct RelationshipState: Codable {
         }
         let allowed = max(0, min(points, Self.dailyPointCap - pointsToday))
         pointsToday += allowed
-        score = min(100, max(0, score + allowed))
+        let maxScore = max(1, Int(VelvetPackStore.number(
+            "relationship.maxScore", 100)))
+        score = min(maxScore, max(0, score + allowed))
         return allowed
     }
 
@@ -79,19 +86,48 @@ enum RelationshipEngine {
         let dates: Int
     }
 
+    /// Score thresholds read relationship.<stage>Threshold
+    /// (relationship.datingThreshold for Dating); the
+    /// other counts read relationship.<stage>.conversations
+    /// and so on. Defaults are the bundled gates.
+    @MainActor
     static func gate(to stage: RelationshipStage) -> Gate? {
+        let bundled: Gate
         switch stage {
         case .stranger: return nil
-        case .friend: return Gate(score: 30, conversations: 4, visits: 2, dates: 0)
-        case .dating: return Gate(score: 55, conversations: 10, visits: 4, dates: 1)
-        case .engaged: return Gate(score: 80, conversations: 20, visits: 8, dates: 3)
-        case .married: return Gate(score: 90, conversations: 25, visits: 10, dates: 4)
+        case .friend:
+            bundled = Gate(score: 30, conversations: 4,
+                           visits: 2, dates: 0)
+        case .dating:
+            bundled = Gate(score: 55, conversations: 10,
+                           visits: 4, dates: 1)
+        case .engaged:
+            bundled = Gate(score: 80, conversations: 20,
+                           visits: 8, dates: 3)
+        case .married:
+            bundled = Gate(score: 90, conversations: 25,
+                           visits: 10, dates: 4)
         }
+        let name = stage.rawValue.lowercased()
+        func count(_ key: String, _ fallback: Int) -> Int {
+            max(0, Int(VelvetPackStore.number(
+                "relationship.\(name).\(key)",
+                Double(fallback))))
+        }
+        return Gate(
+            score: max(0, Int(VelvetPackStore.number(
+                "relationship.\(name)Threshold",
+                Double(bundled.score)))),
+            conversations: count("conversations",
+                                 bundled.conversations),
+            visits: count("visits", bundled.visits),
+            dates: count("dates", bundled.dates))
     }
 
     /// Highest stage the state qualifies for, ignoring proposal
     /// and wedding events. Engaged and Married also need those
     /// events, checked in canPropose and canMarry.
+    @MainActor
     static func qualifiedStage(for state: RelationshipState) -> RelationshipStage {
         var result: RelationshipStage = .stranger
         for stage in RelationshipStage.allCases {
@@ -108,75 +144,103 @@ enum RelationshipEngine {
 
     /// Automatic promotion only up to Dating. Engaged needs an
     /// accepted proposal. Married needs the chapel wedding.
+    @MainActor
     static func autoPromote(_ state: inout RelationshipState) -> RelationshipStage? {
         let qualified = qualifiedStage(for: state)
         let order = RelationshipStage.allCases
         guard let currentIndex = order.firstIndex(of: state.stage),
               let qualifiedIndex = order.firstIndex(of: qualified),
               qualifiedIndex > currentIndex else { return nil }
-        let target = order[min(qualifiedIndex, 2)]
+        let autoCap = min(max(Int(VelvetPackStore.number(
+            "relationship.autoPromoteMaxStageIndex", 2)), 0),
+            order.count - 1)
+        let target = order[min(qualifiedIndex, autoCap)]
         guard target != state.stage else { return nil }
         state.stage = target
         return target
     }
 
+    @MainActor
     static func canPropose(_ state: RelationshipState) -> Bool {
-        state.stage == .dating
-            && state.score >= 80
-            && state.datesCompleted >= 3
-            && state.visits >= 8
+        guard let gate = gate(to: .engaged) else { return false }
+        return state.stage == .dating
+            && state.score >= gate.score
+            && state.datesCompleted >= gate.dates
+            && state.visits >= gate.visits
             && !state.blocked
     }
 
     /// Proposal acceptance is earned, never random cruelty.
     /// Full gates plus a ring means yes. Near miss gets a kind
     /// not yet with the reason named in UI.
+    @MainActor
     static func proposalAccepted(_ state: RelationshipState,
                                  hasRing: Bool) -> Bool {
         canPropose(state) && hasRing
     }
 
+    @MainActor
     static func proposalBlocker(_ state: RelationshipState,
                                 hasRing: Bool) -> String? {
+        let gate = gate(to: .engaged)
         if state.stage != .dating {
-            return "You need to be dating first."
+            return VelvetPackStore.text(
+                "relationship.proposalBlocker.notDating",
+                "You need to be dating first.")
         }
         if !hasRing {
-            return "You need a ring from the Drip District boutique."
+            return VelvetPackStore.text(
+                "relationship.proposalBlocker.noRing",
+                "You need a ring from the Drip District boutique.")
         }
-        if state.score < 80 {
-            return "Build the bond more. Score \(state.score) of 80."
+        if let gate, state.score < gate.score {
+            return "Build the bond more. Score \(state.score) of \(gate.score)."
         }
-        if state.datesCompleted < 3 {
-            return "Go on more dates together first."
+        if let gate, state.datesCompleted < gate.dates {
+            return VelvetPackStore.text(
+                "relationship.proposalBlocker.dates",
+                "Go on more dates together first.")
         }
-        if state.visits < 8 {
-            return "Show up more nights. Consistency matters."
+        if let gate, state.visits < gate.visits {
+            return VelvetPackStore.text(
+                "relationship.proposalBlocker.visits",
+                "Show up more nights. Consistency matters.")
         }
         return nil
     }
 
+    @MainActor
     static func canMarry(_ state: RelationshipState) -> Bool {
-        state.stage == .engaged && state.score >= 90 && !state.blocked
+        let threshold = gate(to: .married)?.score ?? 90
+        return state.stage == .engaged
+            && state.score >= threshold && !state.blocked
     }
 
     /// Progress 0 to 1 toward the next stage gate, for UI meter.
+    @MainActor
     static func progressToNext(_ state: RelationshipState) -> Double {
         guard let next = state.stage.next,
               let gate = gate(to: next) else { return 1 }
         let parts = [
-            Double(state.score) / Double(gate.score),
-            Double(state.conversations) / Double(gate.conversations),
-            Double(state.visits) / Double(gate.visits),
+            gate.score == 0 ? 1
+                : Double(state.score) / Double(gate.score),
+            gate.conversations == 0 ? 1
+                : Double(state.conversations)
+                    / Double(gate.conversations),
+            gate.visits == 0 ? 1
+                : Double(state.visits) / Double(gate.visits),
             gate.dates == 0 ? 1 : Double(state.datesCompleted) / Double(gate.dates)
         ]
         return min(1, parts.reduce(0, +) / Double(parts.count))
     }
 
+    @MainActor
     static func nextGateText(_ state: RelationshipState) -> String {
         guard let next = state.stage.next,
               let gate = gate(to: next) else {
-            return "Married. The chapel did its work."
+            return VelvetPackStore.text(
+                "relationship.nextGate.married",
+                "Married. The chapel did its work.")
         }
         var needs: [String] = []
         if state.score < gate.score { needs.append("score \(gate.score)") }
@@ -189,8 +253,14 @@ enum RelationshipEngine {
         }
         if needs.isEmpty {
             switch next {
-            case .engaged: return "Ready. Propose with a ring."
-            case .married: return "Ready. Book the chapel wedding."
+            case .engaged:
+                return VelvetPackStore.text(
+                    "relationship.nextGate.readyEngaged",
+                    "Ready. Propose with a ring.")
+            case .married:
+                return VelvetPackStore.text(
+                    "relationship.nextGate.readyMarried",
+                    "Ready. Book the chapel wedding.")
             default: return "Ready for \(next.rawValue)."
             }
         }

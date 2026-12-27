@@ -34,7 +34,7 @@ struct NPCPersonality {
 }
 
 enum NPCBrainData {
-    static let all: [NPCPersonality] = [
+    private static let baseAll: [NPCPersonality] = [
         NPCPersonality(
             npcID: "maya", venue: "Velvet Club dance floor", age: 24,
             occupation: "Dance instructor",
@@ -279,7 +279,7 @@ enum NPCBrainData {
 
     /// Venue NPCs for later phases. Data ready, not spawned yet.
     /// They join when rooftop, boutique, apartment and chapel land.
-    static let venueNPCs: [NPCPersonality] = [
+    private static let baseVenueNPCs: [NPCPersonality] = [
         NPCPersonality(
             npcID: "nova", venue: "Skyline Rooftop DJ", age: 28,
             occupation: "Rooftop DJ",
@@ -346,6 +346,80 @@ enum NPCBrainData {
             deflectLines: ["Some doors are for weddings only."])
     ]
 
+    /// Personalities with pack overrides applied, cached
+    /// by pack generation for the chat sheet.
+    @MainActor
+    static var all: [NPCPersonality] {
+        resolved(baseAll, slot: 0)
+    }
+
+    @MainActor
+    static var venueNPCs: [NPCPersonality] {
+        resolved(baseVenueNPCs, slot: 1)
+    }
+
+    @MainActor
+    private static var cachedGeneration = -1
+    @MainActor
+    private static var cached: [[NPCPersonality]] = [[], []]
+
+    @MainActor
+    private static func resolved(
+        _ base: [NPCPersonality], slot: Int
+    ) -> [NPCPersonality] {
+        if cachedGeneration != VelvetPackStore.generation {
+            cachedGeneration = VelvetPackStore.generation
+            cached = [baseAll.map(applyingOverride),
+                      baseVenueNPCs.map(applyingOverride)]
+        }
+        return cached[slot]
+    }
+
+    /// Pack lines become the greeting pool; every other
+    /// pool and profile field reads npc.<id>.<field>
+    /// text or list keys over the bundled value.
+    @MainActor
+    private static func applyingOverride(
+        _ base: NPCPersonality
+    ) -> NPCPersonality {
+        let id = base.npcID
+        let override = VelvetPackStore.config.npcOverrides[id]
+        let lines = override.flatMap {
+            $0.lines.isEmpty ? nil : $0.lines
+        }
+        func text(_ field: String, _ fallback: String) -> String {
+            VelvetPackStore.text("npc.\(id).\(field)", fallback)
+        }
+        func list(_ field: String,
+                  _ fallback: [String]) -> [String] {
+            VelvetPackStore.list("npc.\(id).\(field)", fallback)
+        }
+        return NPCPersonality(
+            npcID: id,
+            venue: text("venue", base.venue),
+            age: max(0, Int(VelvetPackStore.number(
+                "npc.\(id).age", Double(base.age)))),
+            occupation: text("occupation", base.occupation),
+            traits: list("traits", base.traits),
+            likes: list("likes", base.likes),
+            dislikes: list("dislikes", base.dislikes),
+            voiceNotes: text("voiceNotes", base.voiceNotes),
+            boundaries: text("boundaries", base.boundaries),
+            backstory: text("backstory", base.backstory),
+            favouriteTopics: list("favouriteTopics",
+                                  base.favouriteTopics),
+            greetings: list("greetings", lines ?? base.greetings),
+            musicLines: list("musicLines", base.musicLines),
+            complimentLines: list("complimentLines",
+                                  base.complimentLines),
+            personalLines: list("personalLines",
+                                base.personalLines),
+            dateLines: list("dateLines", base.dateLines),
+            deflectLines: list("deflectLines",
+                               base.deflectLines))
+    }
+
+    @MainActor
     static func personality(for npcID: String) -> NPCPersonality? {
         all.first { $0.npcID == npcID }
             ?? venueNPCs.first { $0.npcID == npcID }

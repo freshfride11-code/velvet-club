@@ -69,67 +69,103 @@ final class CityAssetCatalog {
             found.formUnion(pool)
         }
         found.formUnion(interiorAssets.values)
+        // Pack definition tables name assets too: car,
+        // venue and spawn assets join the index so a
+        // pack-only model is discoverable before any
+        // other refresh path sees it. Banned cars and
+        // pack-excluded names never join.
+        for def in VelvetPackStore.config.carDefs.values {
+            if let asset = def.asset, !asset.isEmpty {
+                found.insert(asset)
+            }
+        }
+        for def in VelvetPackStore.config.venueDefs.values {
+            if let asset = def.asset, !asset.isEmpty {
+                found.insert(asset)
+            }
+        }
+        for entries in VelvetPackStore.config.spawnTables.values {
+            for entry in entries {
+                if let asset = entry.asset, !asset.isEmpty {
+                    found.insert(asset)
+                } else if let kind = entry.kind, !kind.isEmpty {
+                    found.insert("traffic-\(kind)")
+                }
+            }
+        }
+        found.subtract(VelvetPackStore.list(
+            "catalog.excludedAssets", []))
+        found = found.filter {
+            !$0.contains("coupe-classic")
+                && !VelvetPackStore.isBannedCar($0)
+        }
         allNames = found
 
         let sorted = found.sorted()
 
+        let excludedBuildings = Set(VelvetPackStore.list(
+            "catalog.excludedBuildings",
+            ["city-building-a", "city-building-b",
+             "city-building-c"]))
         let photorealBuildings = sorted.filter {
-            $0.hasPrefix("city-building-")
-                && $0 != "city-building-a"
-                && $0 != "city-building-b"
-                && $0 != "city-building-c"
+            $0.hasPrefix(VelvetPackStore.text(
+                "catalog.buildingPrefix", "city-building-"))
+                && !excludedBuildings.contains($0)
         }
         buildings = photorealBuildings.isEmpty
             ? sorted.filter { $0.hasPrefix("city-building-") }
             : photorealBuildings
 
-        skyscrapers = sorted.filter { $0.hasPrefix("city-skyscraper-") }
+        skyscrapers = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.skyscrapersPrefix", "city-skyscraper-")) }
 
         // Bright white, aqua-glass, silver-glass, and limestone Brickell towers (lum >= 165)
-        let curatedSkyscrapers: [String] = [
+        let curatedSkyscrapers: [String] = VelvetPackStore.list(
+            "catalog.miamiSkyscrapers", [
             "city-skyscraper-aj", "city-skyscraper-an", "city-skyscraper-ad",
             "city-skyscraper-n", "city-skyscraper-at", "city-skyscraper-c",
             "city-skyscraper-bc", "city-skyscraper-as", "city-skyscraper-k",
             "city-skyscraper-al", "city-skyscraper-o", "city-skyscraper-ao",
             "city-skyscraper-ab", "city-skyscraper-ap", "city-skyscraper-bb",
             "city-skyscraper-aa"
-        ].filter { found.contains($0) }
+        ]).filter { found.contains($0) }
         miamiSkyscrapers = curatedSkyscrapers.isEmpty ? skyscrapers : curatedSkyscrapers
 
         // Bright crisp white, cream, seafoam-mint, peach, and coral Ocean Drive Art Deco blocks
-        let curatedArtDeco: [String] = [
+        let curatedArtDeco: [String] = VelvetPackStore.list(
+            "catalog.miamiArtDeco", [
             "city-building-bh", "city-building-an", "city-building-bb",
             "city-building-as", "city-building-bk", "city-building-bd",
             "city-building-ar", "city-building-ax", "city-building-bm",
             "city-building-au", "city-building-aj", "city-building-ap",
             "city-building-aq", "city-building-ak", "city-building-am",
             "city-building-bl"
-        ].filter { found.contains($0) }
+        ]).filter { found.contains($0) }
         miamiArtDeco = curatedArtDeco.isEmpty ? buildings : curatedArtDeco
 
-        shops = sorted.filter { $0.hasPrefix("shop-") }
-        landmarks = sorted.filter { $0.hasPrefix("landmark-") }
-        villas = sorted.filter { $0.hasPrefix("villa-") }
-        let curatedVillas: [String] = [
+        shops = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.shopsPrefix", "shop-")) }
+        landmarks = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.landmarksPrefix", "landmark-")) }
+        villas = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.villasPrefix", "villa-")) }
+        let curatedVillas: [String] = VelvetPackStore.list(
+            "catalog.miamiVillas", [
             "villa-modern-glass", "villa-artdeco-mansion", "villa-mediterranean",
             "villa-tropical-resort", "villa-beach-bungalow", "villa-penthouse-duplex",
             "villa-minimalist-concrete", "villa-midcentury", "villa-courtyard-hacienda"
-        ].filter { found.contains($0) }
+        ]).filter { found.contains($0) }
         miamiVillas = curatedVillas.isEmpty ? villas : curatedVillas
 
-        parks = sorted.filter { $0.hasPrefix("park-") }
+        parks = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.parksPrefix", "park-")) }
         parkTrees = sorted.filter { $0.hasPrefix("park-tree-") || $0 == "city-tree-street" }
         parkPalms = sorted.filter { $0.hasPrefix("park-palm-") || $0 == "city-palm-tall" }
-        beaches = sorted.filter { $0.hasPrefix("beach-") }
-        harbors = sorted.filter { $0.hasPrefix("harbor-") }
-        airports = sorted.filter { $0.hasPrefix("airport-") }
-        campuses = sorted.filter { $0.hasPrefix("campus-") }
-        transits = sorted.filter { $0.hasPrefix("transit-") }
-        props = sorted.filter { $0.hasPrefix("prop-") }
-        interiors = sorted.filter { $0.hasPrefix("interior-") }
-        trafficCars = sorted.filter { $0.hasPrefix("traffic-") }
-        seaVessels = sorted.filter { $0.hasPrefix("sea-") }
-        skyCraft = sorted.filter { $0.hasPrefix("sky-") }
+        beaches = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.beachesPrefix", "beach-")) }
+        harbors = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.harborsPrefix", "harbor-")) }
+        airports = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.airportsPrefix", "airport-")) }
+        campuses = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.campusesPrefix", "campus-")) }
+        transits = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.transitsPrefix", "transit-")) }
+        props = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.propsPrefix", "prop-")) }
+        interiors = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.interiorsPrefix", "interior-")) }
+        trafficCars = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.trafficCarsPrefix", "traffic-")) && !$0.contains("coupe-classic") }
+        seaVessels = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.seaVesselsPrefix", "sea-")) }
+        skyCraft = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.skyCraftPrefix", "sky-")) }
     }
 
     /// Pack-aware even before refresh() runs: a pack asset

@@ -89,21 +89,21 @@ enum Collider {
     /// a Sit prompt must not trigger through a wall.
     func blocksSegment(from a: SIMD2<Float>,
                        to b: SIMD2<Float>,
-                       endClearance: Float = 0.55) -> Bool {
+                       endClearance: Float = Float(VelvetPackStore.number("collision.segmentEndClearance", 0.55))) -> Bool {
         // Sampled test, step 0.15 m. Seats are within
         // 2.2 m, so at most 15 samples per obstacle.
         // Samples within endClearance of the target do
         // not count: a seat sits inside its own sofa
         // collider, and that must not block itself.
         let length = simd_distance(a, b)
-        let steps = max(1, Int(length / 0.15))
+        let steps = max(1, Int(length / max(Float(VelvetPackStore.number("collision.segmentStep", 0.15)), 0.001)))
         for i in 1..<steps {
             let t = Float(i) / Float(steps)
             let sample = a + (b - a) * t
             if simd_distance(sample, b) < endClearance {
                 continue
             }
-            if blocks(sample, radius: 0.05) {
+            if blocks(sample, radius: Float(VelvetPackStore.number("collision.segmentProbeRadius", 0.05))) {
                 return true
             }
         }
@@ -155,15 +155,15 @@ enum Collision {
     /// about 0.45 m wide, so 0.34 keeps a small personal
     /// space bubble and stops clipping through table
     /// edges and door frames.
-    static let bodyRadius: Float = 0.34
+    static var bodyRadius: Float { Float(VelvetPackStore.number("collision.playerRadius", 0.34)) }
     /// Crowd members stand and dance in place, slightly
     /// wider so the player cannot squeeze through them.
-    static let crowdRadius: Float = 0.38
+    static var crowdRadius: Float { Float(VelvetPackStore.number("collision.crowdRadius", 0.38)) }
 
     /// True when a camera sample sits inside any obstacle.
     static func cameraBlocked(at point: SIMD2<Float>,
                               colliders: [Collider],
-                              radius: Float = 0.42) -> Bool {
+                              radius: Float = Float(VelvetPackStore.number("collision.cameraRadius", 0.42))) -> Bool {
         for collider in colliders where collider.blocks(
             point, radius: radius) {
             return true
@@ -183,7 +183,8 @@ enum Collision {
                         people: [SIMD2<Float>] = [])
         -> SIMD3<Float> {
         var point = SIMD2<Float>(position.x, position.z)
-        for _ in 0..<3 {
+        let peopleRadius = bodyRadius
+        for _ in 0..<max(1, Int(VelvetPackStore.number("collision.resolveIterations", 3))) {
             point = clampToAreas(point, radius: radius,
                                  areas: areas)
             for collider in colliders {
@@ -192,7 +193,7 @@ enum Collision {
             for person in people {
                 point = Collider.circle(
                     x: person.x, z: person.y,
-                    radius: bodyRadius)
+                    radius: peopleRadius)
                     .pushOut(point, radius: radius)
             }
         }
@@ -219,7 +220,7 @@ enum Collision {
                            areas: areas, colliders: colliders,
                            people: people)
         }
-        let steps = max(1, Int(ceil(length / 0.05)))
+        let steps = max(1, Int(ceil(length / max(Float(VelvetPackStore.number("collision.moveSubstep", 0.05)), 0.001))))
         let step = delta / Float(steps)
         var current = position
         for _ in 0..<steps {
@@ -277,13 +278,16 @@ enum Collision {
         // Probe further when the target is far, shorter
         // when arriving so NPCs can settle into spots
         // near furniture.
-        let probe = min(1.0, max(0.45, distance))
-        let turns: [Float] = [0, 0.35, -0.35, 0.7, -0.7,
+        let probe = min(Float(VelvetPackStore.number("collision.steerProbeMax", 1.0)), max(Float(VelvetPackStore.number("collision.steerProbeMin", 0.45)), distance))
+        let authoredTurns: [Float] = [0, 0.35, -0.35, 0.7, -0.7,
                               1.1, -1.1, 1.6, -1.6]
+        let packTurns = VelvetPackStore.list(
+            "collision.steerTurns", []).compactMap { Float($0) }
+        let turns = packTurns.isEmpty ? authoredTurns : packTurns
         // Long probe first for open floor, short probe
         // for door gaps and tight furniture lanes where
         // a full metre lookahead always hits something.
-        for probeLength in [probe, 0.6, 0.4] {
+        for probeLength in [probe, Float(VelvetPackStore.number("collision.steerProbeMid", 0.6)), Float(VelvetPackStore.number("collision.steerProbeShort", 0.4))] {
             for turn in turns {
                 let c = cos(turn)
                 let s = sin(turn)
@@ -333,7 +337,7 @@ enum Collision {
 /// blocked when a body circle at the cell centre
 /// overlaps a collider or leaves the walk areas.
 enum Pathfinding {
-    static let cellSize: Float = 0.5
+    static var cellSize: Float { Float(VelvetPackStore.number("collision.pathCellSize", 0.5)) }
 
     static func path(from start: SIMD3<Float>,
                      to target: SIMD3<Float>,
@@ -354,7 +358,7 @@ enum Pathfinding {
         // NPC picks a far target. Long routes use 1 m
         // cells, street gaps are wide; indoor venues keep
         // 0.5 m for door gaps and rope openings.
-        let cellSize: Float = (maxX - minX) > 90 ? 1.0 : Self.cellSize
+        let cellSize: Float = (maxX - minX) > Float(VelvetPackStore.number("collision.pathLongThreshold", 90)) ? Float(VelvetPackStore.number("collision.pathLongCellSize", 1.0)) : Self.cellSize
         let cols = max(1, Int((maxX - minX) / cellSize) + 1)
         let rows = max(1, Int((maxZ - minZ) / cellSize) + 1)
         func centre(_ col: Int, _ row: Int) -> SIMD2<Float> {
@@ -372,7 +376,7 @@ enum Pathfinding {
         for row in 0..<rows {
             for col in 0..<cols {
                 blocked[row * cols + col] = Collision.isBlocked(
-                    centre(col, row), radius: 0.30,
+                    centre(col, row), radius: Float(VelvetPackStore.number("collision.pathBodyRadius", 0.30)),
                     areas: areas, colliders: colliders)
             }
         }
@@ -459,7 +463,7 @@ enum Pathfinding {
         var points: [SIMD3<Float>] = []
         for (i, index) in indices.enumerated() {
             let keep = i == 0 || i == indices.count - 1
-                || i % 4 == 0
+                || i % max(1, Int(VelvetPackStore.number("collision.pathSimplifyEvery", 4))) == 0
                 || (indices[i] - indices[i - 1])
                     != (indices[i + 1] - indices[i])
             if keep {

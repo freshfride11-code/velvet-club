@@ -50,7 +50,24 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
             self = kind
         }
     }
+    /// Pack car definition for this kind, keyed by raw
+    /// value or by authored asset name. A def field
+    /// only overrides when usable (non-empty label or
+    /// asset, positive price/speed/acceleration), so a
+    /// price-only def keeps authored physics.
+    var carDef: VelvetPackStore.Config.CarDef? {
+        VelvetPackStore.config.carDefs[rawValue]
+            ?? VelvetPackStore.config.carDefs[authoredAssetName]
+    }
+
     var title: String {
+        if let label = carDef?.label, !label.isEmpty {
+            return label
+        }
+        return VelvetPackStore.text(
+            "car.\(rawValue).title", authoredTitle)
+    }
+    var authoredTitle: String {
         switch self {
         case .hatchback: return "Velvet Hatch"
         case .sedan: return "Velvet Luxury Sedan"
@@ -65,6 +82,16 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         }
     }
     var price: Int {
+        if let def = carDef, Int(def.price ?? 0) > 0 {
+            return Int(def.price ?? 0)
+        }
+        let global = VelvetPackStore.number("car.price", 0)
+        if global > 0 { return Int(global) }
+        return Int((VelvetPackStore.number(
+            "car.\(rawValue).price", Double(authoredPrice))
+            * VelvetPackStore.number("car.priceScale", 1)).rounded())
+    }
+    var authoredPrice: Int {
         switch self {
         case .hatchback: return 650
         case .sedan: return 1100
@@ -79,6 +106,10 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         }
     }
     var detail: String {
+        VelvetPackStore.text(
+            "car.\(rawValue).detail", authoredDetail)
+    }
+    var authoredDetail: String {
         switch self {
         case .hatchback: return "Small, nimble, easy to park"
         case .sedan: return "Burgundy luxury, smooth steering"
@@ -96,6 +127,21 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
     /// USDZ files. Sedan, SUV and the former race slot
     /// load the luxury sedan, pearl SUV and candy coupe.
     var assetName: String {
+        // Lookup by raw value only here: carDef itself
+        // falls back to the authored asset name.
+        if let asset = VelvetPackStore.config
+            .carDefs[rawValue]?.asset, !asset.isEmpty,
+           !asset.contains("coupe-classic"),
+           !VelvetPackStore.isBannedCar(asset) {
+            return asset
+        }
+        let tuned = VelvetPackStore.text(
+            "car.\(rawValue).asset", authoredAssetName)
+        return tuned.contains("coupe-classic")
+            || VelvetPackStore.isBannedCar(tuned)
+            ? authoredAssetName : tuned
+    }
+    var authoredAssetName: String {
         switch self {
         case .sedan: return "traffic-luxury-sedan"
         case .suv: return "traffic-luxury-suv"
@@ -104,6 +150,10 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         }
     }
     var length: Float {
+        Float(VelvetPackStore.number(
+            "car.\(rawValue).length", Double(authoredLength)))
+    }
+    var authoredLength: Float {
         switch self {
         case .hatchback: return 4.25
         case .sedan: return 5.10
@@ -118,6 +168,10 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         }
     }
     var width: Float {
+        Float(VelvetPackStore.number(
+            "car.\(rawValue).width", Double(authoredWidth)))
+    }
+    var authoredWidth: Float {
         switch self {
         case .hatchback: return 1.82
         case .suv, .van: return 2.36
@@ -128,6 +182,10 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         }
     }
     var wheelRadius: Float {
+        Float(VelvetPackStore.number(
+            "car.\(rawValue).wheelRadius", Double(authoredWheelRadius)))
+    }
+    var authoredWheelRadius: Float {
         switch self {
         case .hatchback: return 0.33
         case .race: return 0.34
@@ -140,6 +198,10 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         }
     }
     var wheelbase: Float {
+        Float(VelvetPackStore.number(
+            "car.\(rawValue).wheelbase", Double(authoredWheelbase)))
+    }
+    var authoredWheelbase: Float {
         switch self {
         case .hatchback: return 2.60
         case .supercar: return 2.70
@@ -150,6 +212,16 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         }
     }
     var topSpeed: Float {
+        if let def = carDef, Float(def.topSpeed ?? 0) > 0 {
+            return Float(def.topSpeed ?? 0)
+        }
+        let global = VelvetPackStore.number("car.topSpeed", 0)
+        if global > 0 { return Float(global) }
+        return Float(VelvetPackStore.number(
+            "car.\(rawValue).topSpeed", Double(authoredTopSpeed))
+            * VelvetPackStore.number("car.topSpeedScale", 1))
+    }
+    var authoredTopSpeed: Float {
         switch self {
         case .van: return 13.5
         case .hatchback: return 15
@@ -164,6 +236,18 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         }
     }
     var acceleration: Float {
+        if let def = carDef, Float(def.acceleration ?? 0) > 0 {
+            return Float(def.acceleration ?? 0)
+        }
+        let global = VelvetPackStore.number(
+            "car.acceleration", 0)
+        if global > 0 { return Float(global) }
+        return Float(VelvetPackStore.number(
+            "car.\(rawValue).acceleration",
+            Double(authoredAcceleration))
+            * VelvetPackStore.number("car.accelerationScale", 1))
+    }
+    var authoredAcceleration: Float {
         switch self {
         case .van: return 3.8
         case .pickup: return 4.6
@@ -178,6 +262,10 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         }
     }
     var brakeForce: Float {
+        Float(VelvetPackStore.number(
+            "car.\(rawValue).brakeForce", Double(authoredBrakeForce)))
+    }
+    var authoredBrakeForce: Float {
         switch self {
         case .van, .pickup: return 8.0
         case .suv: return 8.8
@@ -188,6 +276,10 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
     }
     /// Steering lock at walking pace; shrinks with speed.
     var maxSteeringLock: Float {
+        Float(VelvetPackStore.number(
+            "car.\(rawValue).maxSteeringLock", Double(authoredMaxSteeringLock)))
+    }
+    var authoredMaxSteeringLock: Float {
         switch self {
         case .taxi, .hatchback: return 0.66
         case .van, .pickup: return 0.48
@@ -198,14 +290,17 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
     /// Showroom cars sit cleanly in south-curb asphalt bays (z = 15.75),
     /// strictly between cross streets and completely off the sidewalk.
     var displayPosition: SIMD3<Float> {
-        let xs: [Float] = [
+        let authoredXs: [Float] = [
             -122, -108, -94, -80,
             -42, -26, -12,
             40, 56, 70
         ]
+        let packXs = VelvetPackStore.list(
+            "car.displayBayXs", []).compactMap { Float($0) }
+        let xs = packXs.isEmpty ? authoredXs : packXs
         let index = Self.allCases.firstIndex(of: self) ?? 0
         let x = index < xs.count ? xs[index] : 70
-        return SIMD3<Float>(x, 0, 15.75)
+        return SIMD3<Float>(x, 0, Float(VelvetPackStore.number("car.displayBayZ", 15.75)))
     }
     var accentColor: UIColor {
         switch self {
@@ -259,7 +354,10 @@ final class PlayerCarSystem {
 
     /// South-curb asphalt delivery bay clear of cross streets (x = 22, 102)
     /// and eastbound lane (z = 12.7), with an easy pull-out facing east.
-    nonisolated static let deliveryBay = SIMD3<Float>(84, 0, 15.75)
+    nonisolated static var deliveryBay: SIMD3<Float> {
+        SIMD3<Float>(Float(VelvetPackStore.number("car.deliveryBayX", 84)), 0,
+                     Float(VelvetPackStore.number("car.deliveryBayZ", 15.75)))
+    }
 
     private(set) var state: OwnedCarState
     private(set) var speed: Float = 0
@@ -380,7 +478,16 @@ final class PlayerCarSystem {
         loadingShowroom = true
         loadStarted = true
         let generation = loadGeneration
-        let kinds = PlayerCarKind.allCases
+        let listed = VelvetPackStore.list(
+            "car.showroomKinds", []).compactMap {
+            PlayerCarKind(rawValue: $0)
+        }
+        let allKinds = listed.isEmpty
+            ? PlayerCarKind.allCases : listed
+        let kinds = Array(allKinds.prefix(max(0,
+            Int(VelvetPackStore.number(
+                "car.maxShowroomCars",
+                Double(allKinds.count))))))
         while nextShowroomIndex < kinds.count {
             guard generation == loadGeneration,
                   shouldContinue() else { break }
@@ -395,7 +502,7 @@ final class PlayerCarSystem {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
             } else if let model = await AssetLoader.loadCarInstance(
-                named: "traffic-supercar") {
+                named: VelvetPackStore.text("car.fallbackAsset", "traffic-supercar")) {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
             }
@@ -445,7 +552,7 @@ final class PlayerCarSystem {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
             } else if let model = await AssetLoader.loadCarInstance(
-                named: "traffic-supercar") {
+                named: VelvetPackStore.text("car.fallbackAsset", "traffic-supercar")) {
                 RenderPolish.preserveCarPaint(model)
                 holder.addChild(model)
             }
@@ -483,8 +590,8 @@ final class PlayerCarSystem {
         spot.components.set(SpotLightComponent(
             color: UIColor(red: 1.0, green: 0.93,
                            blue: 0.78, alpha: 1),
-            intensity: 0, innerAngleInDegrees: 24,
-            outerAngleInDegrees: 42, attenuationRadius: 22))
+            intensity: 0, innerAngleInDegrees: Float(VelvetPackStore.number("car.headlightInnerAngle", 24)),
+            outerAngleInDegrees: Float(VelvetPackStore.number("car.headlightOuterAngle", 42)), attenuationRadius: Float(VelvetPackStore.number("car.headlightRadius", 22))))
         holder.addChild(spot)
         headlight = spot
         for side in [-0.58, 0.58] as [Float] {
@@ -665,7 +772,7 @@ final class PlayerCarSystem {
     func nearbyDisplayCar(to player: SIMD3<Float>)
         -> PlayerCarKind? {
         var best: PlayerCarKind?
-        var bestDistance: Float = 3.4
+        var bestDistance: Float = Float(VelvetPackStore.number("car.interactDistance", 3.4))
         // Only cars already streamed in offer a prompt;
         // a bay still loading is not an invisible car.
         for kind in displayCars.map { $0.kind } {
@@ -688,7 +795,7 @@ final class PlayerCarSystem {
         else { return false }
         return simd_distance(
             SIMD2<Float>(state.x, state.z),
-            SIMD2<Float>(player.x, player.z)) < 3.4
+            SIMD2<Float>(player.x, player.z)) < Float(VelvetPackStore.number("car.interactDistance", 3.4))
     }
 
     /// Body circle radius 0.84, slightly inside the
@@ -703,12 +810,12 @@ final class PlayerCarSystem {
                                kind: PlayerCarKind)
         -> [Collider] {
         let fwd = SIMD2<Float>(cos(heading), sin(heading))
-        let offset = kind.length / 2 - 0.84
+        let offset = kind.length / 2 - Float(VelvetPackStore.number("collision.carBodyRadius", 0.84))
         return [-offset, 0, offset].map { along in
             Collider.circle(
                 x: centre.x + fwd.x * along,
                 z: centre.z + fwd.y * along,
-                radius: 0.84)
+                radius: Float(VelvetPackStore.number("collision.carBodyRadius", 0.84)))
         }
     }
 
@@ -766,36 +873,36 @@ final class PlayerCarSystem {
         // Steering eases toward the input and the lock
         // shrinks with speed, so full lock at speed
         // does not spin the car.
-        let speedFactor = min(abs(speed) / 10, 1)
-        let maxLock: Float = kind.maxSteeringLock - 0.34 * speedFactor
+        let speedFactor = min(abs(speed) / max(Float(VelvetPackStore.number("car.steeringSpeedReference", 10)), 0.1), 1)
+        let maxLock: Float = kind.maxSteeringLock - Float(VelvetPackStore.number("car.steeringLockSpeedDrop", 0.34)) * speedFactor
         let targetAngle = max(-1, min(1, steer)) * maxLock
         steeringAngle += (targetAngle - steeringAngle)
-            * min(1, dt * 7)
+            * min(1, dt * Float(VelvetPackStore.number("car.steeringEaseRate", 7)))
 
         // Longitudinal: throttle, brake, reverse, drag.
         if throttle > 0.01 {
             let headroom = max(0, 1 - speed / kind.topSpeed)
             speed += kind.acceleration * throttle
-                * (0.35 + 0.65 * headroom) * dt
+                * (Float(VelvetPackStore.number("car.throttleCurveBase", 0.35)) + Float(VelvetPackStore.number("car.throttleCurveHeadroom", 0.65)) * headroom) * dt
         }
         if brake > 0.01 {
             if speed > 0.25 {
                 speed -= kind.brakeForce * brake * dt
             } else {
                 // Standstill brake is reverse gear.
-                speed -= 3.2 * brake * dt
+                speed -= Float(VelvetPackStore.number("car.reverseAcceleration", 3.2)) * brake * dt
             }
         }
         if throttle <= 0.01 && brake <= 0.01 {
             // Engine braking and rolling drag.
-            let drag: Float = 1.4 + abs(speed) * 0.06
+            let drag: Float = Float(VelvetPackStore.number("car.dragBase", 1.4)) + abs(speed) * Float(VelvetPackStore.number("car.dragPerSpeed", 0.06))
             if speed > 0 {
                 speed = max(0, speed - drag * dt)
             } else if speed < 0 {
                 speed = min(0, speed + drag * dt)
             }
         }
-        speed = max(-6, min(kind.topSpeed, speed))
+        speed = max(-Float(VelvetPackStore.number("car.maxReverseSpeed", 6)), min(kind.topSpeed, speed))
 
         var collided = false
         if abs(speed) > 0.01 {
@@ -805,7 +912,7 @@ final class PlayerCarSystem {
             let turnRate = speed / kind.wheelbase
                 * tan(steeringAngle)
             let distance = abs(speed) * dt
-            let steps = max(1, Int(ceil(distance / 0.08)))
+            let steps = max(1, Int(ceil(distance / max(Float(VelvetPackStore.number("car.drivingSubstep", 0.08)), 0.001))))
             let stepDt = dt / Float(steps)
             for _ in 0..<steps {
                 let newHeading = state.heading
@@ -829,7 +936,7 @@ final class PlayerCarSystem {
                     trafficColliders: trafficColliders) {
                     // Slide along the obstacle.
                     state.x += delta.x
-                    speed *= 0.55
+                    speed *= Float(VelvetPackStore.number("car.collisionSpeedKeep", 0.55))
                     collided = true
                 } else if isClear(
                     SIMD2<Float>(state.x, state.z + delta.y),
@@ -837,7 +944,7 @@ final class PlayerCarSystem {
                     layout: layout, people: people,
                     trafficColliders: trafficColliders) {
                     state.z += delta.y
-                    speed *= 0.55
+                    speed *= Float(VelvetPackStore.number("car.collisionSpeedKeep", 0.55))
                     collided = true
                 } else {
                     speed = 0
@@ -872,14 +979,14 @@ final class PlayerCarSystem {
                          people: [SIMD2<Float>],
                          trafficColliders: [Collider]) -> Bool {
         let fwd = SIMD2<Float>(cos(heading), sin(heading))
-        let offset = kind.length / 2 - 0.84
+        let offset = kind.length / 2 - Float(VelvetPackStore.number("collision.carBodyRadius", 0.84))
         let statics = layout.colliders
             + colliders(includeOwned: false)
             + trafficColliders
         for along in [-offset, 0, offset] {
             let point = centre + fwd * along
             if Collision.isBlocked(
-                point, radius: 0.84, areas: layout.areas,
+                point, radius: Float(VelvetPackStore.number("collision.carBodyRadius", 0.84)), areas: layout.areas,
                 colliders: statics, people: people) {
                 return false
             }
@@ -916,10 +1023,10 @@ final class PlayerCarSystem {
         headlight?.components.set(SpotLightComponent(
             color: UIColor(red: 1.0, green: 0.93,
                            blue: 0.78, alpha: 1),
-            intensity: headlightsOn ? 9000 : 0,
-            innerAngleInDegrees: 24,
-            outerAngleInDegrees: 42,
-            attenuationRadius: 22))
+            intensity: headlightsOn ? Float(VelvetPackStore.number("car.headlightIntensity", 9000)) : 0,
+            innerAngleInDegrees: Float(VelvetPackStore.number("car.headlightInnerAngle", 24)),
+            outerAngleInDegrees: Float(VelvetPackStore.number("car.headlightOuterAngle", 42)),
+            attenuationRadius: Float(VelvetPackStore.number("car.headlightRadius", 22))))
         for disc in headlightDiscs {
             disc.model?.materials = [UnlitMaterial(color:
                 headlightsOn
@@ -945,8 +1052,8 @@ final class PlayerCarSystem {
     /// Door-side exit spot, driver side first.
     var exitCandidates: [SIMD3<Float>] {
         [
-            position - right * 1.7,
-            position + right * 1.7,
+            position - right * Float(VelvetPackStore.number("car.exitDistance", 1.7)),
+            position + right * Float(VelvetPackStore.number("car.exitDistance", 1.7)),
             position - forward * (activeKind?.length ?? 5) / 2
                 - right * 1.2,
             position + forward * (activeKind?.length ?? 5) / 2

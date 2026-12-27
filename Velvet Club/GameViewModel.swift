@@ -372,6 +372,21 @@ final class GameViewModel: NSObject, ObservableObject {
     // PlayerStore in init, saved on every change.
     @Published var appearance: PlayerAppearance = PlayerAppearance()
     @Published var coins: Int = PlayerStore.startingCoins
+    /// Pack currencies. Gems buy gem-priced shop items,
+    /// XP is a progression counter; both are paid by
+    /// quests and rules and persist locally.
+    @Published var gems: Int = 0
+    @Published var xp: Int = 0
+    /// Pack quest progress by quest id, and quests
+    /// already paid out. Definitions live in the pack
+    /// config, so a new pack can add quests live.
+    @Published var questProgress: [String: Int] = [:]
+    @Published var completedQuestIDs: Set<String> = []
+    /// Flag and text values written by pack rule actions.
+    /// They sit over the pack config for this device.
+    @Published var ruleFlags: [String: Bool] = [:]
+    @Published var ruleTexts: [String: String] = [:]
+    private var nextRuleTickAt: Float = 0
     @Published var transactions: [WalletTransaction] = []
     @Published var ownedItemIDs: Set<String> = ShopCatalog.starterOwnedIDs
     @Published var equippedRingID: String?
@@ -458,10 +473,268 @@ final class GameViewModel: NSObject, ObservableObject {
     // ambience audio. Updated every frame in step.
     private let cityEnvironment = CityEnvironmentController()
 
+    /// Downloaded pack is extracted and the store has
+    /// refreshed. Purge every prototype cache, rebuild the
+    /// asset catalog pools, and reload sky, IBL, chunk
+    /// materials and audio live. Limit: entities already in
+    /// the scene (current venue holder, streamed chunks,
+    /// cast rigs, traffic and player car clones) keep the
+    /// meshes and materials they parsed with; pack versions
+    /// load on the next venue entry, chunk restream or car
+    /// spawn, because the prototypes they would clone from
+    /// are gone and the catalog now lists pack assets.
     func applyDownloadedPack() {
+        applyRuleActions(trigger: "packApplied")
+        AssetLoader.purgeAll()
+        CityAssetCatalog.shared.refresh()
+        RenderPolish.clearCachedIBL()
         cityEnvironment.reloadPackTextures()
-        AssetLoader.purgeCarCache()
+        cityChunks.reloadPackMaterials()
+        cityAudio.reloadPackAudio()
+        duskIBLApplied = false
+        if let root = sceneRoot {
+            applyDuskIBL(to: root)
+        }
     }
+
+    // MARK: - Pack config, quests and rules
+
+    /// Flag read with rule-written values on top.
+    func configFlag(_ key: String, _ fallback: Bool) -> Bool {
+        ruleFlags[key] ?? VelvetPackStore.flag(key, fallback)
+    }
+
+    /// Text read with rule-written values on top.
+    func configText(_ key: String, _ fallback: String) -> String {
+        ruleTexts[key] ?? VelvetPackStore.text(key, fallback)
+    }
+
+    func configNumber(_ key: String, _ fallback: Double) -> Double {
+        VelvetPackStore.number(key, fallback)
+    }
+
+    func configInt(_ key: String, _ fallback: Int) -> Int {
+        Int(VelvetPackStore.number(key, Double(fallback)))
+    }
+
+    /// Quest definitions from the active pack.
+    var questDefs: [VelvetPackStore.Config.QuestDef] {
+        VelvetPackStore.config.quests
+    }
+
+    /// Numbers a pack rule condition can test.
+    func ruleContext(
+        extra: [String: Double] = [:]
+    ) -> [String: Double] {
+        var context: [String: Double] = [
+            "coins": Double(coins),
+            "gems": Double(gems),
+            "xp": Double(xp),
+            "energy": Double(energy),
+            "mood": Double(mood),
+            "social": Double(socialNeed),
+            "hunger": Double(hungerNeed),
+            "elapsedSeconds": Double(elapsed),
+            "completedQuests": Double(completedQuestIDs.count)
+        ]
+        for (key, value) in ruleFlags {
+            context[key] = value ? 1 : 0
+        }
+        for (key, value) in extra {
+            context[key] = value
+        }
+        return context
+    }
+
+    /// Run pack rules for one trigger and apply the
+    /// actions this build understands: coins, gems, xp,
+    /// flag, text and quest. Spawn, sound, venue,
+    /// weather and hour actions are left to the systems
+    /// that own them and are ignored here.
+    func applyRuleActions(trigger: String,
+                          extra: [String: Double] = [:]) {
+        guard configFlag("feature.rules", true) else { return }
+        let actions = VelvetPackStore.evaluateRules(
+            trigger: trigger, context: ruleContext(extra: extra))
+        for action in actions {
+            switch action.type {
+            case "coins":
+                let amount = Int(action.value.rounded())
+                if amount != 0 {
+                    coins = max(0, coins + amount)
+                    recordTransaction(
+                        label: configText(
+                            "rules.coinLabel", "City reward"),
+                        amount: amount)
+                }
+            case "gems":
+                gems = max(0, gems + Int(action.value.rounded()))
+                persistPackEconomy()
+            case "xp":
+                xp = max(0, xp + Int(action.value.rounded()))
+                persistPackEconomy()
+            case "flag":
+                if !action.key.isEmpty {
+                    ruleFlags[action.key] =
+                        action.value != 0
+                        || action.text == "true"
+                    persistPackEconomy()
+                }
+            case "text":
+                if !action.key.isEmpty {
+                    ruleTexts[action.key] = action.text ?? ""
+                    persistPackEconomy()
+                    if action.key == "toast",
+                       let toast = action.text, !toast.isEmpty {
+                        showCityToast(toast)
+                    }
+                }
+            case "quest":
+                advanceQuest(id: action.key,
+                             by: max(1, Int(action.value.rounded())))
+            default:
+                break
+            }
+        }
+    }
+
+    /// Advance every pack quest this event counts for.
+    /// A quest with an npcID counts chats and quick
+    /// social actions with that NPC. A venue-only quest
+    /// counts entering that venue and finishing a job
+    /// there. A quest with neither only moves through a
+    /// rule quest action.
+    func advanceQuests(event: String, npcID: String? = nil) {
+        guard configFlag("feature.quests", true) else { return }
+        for def in questDefs
+        where !completedQuestIDs.contains(def.id) {
+            let counts: Bool
+            if let questNPC = def.npcID {
+                counts = questNPC == npcID
+                    && (def.venueID == nil
+                        || def.venueID == currentVenue.rawValue)
+                    && (event == "chat" || event == "quickSocial")
+            } else if let questVenue = def.venueID {
+                counts = questVenue == currentVenue.rawValue
+                    && (event == "venueEnter"
+                        || event == "jobCompleted")
+            } else {
+                counts = false
+            }
+            if counts {
+                advanceQuest(id: def.id, by: 1)
+            }
+        }
+    }
+
+    /// Add progress to one quest and pay it out once
+    /// the target is reached. Coin reward reads the
+    /// rewards table by quest id over the definition;
+    /// gems, XP and target read quest.<id>.* numbers
+    /// over the definition.
+    func advanceQuest(id: String, by amount: Int) {
+        guard configFlag("feature.quests", true),
+              let def = questDefs.first(where: { $0.id == id }),
+              !completedQuestIDs.contains(id) else { return }
+        let target = max(1, configInt(
+            "quest.\(id).targetCount", def.targetCount))
+        let progress = min(
+            target, (questProgress[id] ?? 0) + max(1, amount))
+        questProgress[id] = progress
+        if progress < target {
+            persistPackEconomy()
+            return
+        }
+        completedQuestIDs.insert(id)
+        let coinReward = VelvetPackStore.reward(
+            "quest.\(id).rewardCoins",
+            VelvetPackStore.reward(id, def.rewardCoins))
+        let gemReward = max(0, configInt(
+            "quest.\(id).rewardGems", def.rewardGems))
+        let xpReward = max(0, configInt(
+            "quest.\(id).rewardXP", def.rewardXP))
+        let questTitle = configText(
+            "quest.\(id).title", def.title)
+        if coinReward > 0 {
+            earnCoins(coinReward, label: questTitle)
+        }
+        gems += gemReward
+        xp += xpReward
+        persistPackEconomy()
+        showCityToast(configText(
+            "quest.completedToast", "Quest complete: {title}")
+            .replacingOccurrences(of: "{title}",
+                                  with: questTitle))
+        applyRuleActions(
+            trigger: "questCompleted",
+            extra: ["quest.progress": Double(progress),
+                    "quest.target": Double(target),
+                    "quest.rewardCoins": Double(coinReward),
+                    "quest.rewardGems": Double(gemReward),
+                    "quest.rewardXP": Double(xpReward)])
+        applyRuleActions(trigger: "quest.\(id).completed")
+    }
+
+    private func persistPackEconomy() {
+        let defaults = UserDefaults.standard
+        defaults.set(gems, forKey: "vc.economy.gems")
+        defaults.set(xp, forKey: "vc.economy.xp")
+        defaults.set(Array(completedQuestIDs).sorted(),
+                     forKey: "vc.quests.completed")
+        if let data = try? JSONEncoder().encode(questProgress) {
+            defaults.set(data, forKey: "vc.quests.progress")
+        }
+        if let data = try? JSONEncoder().encode(ruleFlags) {
+            defaults.set(data, forKey: "vc.rules.flags")
+        }
+        if let data = try? JSONEncoder().encode(ruleTexts) {
+            defaults.set(data, forKey: "vc.rules.texts")
+        }
+    }
+
+    private func loadPackEconomy() {
+        let defaults = UserDefaults.standard
+        gems = max(0, defaults.integer(forKey: "vc.economy.gems"))
+        xp = max(0, defaults.integer(forKey: "vc.economy.xp"))
+        completedQuestIDs = Set(
+            defaults.stringArray(forKey: "vc.quests.completed")
+                ?? [])
+        if let data = defaults.data(forKey: "vc.quests.progress"),
+           let saved = try? JSONDecoder().decode(
+               [String: Int].self, from: data) {
+            questProgress = saved
+        }
+        if let data = defaults.data(forKey: "vc.rules.flags"),
+           let saved = try? JSONDecoder().decode(
+               [String: Bool].self, from: data) {
+            ruleFlags = saved
+        }
+        if let data = defaults.data(forKey: "vc.rules.texts"),
+           let saved = try? JSONDecoder().decode(
+               [String: String].self, from: data) {
+            ruleTexts = saved
+        }
+    }
+
+    /// Venue model load with pack interior override: try
+    /// the config-named interior asset first, then the
+    /// shipped venue file, so a broken pack interior never
+    /// drops the player into the fallback room. AssetLoader
+    /// itself already falls back pack file to bundle file
+    /// for whichever name is loading.
+    private func loadVenueModel(interiorAsset: String,
+                                venue: Venue)
+        async -> (model: Entity, assetName: String)? {
+        if let model = await AssetLoader.loadVenueClone(
+            named: interiorAsset) {
+            return (model, interiorAsset)
+        }
+        guard interiorAsset != venue.assetName,
+              let model = await AssetLoader.loadVenueClone(
+                named: venue.assetName) else { return nil }
+        return (model, venue.assetName)
+    }
+
     private let traffic = TrafficSystem()
     private let playerCar = PlayerCarSystem()
     private let cityAudio = CityAudio()
@@ -550,7 +823,15 @@ final class GameViewModel: NSObject, ObservableObject {
     private var playerYaw: Float = .pi
     private var cameraYaw: Float = 0
     private var cameraPitch: Float = CityCamera.defaultPitch
-    private let moveSpeed: Float = 4.6
+    /// Player walk speed, player.walkSpeed in a pack.
+    private var moveSpeed: Float {
+        Float(max(0, configNumber("player.walkSpeed", 4.6)))
+    }
+
+    private var emoteDuration: Float {
+        Float(max(0.05, configNumber(
+            "player.emoteDurationSeconds", 0.9)))
+    }
     private var walkSpeedCurrent: Float = 0
     private var cameraSmoothedPosition = SIMD3<Float>(0, 2.15, 6)
     private var cameraSmoothedTarget = SIMD3<Float>(0, 1.45, 0)
@@ -610,6 +891,8 @@ final class GameViewModel: NSObject, ObservableObject {
         ownedItemIDs = PlayerStore.loadOwnedItemIDs()
         equippedRingID = PlayerStore.loadEquippedRingID()
         jobProgress = PlayerStore.loadJobProgress()
+        loadPackEconomy()
+        applyRuleActions(trigger: "launch")
         let defaults = UserDefaults.standard
         if defaults.bool(forKey: "vc.loading.incomplete"),
            let stage = defaults.string(
@@ -1679,18 +1962,22 @@ final class GameViewModel: NSObject, ObservableObject {
     // MARK: - Input from controls
 
     func orbitCamera(deltaX: Float, deltaY: Float) {
-        cameraYaw -= deltaX * 0.005
+        cameraYaw -= deltaX * Float(configNumber(
+            "camera.orbitSensitivityX", 0.005))
         // Gentle pitch band: standard third-person everywhere, never zoomed or top-down.
-        cameraPitch = min(max(cameraPitch + deltaY * 0.003,
+        cameraPitch = min(max(cameraPitch + deltaY * Float(
+            configNumber("camera.orbitSensitivityY", 0.003)),
                               CityCamera.minPitch),
                           CityCamera.maxPitch)
         orbitIdleSeconds = 0
     }
 
     func startDance() {
-        guard !isDriving, !isLoadingAssets else { return }
+        guard !isDriving, !isLoadingAssets,
+              configFlag("feature.dance", true) else { return }
         if isSeated { standUp() }
-        danceEndsAt = elapsed + 4
+        danceEndsAt = elapsed + Float(max(0.1, configNumber(
+            "player.danceDurationSeconds", 4)))
         cityAudio.playSFX(.dance, volume: 0.78)
         Haptics.heavy()
         // Dance clips are on demand, not resident.
@@ -1795,7 +2082,7 @@ final class GameViewModel: NSObject, ObservableObject {
     }
 
     func startEmote() {
-        emoteEndsAt = elapsed + 0.9
+        emoteEndsAt = elapsed + emoteDuration
         emoteVisible = true
         cityAudio.playSFX(.emoteHappy, volume: 0.72)
         Haptics.medium()
@@ -1829,11 +2116,15 @@ final class GameViewModel: NSObject, ObservableObject {
     /// local engine stays as offline fallback.
     func sendChatLine(_ line: String) {
         let clean = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, !isTyping else { return }
+        guard !clean.isEmpty, !isTyping,
+              configFlag("feature.chat", true) else { return }
         let npc = chatNPC
         cityAudio.playSFX(.npcGreet, volume: 0.62)
         Haptics.tap()
-        triggerSocialClip(playerClip: .talk, npc: npc, npcClip: .talk, duration: 3.2)
+        triggerSocialClip(
+            playerClip: .talk, npc: npc, npcClip: .talk,
+            duration: Float(max(0.1, configNumber(
+                "chat.socialClipDurationSeconds", 3.2))))
         guard let personality = NPCBrainData.personality(for: npc.id)
         else {
             // Venue NPC without a Phase 4 personality yet:
@@ -1843,6 +2134,8 @@ final class GameViewModel: NSObject, ObservableObject {
             guard !npc.replies.isEmpty else { return }
             let reply = npc.replies[chatMessages.count % npc.replies.count]
             chatMessages.append(ChatMessage(fromPlayer: false, text: reply))
+            advanceQuests(event: "chat", npcID: npc.id)
+            applyRuleActions(trigger: "chat")
             return
         }
         if SafetyStore.blockedNPCs.contains(npc.id) {
@@ -1883,7 +2176,9 @@ final class GameViewModel: NSObject, ObservableObject {
         let gained = state.addPoints(
             outcome.points, today: RelationshipEngine.todayString())
         if gained == 0, outcome.points > 0 {
-            chatNotice = "Daily bond cap reached. Come back tomorrow."
+            chatNotice = configText(
+                "chat.dailyCapNotice",
+                "Daily bond cap reached. Come back tomorrow.")
         } else {
             chatNotice = nil
         }
@@ -1896,14 +2191,25 @@ final class GameViewModel: NSObject, ObservableObject {
         npcMemories[npc.id] = memory
         persistSocial()
         refreshChatHeader()
+        advanceQuests(event: "chat", npcID: npc.id)
+        applyRuleActions(
+            trigger: "chat",
+            extra: ["chat.points": Double(outcome.points),
+                    "relationship.score": Double(state.score),
+                    "relationship.conversations":
+                        Double(state.conversations)])
 
         let replyText = outcome.reply
         // Capture only Sendable values. `NPC` holds UIColor
         // and cannot cross a Swift 6 DispatchQueue `@Sendable`
         // closure. Stay on the main actor with Task.sleep.
         let npcID = npc.id
+        let replyDelay = max(0, configNumber(
+            "chat.replyDelaySeconds", 0.7))
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 700_000_000)
+            try? await Task.sleep(
+                nanoseconds: UInt64(
+                    replyDelay * 1_000_000_000))
             guard let self else { return }
             var updated = self.npcMemory(for: npcID)
             updated.appendChat(fromPlayer: false, text: replyText)
@@ -1931,7 +2237,11 @@ final class GameViewModel: NSObject, ObservableObject {
             var memory = npcMemory(for: npc.id)
             memory.addMilestone("Engaged at Velvet Club")
             npcMemories[npc.id] = memory
-            chatNotice = "\(npc.name) said yes. Book the chapel."
+            chatNotice = configText(
+                "relationship.proposalAccepted",
+                "{name} said yes. Book the chapel.")
+                .replacingOccurrences(of: "{name}",
+                                      with: npc.name)
         } else {
             chatNotice = RelationshipEngine.proposalBlocker(
                 state, hasRing: hasRing) ?? "Not yet."
@@ -1944,13 +2254,17 @@ final class GameViewModel: NSObject, ObservableObject {
     /// Chapel wedding, only inside the chapel venue.
     func marryChatNPC() {
         guard currentVenue == .chapel else {
-            chatNotice = "Go to Velvet Chapel to marry."
+            chatNotice = configText(
+                "relationship.marryWrongVenue",
+                "Go to Velvet Chapel to marry.")
             return
         }
         let npc = chatNPC
         var state = relationshipState(for: npc.id)
         guard RelationshipEngine.canMarry(state) else {
-            chatNotice = "Wedding needs Engaged stage and score 90."
+            let threshold = RelationshipEngine
+                .gate(to: .married)?.score ?? 90
+            chatNotice = "Wedding needs Engaged stage and score \(threshold)."
             return
         }
         state.stage = .married
@@ -1961,7 +2275,9 @@ final class GameViewModel: NSObject, ObservableObject {
         relationshipStates[npc.id] = state
         persistSocial()
         refreshChatHeader()
-        chatNotice = "Married. Pastor Eli did the honours."
+        chatNotice = configText(
+            "relationship.marriedNotice",
+            "Married. Pastor Eli did the honours.")
     }
 
     func blockChatNPC() {
@@ -2085,8 +2401,10 @@ final class GameViewModel: NSObject, ObservableObject {
         if previewMode {
             // Creator preview: player turns on the spot,
             // camera drifts slowly the other way.
-            playerYaw += dt * 0.6
-            cameraYaw -= dt * 0.15
+            playerYaw += dt * Float(configNumber(
+                "player.previewTurnRate", 0.6))
+            cameraYaw -= dt * Float(configNumber(
+                "camera.previewDriftRate", 0.15))
         }
         daylight = cityEnvironment.update(
             dt: dt, venue: currentVenue,
@@ -2119,6 +2437,11 @@ final class GameViewModel: NSObject, ObservableObject {
         RooftopFire.update(elapsed: elapsed, venue: currentVenue)
         if currentVenue == .street { GerstnerWater.update(time: elapsed) }
         updateSimsNeeds(dt: dt)
+        if elapsed >= nextRuleTickAt {
+            nextRuleTickAt = elapsed + Float(max(0.1,
+                configNumber("rules.tickIntervalSeconds", 1)))
+            applyRuleActions(trigger: "tick")
+        }
         cityChunks.update(
             playerPosition: playerPosition,
             venue: currentVenue,
@@ -2137,7 +2460,9 @@ final class GameViewModel: NSObject, ObservableObject {
         // nearest-NPC checks run at 5 Hz, not per frame.
         // Movement and animation stay per frame.
         if elapsed >= nextPromptCheckAt {
-            nextPromptCheckAt = elapsed + 0.2
+            nextPromptCheckAt = elapsed + Float(max(0.02,
+                configNumber("ui.promptCheckIntervalSeconds",
+                             0.2)))
             updateNearestNPC()
             if currentVenue == .club {
                 updateNearbyJob()
@@ -2224,11 +2549,13 @@ final class GameViewModel: NSObject, ObservableObject {
         let move = cameraLiveRight * stickVector.x
             + cameraLiveForward * (-stickVector.y)
         let length = simd_length(move)
-        isPlayerMoving = length > 0.05
+        isPlayerMoving = length > Float(configNumber(
+            "player.stickDeadzone", 0.05))
         let wantedSpeed = isPlayerMoving
             ? moveSpeed * simsMoodState.walkSpeedMultiplier * min(length, 1) : 0
         walkSpeedCurrent += (wantedSpeed - walkSpeedCurrent)
-            * (1 - exp(-14 * dt))
+            * (1 - exp(-Float(configNumber(
+                "player.accelerationRate", 14)) * dt))
         if isPlayerMoving {
             let direction = move / length
             // Substepped capsule move: walls, tables,
@@ -2243,7 +2570,9 @@ final class GameViewModel: NSObject, ObservableObject {
             let targetYaw = atan2(direction.x, direction.z)
             playerYaw = CityCamera.dampAngle(
                 current: playerYaw, target: targetYaw,
-                dt: dt, rate: 14)
+                dt: dt,
+                rate: Float(configNumber(
+                    "player.turnRate", 14)))
         } else {
             walkSpeedCurrent = 0
         }
@@ -2283,7 +2612,7 @@ final class GameViewModel: NSObject, ObservableObject {
             danceSpin = 0
         }
         if elapsed < emoteEndsAt {
-            let progress = 1 - (emoteEndsAt - elapsed) / 0.9
+            let progress = 1 - (emoteEndsAt - elapsed) / emoteDuration
             bounce += sin(progress * .pi) * 0.35
         }
 
@@ -2349,7 +2678,12 @@ final class GameViewModel: NSObject, ObservableObject {
                 if distance < 0.35 {
                     brain.walking = false
                     brain.target = nil
-                    brain.pauseUntil = elapsed + (npc.carriesSign ? 0 : Float.random(in: 3...8))
+                    let pauseMin = Float(max(0, configNumber(
+                        "npc.pauseMinSeconds", 3)))
+                    let pauseMax = max(pauseMin, Float(
+                        configNumber("npc.pauseMaxSeconds", 8)))
+                    brain.pauseUntil = elapsed + (npc.carriesSign
+                        ? 0 : Float.random(in: pauseMin...pauseMax))
                     brain.nextDecisionAt = brain.pauseUntil
                     if npc.dancesOnFloor, !npc.carriesSign {
                         npcDanceLastShown[npc.id] = elapsed
@@ -2378,9 +2712,12 @@ final class GameViewModel: NSObject, ObservableObject {
                             from: brain.position,
                             toward: stepTarget,
                             people: people)
+                    let npcSpeed = Float(npc.walkSpeed
+                        ?? max(0, configNumber(
+                            "npc.walkSpeed", 1.25)))
                     brain.position = layout.move(
                         from: brain.position,
-                        delta: direction * 1.25 * dt,
+                        delta: direction * npcSpeed * dt,
                         people: people)
                     brain.yaw = atan2(direction.x, direction.z)
                     brain.rig.show(npc.carriesSign ? .signWalk : .walk)
@@ -2393,11 +2730,15 @@ final class GameViewModel: NSObject, ObservableObject {
                         brain.stuckSince = -1
                     } else if brain.stuckSince < 0 {
                         brain.stuckSince = elapsed
-                    } else if elapsed - brain.stuckSince > 1.5 {
+                    } else if elapsed - brain.stuckSince
+                        > Float(configNumber(
+                            "npc.stuckSeconds", 1.5)) {
                         brain.walking = false
                         brain.target = nil
                         brain.stuckSince = -1
-                        brain.pauseUntil = elapsed + 2
+                        brain.pauseUntil = elapsed + Float(
+                            configNumber(
+                                "npc.stuckPauseSeconds", 2))
                         brain.nextDecisionAt = brain.pauseUntil
                     }
                 }
@@ -2432,7 +2773,15 @@ final class GameViewModel: NSObject, ObservableObject {
                     }
                     brain.lastProgressPosition = brain.position
                     brain.stuckSince = -1
-                    brain.nextDecisionAt = elapsed + Float.random(in: 14...24)
+                    let decisionMin = Float(max(0,
+                        configNumber(
+                            "npc.decisionMinSeconds", 14)))
+                    let decisionMax = max(decisionMin, Float(
+                        configNumber(
+                            "npc.decisionMaxSeconds", 24)))
+                    brain.nextDecisionAt = elapsed
+                        + Float.random(
+                            in: decisionMin...decisionMax)
                 }
             }
 
@@ -2819,7 +3168,8 @@ final class GameViewModel: NSObject, ObservableObject {
             npcPos = venueNPCBrains[npc.id]?.position ?? npc.homePosition
         }
         let dist = simd_distance(npcPos, playerPosition)
-        let close = dist < 3.8
+        let close = dist < Float(configNumber(
+            "npc.interactDistance", 3.8))
         if hasCloseNPC != close {
             hasCloseNPC = close
         }
@@ -2830,11 +3180,16 @@ final class GameViewModel: NSObject, ObservableObject {
         if nearestStage != stage {
             nearestStage = stage
         }
-        if dist < 4.2, !isLoadingAssets, !isDriving, !showChat,
-           elapsed > 2.5,
+        if dist < Float(configNumber(
+                "npc.greetDistance", 4.2)),
+           !isLoadingAssets, !isDriving, !showChat,
+           configFlag("npc.greetingsEnabled", true),
+           elapsed > Float(configNumber(
+               "npc.greetStartDelaySeconds", 2.5)),
            elapsed >= (npcGreetCooldown[npc.id] ?? 0),
            !npc.replies.isEmpty {
-            npcGreetCooldown[npc.id] = elapsed + 28
+            npcGreetCooldown[npc.id] = elapsed + Float(
+                configNumber("npc.greetCooldownSeconds", 28))
             let idx = npcGreetLineIndex[npc.id] ?? 0
             npcGreetLineIndex[npc.id] = (idx + 1) % npc.replies.count
             let line = npc.replies[idx % npc.replies.count]
@@ -2979,8 +3334,15 @@ extension GameViewModel {
             RooftopFire.uninstall()
             if venue != .club && venueHolders[venue] == nil {
                 let layout = VenueLayout.layout(for: venue)
+                // Pack interior override for this venue, keyed
+                // by venue raw value in pack config (hotel,
+                // cinema, ...). No override means the shipped
+                // venue file; an override that fails to load
+                // falls back to it below.
+                let interiorAsset = VelvetPackStore.config
+                    .interiorAssets[venue.rawValue] ?? venue.assetName
                 persistVenueBreadcrumb(
-                    "Venue file: \(venue.assetName).usdz")
+                    "Venue file: \(interiorAsset).usdz")
                 if venue == .street {
                     // Chunks own the open-world dressing.
                     // The old street USDZ is the cramped
@@ -2992,14 +3354,15 @@ extension GameViewModel {
                     root.addChild(holder)
                     venueHolders[venue] = holder
                     note = "Velvet City open world"
-                } else if let model = await AssetLoader.loadVenueClone(
-                    named: venue.assetName) {
+                } else if let loadedModel = await loadVenueModel(
+                    interiorAsset: interiorAsset, venue: venue) {
                     // Switch may have been superseded; the
                     // guard at the top already serialises
                     // switches, but a memory warning can
                     // still land mid-parse.
                     let loaded = AssetLoader.makeVenueHolder(
-                        from: model, venue: venue)
+                        from: loadedModel.model, venue: venue,
+                        assetName: loadedModel.assetName)
                     RenderPolish.polishLoadedAsset(
                         loaded.holder, venue: venue)
                     loaded.holder.isEnabled = false
@@ -3022,7 +3385,7 @@ extension GameViewModel {
                     if venue == .rooftop {
                         RooftopFire.install(on: fallback)
                     }
-                    note = "\(venue.assetName) missing, fallback room"
+                    note = "\(interiorAsset) missing, fallback room"
                 }
             }
 
@@ -3052,6 +3415,8 @@ extension GameViewModel {
             }
             venueLoadingText = ""
             updateNearestNPC()
+            advanceQuests(event: "venueEnter")
+            applyRuleActions(trigger: "venueEnter")
             await fadePlaceIn()
             isSwitchingVenue = false
             // Street is visible and playable from here.
@@ -3581,8 +3946,15 @@ extension GameViewModel {
                     if distance < 0.4 {
                         brain.walking = false
                         brain.waypointIndex += 1
+                        let pauseMin = Float(max(0,
+                            configNumber(
+                                "npc.venuePauseMinSeconds", 2)))
+                        let pauseMax = max(pauseMin, Float(
+                            configNumber(
+                                "npc.venuePauseMaxSeconds", 6)))
                         brain.pauseUntil = elapsed
-                            + Float.random(in: 2...6)
+                            + Float.random(
+                                in: pauseMin...pauseMax)
                         brain.rig.show(.idle)
                     } else {
                         let people = peoplePositions(
@@ -3597,9 +3969,12 @@ extension GameViewModel {
                                 from: brain.position,
                                 toward: stepTarget,
                                 people: people)
+                        let npcSpeed = Float(npc.walkSpeed
+                            ?? max(0, configNumber(
+                                "npc.venueWalkSpeed", 1.2)))
                         brain.position = layout.move(
                             from: brain.position,
-                            delta: direction * 1.2 * dt,
+                            delta: direction * npcSpeed * dt,
                             people: people,
                             extraColliders:
                                 currentVenue == .street
@@ -3716,7 +4091,7 @@ extension GameViewModel {
         return true
     }
 
-    private func recordTransaction(label: String, amount: Int) {
+    func recordTransaction(label: String, amount: Int) {
         transactions.insert(
             WalletTransaction(label: label, amount: amount), at: 0)
         transactions = Array(
@@ -3754,8 +4129,19 @@ extension GameViewModel {
         if isOwned(item.id) {
             return "\(item.name) is already owned."
         }
+        guard configFlag("feature.shop", true) else {
+            return configText("shop.closedNotice",
+                              "The boutique is closed tonight.")
+        }
+        if item.gemsPrice > 0, gems < item.gemsPrice {
+            return "Not enough gems. \(item.name) costs \(item.gemsPrice) gems, you have \(gems)."
+        }
         guard spendCoins(item.price, label: "Bought \(item.name)") else {
             return "Not enough coins. \(item.name) costs \(item.price), you have \(coins)."
+        }
+        if item.gemsPrice > 0 {
+            gems -= item.gemsPrice
+            persistPackEconomy()
         }
         ownedItemIDs.insert(item.id)
         PlayerStore.saveOwnedItemIDs(ownedItemIDs)
@@ -3809,7 +4195,8 @@ extension GameViewModel {
     /// also stops a double tap paying twice.
     @discardableResult
     func completeJob(_ kind: JobKind, score: Int, maxScore: Int) -> Int {
-        guard currentVenue == .club,
+        guard configFlag("feature.jobs", true),
+              currentVenue.rawValue == kind.venueID,
               jobCooldownRemaining(kind) <= 0 else { return 0 }
         let fraction = maxScore > 0
             ? min(max(Double(score) / Double(maxScore), 0), 1) : 0
@@ -3823,6 +4210,26 @@ extension GameViewModel {
         jobProgress[kind.rawValue] = record
         PlayerStore.saveJobProgress(jobProgress)
         earnCoins(reward, label: kind.title)
+        let gemReward = max(0, configInt(
+            "job.\(kind.rawValue).gemReward", 0))
+        let xpReward = max(0, configInt(
+            "job.\(kind.rawValue).xpReward", 0))
+        if gemReward > 0 || xpReward > 0 {
+            gems += gemReward
+            xp += xpReward
+            persistPackEconomy()
+        }
+        advanceQuests(event: "jobCompleted")
+        applyRuleActions(
+            trigger: "jobCompleted",
+            extra: ["job.reward": Double(reward),
+                    "job.score": Double(score),
+                    "job.completions":
+                        Double(record.completions)])
+        applyRuleActions(
+            trigger: "job.\(kind.rawValue).completed",
+            extra: ["job.reward": Double(reward),
+                    "job.score": Double(score)])
         return reward
     }
 
@@ -3862,7 +4269,10 @@ extension GameViewModel {
     /// a route is already running.
     @discardableResult
     func startBottleRoute() -> Bool {
-        guard currentVenue == .club, !bottleRouteActive,
+        guard configFlag("feature.jobs", true),
+              currentVenue.rawValue
+                == JobKind.bottleService.venueID,
+              !bottleRouteActive,
               jobCooldownRemaining(.bottleService) <= 0 else {
             return false
         }
@@ -3874,14 +4284,18 @@ extension GameViewModel {
             playerRig.root.addChild(makeClubSign(index: 2))
         }
         showCheckpoint()
-        showJobBanner("Bottle service started. Follow the gold ring.")
+        showJobBanner(configText(
+            "job.bottleService.startBanner",
+            "Bottle service started. Follow the gold ring."))
         return true
     }
 
     func cancelBottleRoute() {
         guard bottleRouteActive else { return }
         endBottleRoute()
-        showJobBanner("Bottle service cancelled. No pay.")
+        showJobBanner(configText(
+            "job.bottleService.cancelBanner",
+            "Bottle service cancelled. No pay."))
     }
 
     private func showCheckpoint() {
@@ -3920,7 +4334,9 @@ extension GameViewModel {
         if rounded != bottleCheckpointDistance {
             bottleCheckpointDistance = rounded
         }
-        guard distance < 1.7 else { return }
+        guard distance < Float(max(0.1, configNumber(
+            "job.bottleService.checkpointRadius", 1.7)))
+        else { return }
         bottleCheckpointIndex += 1
         if bottleCheckpointIndex < route.count {
             showCheckpoint()
@@ -3929,7 +4345,11 @@ extension GameViewModel {
             return
         }
         let seconds = elapsed - bottleRouteStartedAt
-        let bonusFraction = min(max((105 - seconds) / 60, 0), 1)
+        let bonusWindow = Float(max(1, configNumber(
+            "job.bottleService.bonusWindowSeconds", 60)))
+        let bonusFraction = min(max(
+            (Float(JobKind.bottleService.durationSeconds)
+                - seconds) / bonusWindow, 0), 1)
         let score = Int((bonusFraction * 100).rounded())
         endBottleRoute()
         let reward = completeJob(.bottleService, score: score,
@@ -3940,7 +4360,8 @@ extension GameViewModel {
 
     private func showJobBanner(_ text: String) {
         jobBanner = text
-        jobBannerEndsAt = elapsed + 6
+        jobBannerEndsAt = elapsed + Float(max(0.1,
+            configNumber("ui.jobBannerSeconds", 6)))
     }
 }
 
@@ -3966,11 +4387,18 @@ extension GameViewModel {
         if ownsCar(kind) {
             return deliverCar(kind)
         }
-        guard spendCoins(kind.price,
+        let carPrice = VelvetPackStore.price(
+            "car.\(kind.rawValue)", kind.price)
+        guard spendCoins(carPrice,
                          label: "Bought \(kind.title)") else {
+            let jobFloor = JobKind.allCases
+                .map { $0.baseReward }.min() ?? 50
+            let jobCeiling = JobKind.allCases
+                .map { $0.baseReward + $0.bonusReward }
+                .max() ?? 240
             return "Not enough coins. \(kind.title) costs "
-                + "\(kind.price), you have \(coins). "
-                + "Club jobs pay 50 to 240 a shift."
+                + "\(carPrice), you have \(coins). "
+                + "Club jobs pay \(jobFloor) to \(jobCeiling) a shift."
         }
         playerCar.recordPurchase(kind)
         ownedCarName = kind.title
@@ -4059,7 +4487,8 @@ extension GameViewModel {
     /// beside the driver door on open floor.
     func exitCar() {
         guard isDriving else { return }
-        guard abs(playerCar.speed) < 0.5 else {
+        guard abs(playerCar.speed) < Float(configNumber(
+            "vehicle.exitMaxSpeed", 0.5)) else {
             Haptics.warning()
             showJobBanner("Stop the car before getting out.")
             return
@@ -4221,20 +4650,20 @@ extension GameViewModel {
         let here = SIMD2<Float>(playerPosition.x, playerPosition.z)
         if !delivery.active {
             let pickup = CityMap.deliveryPickup
-            if simd_distance(here, SIMD2<Float>(pickup.x, pickup.z)) < 4 {
+            if simd_distance(here, SIMD2<Float>(pickup.x, pickup.z)) < Float(configNumber("delivery.pickupRadius", 4)) {
                 return "Start Delivery"
             }
             return ""
         }
         if !delivery.carrying {
             let pickup = CityMap.deliveryPickup
-            if simd_distance(here, SIMD2<Float>(pickup.x, pickup.z)) < 4 {
+            if simd_distance(here, SIMD2<Float>(pickup.x, pickup.z)) < Float(configNumber("delivery.pickupRadius", 4)) {
                 return "Pick Up Order"
             }
             return "Pickup on Dining Row"
         }
         let drop = delivery.dropoffPosition
-        if simd_distance(here, SIMD2<Float>(drop.x, drop.z)) < 4.5 {
+        if simd_distance(here, SIMD2<Float>(drop.x, drop.z)) < Float(configNumber("delivery.dropoffRadius", 4.5)) {
             return "Drop Off"
         }
         return "Deliver to \(delivery.dropoffName)"
@@ -4245,8 +4674,9 @@ extension GameViewModel {
     }
 
     func buyCityItem(_ item: CityMenuItem) {
-        guard spendCoins(item.price, label: "Bought \(item.name)") else {
-            showCityToast("Need \(item.price) coins for \(item.name).")
+        let itemPrice = VelvetPackStore.price(item.id, item.price)
+        guard spendCoins(itemPrice, label: "Bought \(item.name)") else {
+            showCityToast("Need \(itemPrice) coins for \(item.name).")
             return
         }
         addToBag(item.id)
@@ -4256,14 +4686,20 @@ extension GameViewModel {
     func consumeBagItem(_ item: CityMenuItem) {
         guard item.kind == .food || item.kind == .drink else { return }
         guard removeFromBag(item.id) else { return }
-        energy = min(100, energy + item.energyBoost)
-        mood = min(100, mood + item.moodBoost)
-        let hungerGain = item.kind == .food ? 26 : 10
-        hungerNeed = min(100, hungerNeed + hungerGain)
+        let cap = SimsNeedsStore.maxNeed
+        energy = min(cap, energy + item.energyBoost)
+        mood = min(cap, mood + item.moodBoost)
+        let hungerGain = item.kind == .food
+            ? configInt("needs.foodHungerGain", 26)
+            : configInt("needs.drinkHungerGain", 10)
+        hungerNeed = min(cap, hungerNeed + hungerGain)
         cityAudio.playSFX(.eatDrink, volume: 0.72)
         Haptics.success()
-        if item.energyBoost >= 10 {
-            energizedUntil = elapsed + 75
+        if item.energyBoost >= configInt(
+            "needs.energizedEnergyBoostThreshold", 10) {
+            energizedUntil = elapsed + Float(max(0,
+                configNumber("mood.energizedDurationSeconds",
+                             75)))
             presentEmotionBanner(.energized)
         }
         CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
@@ -4279,7 +4715,9 @@ extension GameViewModel {
         else { return }
         equippedMerchID = item.id
         CityOpenWorldStore.saveEquipped(item.id)
-        mood = min(100, mood + max(item.moodBoost, 4))
+        mood = min(SimsNeedsStore.maxNeed,
+                   mood + max(item.moodBoost, configInt(
+                       "mood.equipMoodBoostFloor", 4)))
         CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
         refreshSimsMoodState()
         showCityToast("Equipped \(item.name).")
@@ -4294,7 +4732,7 @@ extension GameViewModel {
         let here = SIMD2<Float>(playerPosition.x, playerPosition.z)
         if !delivery.carrying {
             let pickup = CityMap.deliveryPickup
-            if simd_distance(here, SIMD2<Float>(pickup.x, pickup.z)) < 4 {
+            if simd_distance(here, SIMD2<Float>(pickup.x, pickup.z)) < Float(configNumber("delivery.pickupRadius", 4)) {
                 delivery.carrying = true
                 showCityToast(
                     "Order picked up. Deliver to \(delivery.dropoffName).")
@@ -4302,16 +4740,24 @@ extension GameViewModel {
             return
         }
         let drop = delivery.dropoffPosition
-        if simd_distance(here, SIMD2<Float>(drop.x, drop.z)) < 4.5 {
-            let reward = Int((Double(delivery.reward) * simsMoodState.jobPayMultiplier).rounded())
+        if simd_distance(here, SIMD2<Float>(drop.x, drop.z)) < Float(configNumber("delivery.dropoffRadius", 4.5)) {
+            let baseReward = VelvetPackStore.reward(
+                "delivery.\(delivery.dropoffID)",
+                delivery.reward)
+            let reward = Int((Double(baseReward) * simsMoodState.jobPayMultiplier).rounded())
             earnCoins(reward,
                       label: "Delivery to \(delivery.dropoffName)")
-            energy = max(0, energy - 5)
-            mood = min(100, mood + 6)
+            energy = max(0, energy - configInt(
+                "delivery.energyCost", 5))
+            mood = min(SimsNeedsStore.maxNeed,
+                       mood + configInt("delivery.moodGain", 6))
             CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
             refreshSimsMoodState()
             showCityToast("Delivered. +\(reward) coins.")
             delivery = DeliveryRun()
+            applyRuleActions(
+                trigger: "deliveryCompleted",
+                extra: ["delivery.reward": Double(reward)])
         }
     }
 
@@ -4326,14 +4772,20 @@ extension GameViewModel {
             SIMD2<Float>(CityMap.arenaCheerSpot.x,
                          CityMap.arenaCheerSpot.z))
         guard distance <= CityMap.arenaCheerRadius else { return }
-        arenaCheerCooldownUntil = elapsed + 18
-        earnCoins(15, label: "Arena cheer bonus")
-        mood = min(100, mood + 6)
-        socialNeed = min(100, socialNeed + 6)
+        arenaCheerCooldownUntil = elapsed + Float(max(0,
+            configNumber("arena.cheerCooldownSeconds", 18)))
+        let cheerReward = VelvetPackStore.reward(
+            "arena.cheer", 15)
+        earnCoins(cheerReward, label: "Arena cheer bonus")
+        mood = min(SimsNeedsStore.maxNeed,
+                   mood + configInt("arena.cheerMoodGain", 6))
+        socialNeed = min(SimsNeedsStore.maxNeed,
+                         socialNeed + configInt(
+                             "arena.cheerSocialGain", 6))
         CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
         SimsNeedsStore.save(social: socialNeed, hunger: hungerNeed)
         refreshSimsMoodState()
-        showCityToast("The stands roar. +15 coins.")
+        showCityToast("The stands roar. +\(cheerReward) coins.")
         startEmote()
     }
 
@@ -4357,11 +4809,19 @@ extension GameViewModel {
                          CityMap.plazaDanceCentre.z))
         guard distance <= CityMap.plazaDanceRadius else { return }
         guard elapsed >= plazaTipCooldownUntil else { return }
-        plazaTipCooldownUntil = elapsed + 12
-        let tip = 8 + Int(elapsed) % 5
+        plazaTipCooldownUntil = elapsed + Float(max(0,
+            configNumber("plaza.tipCooldownSeconds", 12)))
+        let tipVariance = max(1, configInt(
+            "plaza.danceTipVariance", 5))
+        let tip = VelvetPackStore.reward(
+            "plaza.danceTipsBase", 8)
+            + Int(elapsed) % tipVariance
         earnCoins(tip, label: "Plaza dance tips")
-        mood = min(100, mood + 3)
-        socialNeed = min(100, socialNeed + 5)
+        mood = min(SimsNeedsStore.maxNeed,
+                   mood + configInt("plaza.danceMoodGain", 3))
+        socialNeed = min(SimsNeedsStore.maxNeed,
+                         socialNeed + configInt(
+                             "plaza.danceSocialGain", 5))
         CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
         SimsNeedsStore.save(social: socialNeed, hunger: hungerNeed)
         refreshSimsMoodState()
@@ -4388,9 +4848,10 @@ extension GameViewModel {
         return true
     }
 
-    private func showCityToast(_ text: String) {
+    func showCityToast(_ text: String) {
         cityToast = text
-        cityToastEndsAt = elapsed + 3.2
+        cityToastEndsAt = elapsed + Float(max(0.1,
+            configNumber("ui.toastSeconds", 3.2)))
         showJobBanner(text)
     }
 
@@ -4434,7 +4895,8 @@ extension GameViewModel {
             mood: mood,
             headline: headline ?? mood.bannerHeadline,
             subtitle: subtitle ?? mood.perkSummary)
-        emotionBannerEndsAt = elapsed + 3.2
+        emotionBannerEndsAt = elapsed + Float(max(0.1,
+            configNumber("ui.emotionBannerSeconds", 3.2)))
         cityAudio.playSFX(mood.sfx, volume: 0.72)
         switch mood {
         case .tired, .hungry, .lonely:
@@ -4450,7 +4912,8 @@ extension GameViewModel {
             npcName: npc.name,
             stage: stage,
             line: line)
-        speechBubbleEndsAt = elapsed + 4.8
+        speechBubbleEndsAt = elapsed + Float(max(0.1,
+            configNumber("ui.speechBubbleSeconds", 4.8)))
         cityAudio.playSFX(.npcGreet, volume: 0.62)
         Haptics.tap()
     }
@@ -4463,19 +4926,32 @@ extension GameViewModel {
             activeSpeechBubble = nil
         }
         simsNeedsAccum += dt
-        guard simsNeedsAccum >= 6.0 else { return }
+        let tickSeconds = Float(max(0.5, configNumber(
+            "needs.tickIntervalSeconds", 6)))
+        guard simsNeedsAccum >= tickSeconds else { return }
         simsNeedsAccum = 0
 
+        // Rates are per minute; the bundled tick is 6 s,
+        // so 10 a minute lands as the old 1 a tick.
+        func perTick(_ key: String, _ perMinute: Double) -> Int {
+            let rate = max(0, configNumber(key, perMinute))
+            return Int((rate * Double(tickSeconds) / 60)
+                .rounded())
+        }
+        let cap = SimsNeedsStore.maxNeed
         var changed = false
         if isSeated {
-            let gain = (seatedSeat?.label.contains("bed") == true) ? 8 : 4
-            let nextEnergy = min(100, energy + gain)
+            let gain = (seatedSeat?.label.contains("bed") == true)
+                ? perTick("needs.bedEnergyRegenPerMinute", 80)
+                : perTick("needs.seatedEnergyRegenPerMinute", 40)
+            let nextEnergy = min(cap, energy + gain)
             if nextEnergy != energy {
                 energy = nextEnergy
                 changed = true
             }
         } else if isPlayerMoving || elapsed < danceEndsAt {
-            let nextEnergy = max(0, energy - 1)
+            let nextEnergy = max(0, energy - perTick(
+                "needs.energyDecayPerMinute", 10))
             if nextEnergy != energy {
                 energy = nextEnergy
                 changed = true
@@ -4483,20 +4959,23 @@ extension GameViewModel {
         }
 
         if hasCloseNPC {
-            let nextSocial = min(100, socialNeed + 1)
+            let nextSocial = min(cap, socialNeed + perTick(
+                "needs.socialRegenPerMinute", 10))
             if nextSocial != socialNeed {
                 socialNeed = nextSocial
                 changed = true
             }
         } else {
-            let nextSocial = max(0, socialNeed - 1)
+            let nextSocial = max(0, socialNeed - perTick(
+                "needs.socialDecayPerMinute", 10))
             if nextSocial != socialNeed {
                 socialNeed = nextSocial
                 changed = true
             }
         }
 
-        let nextHunger = max(0, hungerNeed - 1)
+        let nextHunger = max(0, hungerNeed - perTick(
+            "needs.hungerDecayPerMinute", 10))
         if nextHunger != hungerNeed {
             hungerNeed = nextHunger
             changed = true
@@ -4511,33 +4990,44 @@ extension GameViewModel {
 
     private func refreshSimsMoodState() {
         let next: SimsMoodState
-        if energy < 25 {
+        if energy < configInt("needs.energyLowThreshold", 25) {
             next = .tired
-        } else if hungerNeed < 25 {
+        } else if hungerNeed < configInt(
+            "needs.hungerLowThreshold", 25) {
             next = .hungry
-        } else if socialNeed < 25 {
+        } else if socialNeed < configInt(
+            "needs.socialLowThreshold", 25) {
             next = .lonely
         } else if elapsed < flirtyUntil {
             next = .flirty
         } else if elapsed < inspiredUntil {
             next = .inspired
-        } else if elapsed < energizedUntil || (energy >= 85 && elapsed < danceEndsAt) {
+        } else if elapsed < energizedUntil
+            || (energy >= configInt(
+                    "mood.energizedEnergyThreshold", 85)
+                && elapsed < danceEndsAt) {
             next = .energized
-        } else if energy >= 65 && mood >= 65 && socialNeed >= 60 && hungerNeed >= 60 {
+        } else if energy >= configInt("mood.happyEnergyThreshold", 65)
+            && mood >= configInt("mood.happyMoodThreshold", 65)
+            && socialNeed >= configInt("mood.happySocialThreshold", 60)
+            && hungerNeed >= configInt("mood.happyHungerThreshold", 60) {
             next = .happy
         } else {
             next = .fine
         }
         if simsMoodState != next {
             simsMoodState = next
-            if elapsed > 3.0, next != .fine {
+            if elapsed > Float(configNumber(
+                    "mood.bannerStartDelaySeconds", 3)),
+               next != .fine {
                 presentEmotionBanner(next)
             }
         }
     }
 
     func performQuickSocial(_ action: SimsQuickSocialAction) {
-        guard !isDriving, let npc = nearestNPC() else { return }
+        guard !isDriving, let npc = nearestNPC(),
+              configFlag("feature.quickSocial", true) else { return }
         if action.coinCost > 0 {
             guard spendCoins(action.coinCost, label: "Gift for \(npc.name)") else {
                 showCityToast("Need \(action.coinCost) coins to gift \(npc.name).")
@@ -4548,44 +5038,59 @@ extension GameViewModel {
         var state = relationshipState(for: npc.id)
         let today = RelationshipEngine.todayString()
         state.registerVisit(today: today)
-        let basePoints: Int
+        let cap = SimsNeedsStore.maxNeed
+        func socialGain(_ bundled: Int) -> Int {
+            configInt("social.\(action.rawValue).socialGain",
+                      bundled)
+        }
+        func moodGain(_ bundled: Int) -> Int {
+            configInt("social.\(action.rawValue).moodGain",
+                      bundled)
+        }
+        let rawPoints: Int
         switch action {
         case .compliment:
-            basePoints = 2
-            socialNeed = min(100, socialNeed + 10)
-            mood = min(100, mood + 6)
+            rawPoints = configInt("social.compliment.points", 2)
+            socialNeed = min(cap, socialNeed + socialGain(10))
+            mood = min(cap, mood + moodGain(6))
             startEmote()
             presentEmotionBanner(.happy, headline: "You're feeling Happy!", subtitle: "Good vibes with \(npc.name)")
             triggerSocialClip(playerClip: .wave, npc: npc, npcClip: .laugh)
         case .flirt:
-            basePoints = 3 + simsMoodState.socialBonusPoints
-            socialNeed = min(100, socialNeed + 12)
-            mood = min(100, mood + 8)
-            flirtyUntil = elapsed + 75
-            emoteEndsAt = elapsed + 0.9
+            rawPoints = configInt("social.flirt.points", 3)
+                + simsMoodState.socialBonusPoints
+            socialNeed = min(cap, socialNeed + socialGain(12))
+            mood = min(cap, mood + moodGain(8))
+            flirtyUntil = elapsed + Float(max(0, configNumber(
+                "mood.flirtyDurationSeconds", 75)))
+            emoteEndsAt = elapsed + emoteDuration
             emoteVisible = true
             presentEmotionBanner(.flirty)
             triggerSocialClip(playerClip: .flirt, npc: npc, npcClip: .flirt)
         case .dance:
-            basePoints = 3
+            rawPoints = configInt("social.dance.points", 3)
             state.dancesTogether += 1
-            socialNeed = min(100, socialNeed + 14)
-            mood = min(100, mood + 10)
-            energizedUntil = elapsed + 60
+            socialNeed = min(cap, socialNeed + socialGain(14))
+            mood = min(cap, mood + moodGain(10))
+            energizedUntil = elapsed + Float(max(0, configNumber(
+                "social.dance.energizedSeconds", 60)))
             startDance()
             presentEmotionBanner(.energized)
         case .gift:
-            basePoints = 5 + simsMoodState.socialBonusPoints
+            rawPoints = configInt("social.gift.points", 5)
+                + simsMoodState.socialBonusPoints
             state.giftsGiven += 1
-            socialNeed = min(100, socialNeed + 14)
-            mood = min(100, mood + 10)
-            emoteEndsAt = elapsed + 0.9
+            socialNeed = min(cap, socialNeed + socialGain(14))
+            mood = min(cap, mood + moodGain(10))
+            emoteEndsAt = elapsed + emoteDuration
             emoteVisible = true
             cityAudio.playSFX(.gift, volume: 0.78)
             Haptics.success()
             presentEmotionBanner(.happy, headline: "Generous Mood!", subtitle: "\(npc.name) loved your gift")
             triggerSocialClip(playerClip: .wave, npc: npc, npcClip: .laugh)
         }
+        let basePoints = Int((Double(rawPoints)
+            * npc.friendshipGain).rounded())
 
         let gained = state.addPoints(basePoints, today: today)
         let promoted = RelationshipEngine.autoPromote(&state)
@@ -4605,6 +5110,11 @@ extension GameViewModel {
                 subtitle: "Relationship level up!")
         }
 
+        advanceQuests(event: "quickSocial", npcID: npc.id)
+        applyRuleActions(
+            trigger: "quickSocial",
+            extra: ["social.points": Double(gained),
+                    "relationship.score": Double(state.score)])
         let cleanQuote = action.reactionLine(for: npc, stage: state.stage)
             .replacingOccurrences(of: "\(npc.name): \"", with: "")
             .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
@@ -4678,12 +5188,16 @@ extension GameViewModel {
         ownedDecorIDs.insert(item.id)
         placedDecorIDs.insert(item.id)
         ApartmentDecorStore.save(owned: ownedDecorIDs, placed: placedDecorIDs)
-        mood = min(100, mood + 10)
-        inspiredUntil = elapsed + 90
+        mood = min(SimsNeedsStore.maxNeed,
+                   mood + configInt("decor.moodGain", 10))
+        inspiredUntil = elapsed + Float(max(0, configNumber(
+            "decor.inspiredSeconds", 90)))
         CityOpenWorldStore.saveVitals(energy: energy, mood: mood)
         refreshSimsMoodState()
         syncApartmentDecorVisibility(for: currentVenue)
-        showCityToast("Placed \(item.name)! Inspired +20% job pay.")
+        let inspiredPercent = Int(((SimsMoodState.inspired
+            .jobPayMultiplier - 1) * 100).rounded())
+        showCityToast("Placed \(item.name)! Inspired +\(inspiredPercent)% job pay.")
     }
 
     func toggleApartmentDecor(_ item: ApartmentDecorItem) {
@@ -4693,7 +5207,9 @@ extension GameViewModel {
             showCityToast("Stored \(item.name).")
         } else {
             placedDecorIDs.insert(item.id)
-            inspiredUntil = elapsed + 60
+            inspiredUntil = elapsed + Float(max(0,
+                configNumber("decor.toggleInspiredSeconds",
+                             60)))
             refreshSimsMoodState()
             showCityToast("Placed \(item.name).")
         }

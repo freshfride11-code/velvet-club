@@ -48,15 +48,31 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             scene
-            clubVignette
+            if VelvetPackStore.flag("hud.showClubVignette", true) {
+                clubVignette
+            }
             cameraDragLayer
-            hud
-            jobBanner
-            cityToastBanner
-            controls
-            npcSpeechOverlay
-            emotionBannerOverlay
-            emoteOverlay
+            if VelvetPackStore.flag("hud.showHUD", true) {
+                hud
+            }
+            if VelvetPackStore.flag("hud.showJobBanner", true) {
+                jobBanner
+            }
+            if VelvetPackStore.flag("hud.showToast", true) {
+                cityToastBanner
+            }
+            if VelvetPackStore.flag("controls.showControls", true) {
+                controls
+            }
+            if VelvetPackStore.flag("hud.showSpeechBubble", true) {
+                npcSpeechOverlay
+            }
+            if VelvetPackStore.flag("hud.showEmotionBanner", true) {
+                emotionBannerOverlay
+            }
+            if VelvetPackStore.flag("hud.showEmote", true) {
+                emoteOverlay
+            }
             if showCityMenu {
                 cityMenuOverlay
             }
@@ -78,7 +94,7 @@ struct ContentView: View {
                 }
             }
         }
-        .background(Color(red: 0.42, green: 0.70, blue: 0.94))
+        .background(HUDTheme.uiColor("hud.sceneBackground", [0.42, 0.70, 0.94]))
         .sheet(item: $activeSheet, onDismiss: {
             viewModel.showChat = false
         }) { sheet in
@@ -119,9 +135,10 @@ struct ContentView: View {
             packDownloader.startOnLaunch()
             // Pre-game creator: first launch opens the
             // creator before free play. Apply marks it done.
-            if !creatorDone {
+            if !creatorDone,
+               VelvetPackStore.flag("creator.showOnFirstLaunch", true) {
                 DispatchQueue.main.asyncAfter(
-                    deadline: .now() + 0.6) {
+                    deadline: .now() + VelvetPackStore.number("creator.firstLaunchDelay", 0.6)) {
                     activeSheet = .creator
                 }
             }
@@ -154,15 +171,16 @@ struct ContentView: View {
     /// clear. Stands in for haze depth and exposure
     /// contrast, transparent planes rendered solid on
     /// device before so they are not used.
-    private var clubVignette: some View {
+    @MainActor private var clubVignette: some View {
         Group {
             if viewModel.currentVenue == .club {
                 RadialGradient(
                     colors: [Color.clear,
-                             Color.black.opacity(0.18),
-                             Color.black.opacity(0.62)],
+                             Color.black.opacity(VelvetPackStore.number("hud.vignetteMidOpacity", 0.18)),
+                             Color.black.opacity(VelvetPackStore.number("hud.vignetteEdgeOpacity", 0.62))],
                     center: .center,
-                    startRadius: 180, endRadius: 620)
+                    startRadius: CGFloat(VelvetPackStore.number("hud.vignetteStartRadius", 180)),
+                    endRadius: CGFloat(VelvetPackStore.number("hud.vignetteEndRadius", 620)))
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             }
@@ -171,16 +189,20 @@ struct ContentView: View {
 
     /// Full-screen drag that orbits the camera. Sits under the HUD
     /// and controls, so buttons and the thumbstick keep priority.
-    private var cameraDragLayer: some View {
-        Color.clear
+    @MainActor private var cameraDragLayer: some View {
+        // Captured for the drag closure; see ThumbstickView.
+        let sensitivity = Float(VelvetPackStore.number("controls.cameraSensitivity", 1))
+        let sensitivityY = Float(VelvetPackStore.number("controls.cameraSensitivityY", 1))
+        let minimumDistance = CGFloat(VelvetPackStore.number("controls.cameraDragMinimumDistance", 2))
+        return Color.clear
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 2)
+                DragGesture(minimumDistance: minimumDistance)
                     .onChanged { value in
                         if let last = lastDragLocation {
                             viewModel.orbitCamera(
-                                deltaX: Float(value.location.x - last.x),
-                                deltaY: Float(value.location.y - last.y))
+                                deltaX: Float(value.location.x - last.x) * sensitivity,
+                                deltaY: Float(value.location.y - last.y) * sensitivityY)
                         }
                         lastDragLocation = value.location
                     }
@@ -192,7 +214,7 @@ struct ContentView: View {
 
     // MARK: - HUD
 
-    private var hud: some View {
+    @MainActor private var hud: some View {
         EagleHUD(viewModel: viewModel,
             onWallet: { activeSheet = .wallet },
             onMenu: { showCityMenu.toggle() },
@@ -202,21 +224,21 @@ struct ContentView: View {
             onShop: { activeSheet = .shop })
     }
 
-    private var emotionBannerOverlay: some View {
+    @MainActor private var emotionBannerOverlay: some View {
         VStack {
             if let banner = viewModel.activeEmotionBanner {
                 SimsEmotionPopupView(banner: banner)
                     .id(banner.id)
-                    .padding(.top, 54)
+                    .padding(.top, CGFloat(VelvetPackStore.number("hud.emotionBannerTopPadding", 54)))
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
             }
             Spacer()
         }
-        .animation(.spring(response: 0.34, dampingFraction: 0.72), value: viewModel.activeEmotionBanner?.id)
+        .animation(.spring(response: VelvetPackStore.number("hud.emotionBannerSpringResponse", 0.34), dampingFraction: VelvetPackStore.number("hud.emotionBannerSpringDamping", 0.72)), value: viewModel.activeEmotionBanner?.id)
         .allowsHitTesting(false)
     }
 
-    private var npcSpeechOverlay: some View {
+    @MainActor private var npcSpeechOverlay: some View {
         VStack {
             Spacer()
             if let bubble = viewModel.activeSpeechBubble {
@@ -226,17 +248,17 @@ struct ContentView: View {
                     viewModel.openChat()
                 }
                 .id(bubble.id)
-                .padding(.horizontal, 24)
-                .padding(.bottom, 92)
+                .padding(.horizontal, CGFloat(VelvetPackStore.number("hud.speechBubbleHorizontalPadding", 24)))
+                .padding(.bottom, CGFloat(VelvetPackStore.number("hud.speechBubbleBottomPadding", 92)))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.34, dampingFraction: 0.78), value: viewModel.activeSpeechBubble?.id)
+        .animation(.spring(response: VelvetPackStore.number("hud.speechBubbleSpringResponse", 0.34), dampingFraction: VelvetPackStore.number("hud.speechBubbleSpringDamping", 0.78)), value: viewModel.activeSpeechBubble?.id)
     }
 
-    private var debugReadout: some View {
+    @MainActor private var debugReadout: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text("\(viewModel.framesPerSecond)/\(viewModel.frameRateCap) fps cap")
+            Text("\(viewModel.framesPerSecond)/\(viewModel.frameRateCap) \(VelvetPackStore.text("text.hud.fpsCapSuffix", "fps cap"))")
             Text(viewModel.deviceTierLabel)
             Text(viewModel.assetStatus)
                 .font(.caption2)
@@ -250,7 +272,7 @@ struct ContentView: View {
     /// Live Velvet City clock and mute bar, centred under
     /// the top edge so it stays clear of the status plate
     /// and the Menu button.
-    private var cityClockCorner: some View {
+    @MainActor private var cityClockCorner: some View {
         VStack {
             CityClockPill(viewModel: viewModel)
                 .padding(.top, 10)
@@ -260,9 +282,9 @@ struct ContentView: View {
         .allowsHitTesting(!viewModel.isLoadingAssets)
     }
 
-    private var cityMenuOverlay: some View {
+    @MainActor private var cityMenuOverlay: some View {
         ZStack(alignment: .topTrailing) {
-            Color.black.opacity(0.32)
+            Color.black.opacity(VelvetPackStore.number("hud.menuScrimOpacity", 0.32))
                 .ignoresSafeArea()
                 .onTapGesture { showCityMenu = false }
             CityMenuPanel(
@@ -289,44 +311,45 @@ struct ContentView: View {
                 },
                 onClose: { showCityMenu = false }
             )
-            .padding(.top, 52)
-            .padding(.bottom, 16)
-            .padding(.trailing, 16)
+            .padding(.top, CGFloat(VelvetPackStore.number("hud.menuTopPadding", 52)))
+            .padding(.bottom, CGFloat(VelvetPackStore.number("hud.menuBottomPadding", 16)))
+            .padding(.trailing, CGFloat(VelvetPackStore.number("hud.menuTrailingPadding", 16)))
         }
     }
 
     /// Job feedback and bottle route guidance, styled as a
     /// compact objective tracker under the top bar.
-    private var jobBanner: some View {
+    @MainActor private var jobBanner: some View {
         VStack(spacing: 6) {
             if viewModel.bottleRouteActive {
                 objectivePlate(
-                    icon: "flag.fill",
+                    icon: VelvetPackStore.text("text.hud.icon.checkpoint", "flag.fill"),
                     accent: HUDTheme.rose,
-                    text: "Checkpoint \(viewModel.bottleCheckpointIndex + 1)/\(ClubLayout.bottleRoute.count): \(viewModel.bottleCheckpointLabel)",
-                    badge: "\(viewModel.bottleCheckpointDistance) m")
+                    text: "\(VelvetPackStore.text("text.hud.checkpoint", "Checkpoint")) \(viewModel.bottleCheckpointIndex + 1)/\(ClubLayout.bottleRoute.count): \(viewModel.bottleCheckpointLabel)",
+                    badge: "\(viewModel.bottleCheckpointDistance) \(VelvetPackStore.text("text.hud.metresSuffix", "m"))")
             }
             if !viewModel.jobBanner.isEmpty {
                 objectivePlate(
-                    icon: "briefcase.fill",
+                    icon: VelvetPackStore.text("text.hud.icon.job", "briefcase.fill"),
                     accent: HUDTheme.gold,
                     text: viewModel.jobBanner,
                     badge: nil)
             }
             if viewModel.delivery.active {
                 objectivePlate(
-                    icon: "shippingbox.fill",
+                    icon: VelvetPackStore.text("text.hud.icon.delivery", "shippingbox.fill"),
                     accent: HUDTheme.gold,
                     text: deliveryBannerText,
                     badge: nil)
             }
             Spacer()
         }
-        .padding(.top, 52)
-        .padding(.horizontal, 18)
+        .padding(.top, CGFloat(VelvetPackStore.number("hud.jobBannerTopPadding", 52)))
+        .padding(.horizontal, CGFloat(VelvetPackStore.number("hud.jobBannerHorizontalPadding", 18)))
         .allowsHitTesting(false)
     }
 
+    @MainActor
     private func objectivePlate(
         icon: String,
         accent: Color,
@@ -369,20 +392,20 @@ struct ContentView: View {
         .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
     }
 
-    private var deliveryBannerText: String {
+    @MainActor private var deliveryBannerText: String {
         if viewModel.delivery.carrying {
-            return "Deliver to \(viewModel.delivery.dropoffName)"
+            return "\(VelvetPackStore.text("text.hud.deliverTo", "Deliver to")) \(viewModel.delivery.dropoffName)"
         }
-        return "Pick up the order on Dining Row"
+        return VelvetPackStore.text("text.hud.pickUpOrder", "Pick up the order on Dining Row")
     }
 
-    private var cityToastBanner: some View {
+    @MainActor private var cityToastBanner: some View {
         VStack {
             Spacer()
             if !viewModel.cityToast.isEmpty {
                 Text(viewModel.cityToast)
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 14)
+                    .font(.system(size: CGFloat(VelvetPackStore.number("hud.toastFontSize", 13)), weight: .semibold))
+                    .padding(.horizontal, CGFloat(VelvetPackStore.number("hud.toastHorizontalPadding", 14)))
                     .padding(.vertical, 9)
                     .background(HUDTheme.panelFill)
                     .foregroundStyle(.white)
@@ -392,7 +415,7 @@ struct ContentView: View {
                             .stroke(HUDTheme.borderGold, lineWidth: 1)
                     )
                     .shadow(color: .black.opacity(0.55), radius: 8, y: 3)
-                    .padding(.bottom, 118)
+                    .padding(.bottom, CGFloat(VelvetPackStore.number("hud.toastBottomPadding", 118)))
             }
         }
         .allowsHitTesting(false)
@@ -400,7 +423,7 @@ struct ContentView: View {
 
     // MARK: - Controls
 
-    private var controls: some View {
+    @MainActor private var controls: some View {
         VStack {
             Spacer()
             if viewModel.isDriving {
@@ -411,16 +434,16 @@ struct ContentView: View {
         }
     }
 
-    private var walkingControls: some View {
+    @MainActor private var walkingControls: some View {
         HStack(alignment: .bottom) {
             ThumbstickView { vector in
                 if !viewModel.isSeated {
                     viewModel.stickVector = vector
                 }
             }
-            .opacity(viewModel.isSeated ? 0.35 : 1)
-            .padding(.leading, 10)
-            .padding(.bottom, 6)
+            .opacity(viewModel.isSeated ? VelvetPackStore.number("controls.seatedJoystickOpacity", 0.35) : VelvetPackStore.number("controls.joystickOpacity", 1))
+            .padding(.leading, CGFloat(VelvetPackStore.number("controls.joystickLeadingPadding", 10)))
+            .padding(.bottom, CGFloat(VelvetPackStore.number("controls.joystickBottomPadding", 6)))
             Spacer()
             VStack(alignment: .trailing, spacing: 10) {
                 SimsNPCQuickBar(
@@ -429,73 +452,74 @@ struct ContentView: View {
                     onOpenChat: { viewModel.openChat() })
                 contextualActionButton
             }
-            .padding(.trailing, 20)
-            .padding(.bottom, 16)
+            .padding(.trailing, CGFloat(VelvetPackStore.number("controls.actionTrailingPadding", 20)))
+            .padding(.bottom, CGFloat(VelvetPackStore.number("controls.actionBottomPadding", 16)))
         }
     }
 
     /// One prominent nearby action. Door, delivery and
     /// venue prompts win over sit and jobs so the right
     /// edge never stacks a column of buttons.
+    @MainActor
     @ViewBuilder
     private var contextualActionButton: some View {
         if !viewModel.nearbyDoorLabel.isEmpty {
             enterButton(title: viewModel.nearbyDoorLabel,
-                        symbol: "arrow.right.circle.fill") {
+                        symbol: VelvetPackStore.text("text.hud.icon.enter", "arrow.right.circle.fill")) {
                 viewModel.enterNearbyDoor()
             }
         } else if !viewModel.nearbyDeliveryLabel.isEmpty {
             actionButton(title: viewModel.nearbyDeliveryLabel,
-                         symbol: "shippingbox.fill",
-                         width: 180) {
+                         symbol: VelvetPackStore.text("text.hud.icon.delivery", "shippingbox.fill"),
+                         width: CGFloat(VelvetPackStore.number("controls.deliveryButtonWidth", 180))) {
                 viewModel.handleDeliveryAction()
             }
         } else if !viewModel.nearbyVenuePrompt.isEmpty,
                   let venue = viewModel.activeVenueSpot {
             enterButton(title: viewModel.nearbyVenuePrompt,
-                        symbol: "fork.knife") {
+                        symbol: VelvetPackStore.text("text.hud.icon.venue", "fork.knife")) {
                 activeSheet = .venue(venue.id)
             }
         } else if !viewModel.nearbyCarLabel.isEmpty {
             enterButton(title: viewModel.nearbyCarLabel,
-                        symbol: "car.fill") {
+                        symbol: VelvetPackStore.text("text.hud.icon.enterCar", "car.fill")) {
                 viewModel.enterCar()
             }
         } else if let kind = viewModel.nearbyShowroomKind {
             actionButton(
-                title: "View \(kind.title) \(kind.price)",
-                symbol: "car.side.fill",
-                width: 210) {
+                title: "\(VelvetPackStore.text("text.hud.viewCar", "View")) \(kind.title) \(kind.price)",
+                symbol: VelvetPackStore.text("text.hud.icon.viewCar", "car.side.fill"),
+                width: CGFloat(VelvetPackStore.number("controls.viewCarButtonWidth", 210))) {
                 activeSheet = .dealership
             }
         } else if !viewModel.nearbyCheerLabel.isEmpty {
             actionButton(title: viewModel.nearbyCheerLabel,
-                         symbol: "megaphone.fill",
-                         width: 140) {
+                         symbol: VelvetPackStore.text("text.hud.icon.cheer", "megaphone.fill"),
+                         width: CGFloat(VelvetPackStore.number("controls.cheerButtonWidth", 140))) {
                 viewModel.cheerAtArena()
             }
         } else if viewModel.bottleRouteActive {
-            actionButton(title: "Cancel route",
-                         symbol: "xmark.circle.fill",
-                         width: 150) {
+            actionButton(title: VelvetPackStore.text("text.hud.cancelRoute", "Cancel route"),
+                         symbol: VelvetPackStore.text("text.hud.icon.cancelRoute", "xmark.circle.fill"),
+                         width: CGFloat(VelvetPackStore.number("controls.cancelRouteButtonWidth", 150))) {
                 viewModel.cancelBottleRoute()
             }
         } else if let job = viewModel.nearbyJob {
             actionButton(title: jobButtonTitle(job),
-                         symbol: "briefcase.fill",
-                         width: 150) {
+                         symbol: VelvetPackStore.text("text.hud.icon.job", "briefcase.fill"),
+                         width: CGFloat(VelvetPackStore.number("controls.jobButtonWidth", 150))) {
                 activeSheet = .job(job)
             }
         } else if viewModel.isSeated {
-            actionButton(title: "Stand", symbol: "figure.stand") {
+            actionButton(title: VelvetPackStore.text("text.hud.stand", "Stand"), symbol: VelvetPackStore.text("text.hud.icon.stand", "figure.stand")) {
                 viewModel.standUp()
             }
         } else if !viewModel.nearbySeatLabel.isEmpty {
-            actionButton(title: "Sit", symbol: "chair.fill") {
+            actionButton(title: VelvetPackStore.text("text.hud.sit", "Sit"), symbol: VelvetPackStore.text("text.hud.icon.sit", "chair.fill")) {
                 viewModel.sitDown()
             }
         } else if viewModel.currentVenue == .apartment {
-            actionButton(title: "Decorate", symbol: "sofa.fill", width: 132) {
+            actionButton(title: VelvetPackStore.text("text.hud.decorate", "Decorate"), symbol: VelvetPackStore.text("text.hud.icon.decorate", "sofa.fill"), width: CGFloat(VelvetPackStore.number("controls.decorateButtonWidth", 132))) {
                 activeSheet = .decor
             }
         }
@@ -506,21 +530,21 @@ struct ContentView: View {
     /// gear in the middle, horn, lights and exit above
     /// the pedals. Pedals are hold controls, release
     /// to lift off.
-    private var drivingControls: some View {
+    @MainActor private var drivingControls: some View {
         HStack(alignment: .bottom) {
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
-                    holdButton(title: "Left",
-                               symbol: "arrow.left",
-                               width: 76) { held in
+                    holdButton(title: VelvetPackStore.text("text.controls.left", "Left"),
+                               symbol: VelvetPackStore.text("text.controls.icon.left", "arrow.left"),
+                               width: CGFloat(VelvetPackStore.number("controls.steerButtonWidth", 76))) { held in
                         viewModel.driveSteerButtons =
-                            held ? -1 : 0
+                            held ? -Float(VelvetPackStore.number("controls.steerButtonValue", 1)) : 0
                     }
-                    holdButton(title: "Right",
-                               symbol: "arrow.right",
-                               width: 76) { held in
+                    holdButton(title: VelvetPackStore.text("text.controls.right", "Right"),
+                               symbol: VelvetPackStore.text("text.controls.icon.right", "arrow.right"),
+                               width: CGFloat(VelvetPackStore.number("controls.steerButtonWidth", 76))) { held in
                         viewModel.driveSteerButtons =
-                            held ? 1 : 0
+                            held ? Float(VelvetPackStore.number("controls.steerButtonValue", 1)) : 0
                     }
                 }
                 ThumbstickView { vector in
@@ -532,11 +556,11 @@ struct ContentView: View {
             Spacer()
             VStack(spacing: 2) {
                 Text("\(viewModel.drivingSpeedKmh)")
-                    .font(.system(size: 40, weight: .heavy,
+                    .font(.system(size: CGFloat(VelvetPackStore.number("controls.speedFontSize", 40)), weight: .heavy,
                                   design: .rounded)
                         .monospacedDigit())
                     .foregroundStyle(.white)
-                Text("KM/H  \(viewModel.drivingGear)")
+                Text("\(VelvetPackStore.text("text.controls.speedUnit", "KM/H"))  \(viewModel.drivingGear)")
                     .font(.system(size: 11, weight: .heavy, design: .rounded))
                     .tracking(1)
                     .foregroundStyle(HUDTheme.gold)
@@ -553,35 +577,38 @@ struct ContentView: View {
             .padding(.bottom, 18)
             Spacer()
             VStack(spacing: 10) {
-                actionButton(title: "Exit Car",
-                             symbol: "figure.walk",
-                             width: 130) {
+                actionButton(title: VelvetPackStore.text("text.controls.exitCar", "Exit Car"),
+                             symbol: VelvetPackStore.text("text.controls.icon.exitCar", "figure.walk"),
+                             width: CGFloat(VelvetPackStore.number("controls.exitCarButtonWidth", 130))) {
                     viewModel.exitCar()
                 }
                 HStack(spacing: 10) {
-                    actionButton(title: "Horn",
-                                 symbol: "speaker.wave.3.fill",
-                                 width: 86) {
+                    actionButton(title: VelvetPackStore.text("text.controls.horn", "Horn"),
+                                 symbol: VelvetPackStore.text("text.controls.icon.horn", "speaker.wave.3.fill"),
+                                 width: CGFloat(VelvetPackStore.number("controls.hornButtonWidth", 86))) {
                         viewModel.honkCar()
                     }
                     actionButton(
                         title: viewModel.headlightsOn
-                            ? "Lights On" : "Lights",
-                        symbol: "lightbulb.fill",
-                        width: 110) {
+                            ? VelvetPackStore.text("text.controls.lightsOn", "Lights On")
+                            : VelvetPackStore.text("text.controls.lights", "Lights"),
+                        symbol: VelvetPackStore.text("text.controls.icon.lights", "lightbulb.fill"),
+                        width: CGFloat(VelvetPackStore.number("controls.lightsButtonWidth", 110))) {
                         viewModel.toggleHeadlights()
                     }
                 }
                 HStack(alignment: .bottom, spacing: 10) {
-                    holdButton(title: "Brake",
-                               symbol: "octagon.fill",
-                               width: 92, height: 92) { held in
-                        viewModel.driveBrake = held ? 1 : 0
+                    holdButton(title: VelvetPackStore.text("text.controls.brake", "Brake"),
+                               symbol: VelvetPackStore.text("text.controls.icon.brake", "octagon.fill"),
+                               width: CGFloat(VelvetPackStore.number("controls.pedalWidth", 92)),
+                               height: CGFloat(VelvetPackStore.number("controls.brakePedalHeight", 92))) { held in
+                        viewModel.driveBrake = held ? Float(VelvetPackStore.number("controls.brakeValue", 1)) : 0
                     }
-                    holdButton(title: "Gas",
-                               symbol: "arrow.up.circle.fill",
-                               width: 92, height: 128) { held in
-                        viewModel.driveThrottle = held ? 1 : 0
+                    holdButton(title: VelvetPackStore.text("text.controls.gas", "Gas"),
+                               symbol: VelvetPackStore.text("text.controls.icon.gas", "arrow.up.circle.fill"),
+                               width: CGFloat(VelvetPackStore.number("controls.pedalWidth", 92)),
+                               height: CGFloat(VelvetPackStore.number("controls.gasPedalHeight", 128))) { held in
+                        viewModel.driveThrottle = held ? Float(VelvetPackStore.number("controls.throttleValue", 1)) : 0
                     }
                 }
             }
@@ -591,6 +618,7 @@ struct ContentView: View {
     }
 
     /// Press and hold control for pedals and steering.
+    @MainActor
     private func holdButton(title: String, symbol: String,
                             width: CGFloat,
                             height: CGFloat = 54,
@@ -601,17 +629,22 @@ struct ContentView: View {
                    onHeld: onHeld)
     }
 
+    @MainActor
     private func jobButtonTitle(_ job: JobKind) -> String {
         switch job {
-        case .dj: return "Job: DJ set"
-        case .bartender: return "Job: Bartender"
-        case .bottleService: return "Job: Bottle service"
+        case .dj:
+            return VelvetPackStore.text("text.hud.job.dj", "Job: DJ set")
+        case .bartender:
+            return VelvetPackStore.text("text.hud.job.bartender", "Job: Bartender")
+        case .bottleService:
+            return VelvetPackStore.text("text.hud.job.bottleService", "Job: Bottle service")
         }
     }
 
     /// Enter prompts pop in with the Velvet rose/gold
     /// theme, a pop sound and a haptic tap on appear.
     /// The title id retriggers the pop for each new venue.
+    @MainActor
     private func enterButton(title: String, symbol: String,
                              action: @escaping () -> Void) -> some View {
         AnimatedEnterButton(title: title, symbol: symbol,
@@ -620,6 +653,7 @@ struct ContentView: View {
             .id(title)
     }
 
+    @MainActor
     private func actionButton(title: String, symbol: String,
                               width: CGFloat = 108,
                               action: @escaping () -> Void) -> some View {
@@ -634,7 +668,9 @@ struct ContentView: View {
                     .lineLimit(1)
             }
             .padding(.horizontal, 12)
-            .frame(minWidth: width, minHeight: 42, maxHeight: 42)
+            .frame(minWidth: width,
+                   minHeight: CGFloat(VelvetPackStore.number("controls.actionButtonHeight", 42)),
+                   maxHeight: CGFloat(VelvetPackStore.number("controls.actionButtonHeight", 42)))
             .background(HUDTheme.panelFill)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(
@@ -651,26 +687,25 @@ struct ContentView: View {
     /// the club, player and club cast rigs are resident,
     /// checked against the memory watermark. Progress is
     /// real milestones from the loader, never a fake timer.
-    private var loadingOverlay: some View {
+    @MainActor private var loadingOverlay: some View {
         Group {
-            if viewModel.isLoadingAssets {
+            if viewModel.isLoadingAssets,
+               VelvetPackStore.flag("hud.showLoadingOverlay", true) {
                 ZStack {
                     LinearGradient(
-                        colors: [Color(red: 0.04, green: 0.02,
-                                       blue: 0.10),
-                                 Color(red: 0.10, green: 0.02,
-                                       blue: 0.16),
-                                 Color.black],
+                        colors: [HUDTheme.uiColor("hud.loadingGradientTop", [0.04, 0.02, 0.10]),
+                                 HUDTheme.uiColor("hud.loadingGradientMid", [0.10, 0.02, 0.16]),
+                                 HUDTheme.uiColor("hud.loadingGradientBottom", fallback: .black)],
                         startPoint: .top, endPoint: .bottom)
                         .ignoresSafeArea()
                     VStack(spacing: 18) {
                         Spacer()
-                        Text("VELVET CITY")
-                            .font(.system(size: 44, weight: .heavy,
+                        Text(VelvetPackStore.text("text.hud.gameTitle", "VELVET CITY"))
+                            .font(.system(size: CGFloat(VelvetPackStore.number("hud.loadingTitleSize", 44)), weight: .heavy,
                                           design: .rounded))
                             .foregroundStyle(.white)
-                            .tracking(6)
-                        Text("Preparing the club and cast")
+                            .tracking(CGFloat(VelvetPackStore.number("hud.loadingTitleTracking", 6)))
+                        Text(VelvetPackStore.text("text.hud.loadingSubtitle", "Preparing the club and cast"))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(HUDTheme.gold)
                         Spacer()
@@ -679,7 +714,7 @@ struct ContentView: View {
                                 value: viewModel.loadingProgress)
                                 .progressViewStyle(.linear)
                                 .tint(HUDTheme.rose)
-                                .scaleEffect(x: 1, y: 2.2,
+                                .scaleEffect(x: CGFloat(VelvetPackStore.number("hud.loadingBarScaleX", 1)), y: CGFloat(VelvetPackStore.number("hud.loadingBarScaleY", 2.2)),
                                              anchor: .center)
                             HStack {
                                 Text(viewModel.loadingStage)
@@ -694,17 +729,15 @@ struct ContentView: View {
                             if !viewModel.previousCrashStage.isEmpty {
                                 Text(viewModel.previousCrashStage)
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color(
-                                        red: 1.0, green: 0.75,
-                                        blue: 0.35))
+                                    .foregroundStyle(HUDTheme.uiColor("hud.loadingWarning", [1.0, 0.75, 0.35]))
                                     .multilineTextAlignment(.center)
                             }
-                            Text("Loading characters before the doors open so everyone is ready on arrival.")
+                            Text(VelvetPackStore.text("text.hud.loadingNote", "Loading characters before the doors open so everyone is ready on arrival."))
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.65))
                                 .multilineTextAlignment(.center)
                         }
-                        .frame(maxWidth: 520)
+                        .frame(maxWidth: CGFloat(VelvetPackStore.number("hud.loadingMaxWidth", 520)))
                         .padding(.horizontal, 28)
                         .padding(.bottom, 36)
                     }
@@ -718,18 +751,18 @@ struct ContentView: View {
 
     // MARK: - Emote indicator
 
-    private var emoteOverlay: some View {
+    @MainActor private var emoteOverlay: some View {
         VStack {
             if viewModel.emoteVisible {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.pink)
-                    .padding(.top, 90)
+                Image(systemName: VelvetPackStore.text("text.hud.icon.emote", "heart.fill"))
+                    .font(.system(size: CGFloat(VelvetPackStore.number("hud.emoteSize", 44))))
+                    .foregroundStyle(HUDTheme.uiColor("hud.emote", fallback: .pink))
+                    .padding(.top, CGFloat(VelvetPackStore.number("hud.emoteTopPadding", 90)))
                     .transition(.scale.combined(with: .opacity))
             }
             Spacer()
         }
-        .animation(.spring(duration: 0.35), value: viewModel.emoteVisible)
+        .animation(.spring(duration: VelvetPackStore.number("hud.emoteSpringDuration", 0.35)), value: viewModel.emoteVisible)
         .allowsHitTesting(false)
     }
 }
@@ -751,8 +784,8 @@ private struct HoldButton: View {
                 .font(.title3.weight(.bold))
                 .foregroundStyle(held ? Color.black : HUDTheme.gold)
             Text(title.uppercased())
-                .font(.system(size: 11, weight: .heavy, design: .rounded))
-                .tracking(0.6)
+                .font(.system(size: CGFloat(VelvetPackStore.number("controls.holdButtonFontSize", 11)), weight: .heavy, design: .rounded))
+                .tracking(CGFloat(VelvetPackStore.number("controls.holdButtonTracking", 0.6)))
                 .foregroundStyle(held ? Color.black : Color.white)
         }
         .frame(width: width, height: height)
@@ -805,39 +838,41 @@ private struct AnimatedEnterButton: View {
                     .font(.system(size: 14, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                Image(systemName: "chevron.right")
+                Image(systemName: VelvetPackStore.text("text.hud.icon.enterChevron", "chevron.right"))
                     .font(.system(size: 11, weight: .heavy))
                     .foregroundStyle(.white.opacity(0.85))
             }
             .padding(.horizontal, 12)
-            .frame(minWidth: 178, minHeight: 46, maxHeight: 46)
+            .frame(minWidth: CGFloat(VelvetPackStore.number("controls.enterButtonMinWidth", 178)),
+                   minHeight: CGFloat(VelvetPackStore.number("controls.enterButtonHeight", 46)),
+                   maxHeight: CGFloat(VelvetPackStore.number("controls.enterButtonHeight", 46)))
             .background(
                 LinearGradient(
                     colors: [HUDTheme.rose,
-                             Color(red: 0.62, green: 0.16, blue: 0.72),
+                             HUDTheme.uiColor("hud.enterGradientMid", [0.62, 0.16, 0.72]),
                              HUDTheme.gold],
                     startPoint: .leading, endPoint: .trailing))
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(
                 RoundedRectangle(cornerRadius: 14)
                     .stroke(Color.white.opacity(0.55), lineWidth: 1.25))
-            .shadow(color: HUDTheme.rose.opacity(pulsing ? 0.75 : 0.35),
-                    radius: pulsing ? 14 : 7, y: 3)
+            .shadow(color: HUDTheme.rose.opacity(pulsing ? VelvetPackStore.number("hud.enterGlowPulseOpacity", 0.75) : VelvetPackStore.number("hud.enterGlowOpacity", 0.35)),
+                    radius: pulsing ? CGFloat(VelvetPackStore.number("hud.enterGlowPulseRadius", 14)) : CGFloat(VelvetPackStore.number("hud.enterGlowRadius", 7)), y: 3)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .scaleEffect(appeared ? (pulsing ? 1.03 : 1.0) : 0.72)
+        .scaleEffect(appeared ? (pulsing ? CGFloat(VelvetPackStore.number("hud.enterPulseScale", 1.03)) : 1.0) : CGFloat(VelvetPackStore.number("hud.enterStartScale", 0.72)))
         .opacity(appeared ? 1 : 0)
-        .offset(y: appeared ? 0 : 14)
+        .offset(y: appeared ? 0 : CGFloat(VelvetPackStore.number("hud.enterStartOffsetY", 14)))
         .onAppear {
             onAppear()
-            withAnimation(.spring(response: 0.38,
-                                  dampingFraction: 0.62)) {
+            withAnimation(.spring(response: VelvetPackStore.number("hud.enterSpringResponse", 0.38),
+                                  dampingFraction: VelvetPackStore.number("hud.enterSpringDamping", 0.62))) {
                 appeared = true
             }
-            withAnimation(.easeInOut(duration: 0.85)
+            withAnimation(.easeInOut(duration: VelvetPackStore.number("hud.enterPulseDuration", 0.85))
                 .repeatForever(autoreverses: true)
-                .delay(0.38)) {
+                .delay(VelvetPackStore.number("hud.enterPulseDelay", 0.38))) {
                 pulsing = true
             }
         }

@@ -25,53 +25,62 @@ struct ChatSheetView: View {
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
-                        .background(Color.pink.opacity(0.18))
+                        .background(HUDTheme.uiColor("chat.notice", fallback: .pink).opacity(VelvetPackStore.number("chat.noticeOpacity", 0.18)))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
                 messageList
-                if viewModel.isTyping {
-                    Text("\(viewModel.chatNPC.name) is typing")
+                if viewModel.isTyping,
+                   VelvetPackStore.flag("chat.showTyping", true) {
+                    Text("\(viewModel.chatNPC.name) \(VelvetPackStore.text("text.chat.typing", "is typing"))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                suggestedLines
-                inputRow
-                Text("Local NPC engine. Memory saved on this phone.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                if VelvetPackStore.flag("chat.showSuggestedLines", true) {
+                    suggestedLines
+                }
+                if VelvetPackStore.flag("chat.allowFreeText", true) {
+                    inputRow
+                }
+                if VelvetPackStore.flag("chat.showFooter", true) {
+                    Text(VelvetPackStore.text("text.chat.footer", "Local NPC engine. Memory saved on this phone."))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding()
             .navigationTitle(viewModel.chatNPC.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Safety") { showSafety = true }
+                if VelvetPackStore.flag("chat.showSafety", true) {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(VelvetPackStore.text("text.chat.safety", "Safety")) { showSafety = true }
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button(VelvetPackStore.text("text.common.done", "Done")) { dismiss() }
                 }
             }
-            .confirmationDialog("Safety", isPresented: $showSafety) {
-                Button("Block \(viewModel.chatNPC.name)", role: .destructive) {
+            .confirmationDialog(VelvetPackStore.text("text.chat.safety", "Safety"), isPresented: $showSafety) {
+                Button("\(VelvetPackStore.text("text.chat.block", "Block")) \(viewModel.chatNPC.name)", role: .destructive) {
                     viewModel.blockChatNPC()
                 }
-                Button("Unblock \(viewModel.chatNPC.name)") {
+                Button("\(VelvetPackStore.text("text.chat.unblock", "Unblock")) \(viewModel.chatNPC.name)") {
                     viewModel.unblockChatNPC()
                 }
-                Button("Report harassment") {
+                Button(VelvetPackStore.text("text.chat.reportHarassment", "Report harassment")) {
                     viewModel.reportChatNPC(reason: "harassment")
                 }
-                Button("Report explicit content") {
+                Button(VelvetPackStore.text("text.chat.reportExplicit", "Report explicit content")) {
                     viewModel.reportChatNPC(reason: "explicit")
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(VelvetPackStore.text("text.common.cancel", "Cancel"), role: .cancel) {}
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(VelvetPackStore.flag("chat.largeDetentOnly", false) ? Set<PresentationDetent>([.large]) : Set<PresentationDetent>([.medium, .large]))
     }
 
-    private var header: some View {
+    @MainActor private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(viewModel.chatNPC.role)
@@ -82,43 +91,48 @@ struct ChatSheetView: View {
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Color.pink.opacity(0.2))
+                    .background(HUDTheme.uiColor("chat.stagePill", fallback: .pink).opacity(VelvetPackStore.number("chat.stagePillOpacity", 0.2)))
                     .clipShape(Capsule())
             }
-            ProgressView(value: viewModel.chatProgress)
-            Text("Bond \(viewModel.chatScore) of 100. \(viewModel.chatNextGate)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if let hint = viewModel.chatMemoryHint {
+            if VelvetPackStore.flag("chat.showBondProgress", true) {
+                ProgressView(value: viewModel.chatProgress)
+                Text("\(VelvetPackStore.text("text.chat.bond", "Bond")) \(viewModel.chatScore) \(VelvetPackStore.text("text.chat.bondOf", "of")) \(Int(VelvetPackStore.number("chat.bondMax", 100))). \(viewModel.chatNextGate)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let hint = viewModel.chatMemoryHint,
+               VelvetPackStore.flag("chat.showMemoryHint", true) {
                 Text(hint)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            if viewModel.chatStage == .dating {
-                Button("Propose") {
+            if viewModel.chatStage == .dating,
+               VelvetPackStore.flag("chat.showPropose", true) {
+                Button(VelvetPackStore.text("text.chat.propose", "Propose")) {
                     viewModel.proposeToChatNPC()
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.pink)
+                .tint(HUDTheme.uiColor("chat.accent", fallback: .pink))
             }
-            if viewModel.chatStage == .engaged {
+            if viewModel.chatStage == .engaged,
+               VelvetPackStore.flag("chat.showMarry", true) {
                 Button(viewModel.currentVenue == .chapel
-                        ? "Marry at the chapel"
-                        : "Wedding: go to the chapel") {
+                        ? VelvetPackStore.text("text.chat.marryAtChapel", "Marry at the chapel")
+                        : VelvetPackStore.text("text.chat.goToChapel", "Wedding: go to the chapel")) {
                     viewModel.marryChatNPC()
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.pink)
+                .tint(HUDTheme.uiColor("chat.accent", fallback: .pink))
             }
         }
     }
 
-    private var messageList: some View {
+    @MainActor private var messageList: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if viewModel.chatMessages.isEmpty {
-                        Text("Say something to start the conversation.")
+                        Text(VelvetPackStore.text("text.chat.empty", "Say something to start the conversation."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -131,11 +145,11 @@ struct ChatSheetView: View {
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
                                 .background(message.fromPlayer
-                                            ? Color.pink.opacity(0.85)
-                                            : Color.gray.opacity(0.25))
+                                            ? HUDTheme.uiColor("chat.playerBubble", fallback: .pink).opacity(VelvetPackStore.number("chat.playerBubbleOpacity", 0.85))
+                                            : HUDTheme.uiColor("chat.npcBubble", fallback: .gray).opacity(VelvetPackStore.number("chat.npcBubbleOpacity", 0.25)))
                                 .foregroundStyle(message.fromPlayer
                                                  ? Color.white : Color.primary)
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .clipShape(RoundedRectangle(cornerRadius: CGFloat(VelvetPackStore.number("chat.bubbleCornerRadius", 14))))
                             if !message.fromPlayer { Spacer(minLength: 40) }
                         }
                         .id(message.id)
@@ -151,13 +165,20 @@ struct ChatSheetView: View {
         }
     }
 
-    private var suggestedLines: some View {
+    @MainActor private var suggestedLines: some View {
         let personality = NPCBrainData.personality(
             for: viewModel.chatNPC.id)
-        let lines = personality.map {
+        let engineLines = personality.map {
             NPCReplyEngine.suggestedLines(
                 stage: viewModel.chatStage, personality: $0)
         } ?? []
+        // Pack dialogue wins: per-stage lines first, then
+        // a general set, then the lists entry, then the
+        // engine's own suggestions.
+        let lines = VelvetPackStore.config.dialogue[
+                "chat.suggested.\(viewModel.chatStage.rawValue)"]
+            ?? VelvetPackStore.config.dialogue["chat.suggested"]
+            ?? VelvetPackStore.list("chat.suggestedLines", engineLines)
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(lines, id: \.self) { line in
@@ -171,22 +192,25 @@ struct ChatSheetView: View {
         }
     }
 
-    private var inputRow: some View {
+    @MainActor private var inputRow: some View {
         HStack(spacing: 8) {
-            TextField("Message \(viewModel.chatNPC.name)", text: $draft)
+            TextField("\(VelvetPackStore.text("text.chat.messagePlaceholder", "Message")) \(viewModel.chatNPC.name)", text: $draft)
                 .textFieldStyle(.roundedBorder)
                 .submitLabel(.send)
                 .onSubmit { sendDraft() }
-            Button("Send") { sendDraft() }
+            Button(VelvetPackStore.text("text.chat.send", "Send")) { sendDraft() }
                 .buttonStyle(.borderedProminent)
-                .tint(.pink)
+                .tint(HUDTheme.uiColor("chat.accent", fallback: .pink))
                 .disabled(draft.trimmingCharacters(
                     in: .whitespaces).isEmpty || viewModel.isTyping)
         }
     }
 
+    @MainActor
     private func sendDraft() {
-        let line = draft
+        let maxCharacters = Int(VelvetPackStore.number("chat.maxCharacters", 0))
+        let line = maxCharacters > 0
+            ? String(draft.prefix(maxCharacters)) : draft
         draft = ""
         viewModel.sendChatLine(line)
     }

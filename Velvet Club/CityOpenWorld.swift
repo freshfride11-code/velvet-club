@@ -34,7 +34,7 @@ struct BagStack: Codable, Equatable, Identifiable, Sendable {
 }
 
 enum CityVenueCatalog {
-    static let items: [CityMenuItem] = [
+    private static let authoredItems: [CityMenuItem] = [
         CityMenuItem(id: "cafe-espresso", venueID: "cafe",
                      name: "Espresso", price: 6, kind: .drink,
                      energyBoost: 12, moodBoost: 4,
@@ -101,8 +101,130 @@ enum CityVenueCatalog {
                      detail: "Skybox night")
     ]
 
+    /// Pack-tuned menu: per-item price/name overrides,
+    /// a global price scale, and an optional id list
+    /// (venue.menuItemIds) that filters and reorders.
+    /// Authored prices/boosts are the exact defaults.
+    static var items: [CityMenuItem] {
+        let priceScale = VelvetPackStore.number(
+            "venue.priceScale", 1)
+        let tuned = authoredItems.map { item in
+            CityMenuItem(
+                id: item.id, venueID: item.venueID,
+                name: VelvetPackStore.text(
+                    "venue.item.\(item.id).name", item.name),
+                price: Int(VelvetPackStore.number(
+                    "venue.item.\(item.id).price",
+                    Double(item.price) * priceScale).rounded()),
+                kind: item.kind,
+                energyBoost: Int(VelvetPackStore.number(
+                    "venue.item.\(item.id).energyBoost",
+                    Double(item.energyBoost)).rounded()),
+                moodBoost: Int(VelvetPackStore.number(
+                    "venue.item.\(item.id).moodBoost",
+                    Double(item.moodBoost)).rounded()),
+                detail: VelvetPackStore.text(
+                    "venue.item.\(item.id).detail", item.detail))
+        }
+        let order = VelvetPackStore.list("venue.menuItemIds", [])
+        guard !order.isEmpty else { return tuned }
+        return order.compactMap { id in
+            tuned.first { $0.id == id }
+        }
+    }
+
     static func items(for venueID: String) -> [CityMenuItem] {
-        items.filter { $0.venueID == venueID }
+        guard VelvetPackStore.flag("venue.menuEnabled", true)
+        else { return [] }
+        return items.filter { $0.venueID == venueID }
+    }
+
+    // MARK: - Venue definitions (pack venueDefs)
+    // A def field only overrides when it carries a
+    // usable value (non-empty label/asset, positive
+    // capacity/fee, a real open<close window), so a
+    // def that only sets one field keeps every other
+    // authored default. Callers pass their authored
+    // default; there was no single capacity/fee/hours
+    // table in this file to preserve.
+
+    static func venueLabel(_ venueID: String,
+                           default fallback: String) -> String {
+        if let label = VelvetPackStore.config
+            .venueDefs[venueID]?.label, !label.isEmpty {
+            return label
+        }
+        return VelvetPackStore.text(
+            "venue.\(venueID).label", fallback)
+    }
+
+    static func venueAsset(_ venueID: String,
+                           default fallback: String) -> String {
+        if let asset = VelvetPackStore.config
+            .venueDefs[venueID]?.asset, !asset.isEmpty {
+            return asset
+        }
+        return VelvetPackStore.text(
+            "venue.\(venueID).asset", fallback)
+    }
+
+    static func venueCapacity(_ venueID: String,
+                              default fallback: Int) -> Int {
+        if let def = VelvetPackStore.config.venueDefs[venueID],
+           Int(def.capacity ?? 0) > 0 {
+            return Int(def.capacity ?? 0)
+        }
+        return Int(VelvetPackStore.number(
+            "venue.\(venueID).capacity", Double(fallback)))
+    }
+
+    static func venueEntryFee(_ venueID: String,
+                              default fallback: Int) -> Int {
+        if let def = VelvetPackStore.config.venueDefs[venueID],
+           Int(def.entryFee ?? 0) > 0 {
+            return Int(def.entryFee ?? 0)
+        }
+        return Int(VelvetPackStore.number(
+            "venue.\(venueID).entryFee", Double(fallback)))
+    }
+
+    static func venueOpenHour(_ venueID: String,
+                              default fallback: Float) -> Float {
+        if let def = VelvetPackStore.config.venueDefs[venueID],
+           Float(def.openHour ?? 0) > 0
+            || Float(def.closeHour ?? 0) > 0 {
+            return Float(def.openHour ?? 0)
+        }
+        return Float(VelvetPackStore.number(
+            "venue.\(venueID).openHour", Double(fallback)))
+    }
+
+    static func venueCloseHour(_ venueID: String,
+                               default fallback: Float) -> Float {
+        if let def = VelvetPackStore.config.venueDefs[venueID],
+           Float(def.openHour ?? 0) > 0
+            || Float(def.closeHour ?? 0) > 0 {
+            return Float(def.closeHour ?? 0)
+        }
+        return Float(VelvetPackStore.number(
+            "venue.\(venueID).closeHour", Double(fallback)))
+    }
+
+    /// Open check honouring venueDefs hours, including
+    /// past-midnight closes (close <= open wraps).
+    static func isVenueOpen(_ venueID: String, atHours hours: Float,
+                            defaultOpen: Float,
+                            defaultClose: Float) -> Bool {
+        if !VelvetPackStore.flag("venue.\(venueID).enabled", true) {
+            return false
+        }
+        let open = venueOpenHour(venueID, default: defaultOpen)
+        let close = venueCloseHour(venueID, default: defaultClose)
+        let wrapped = CityClock.wrapHours(hours)
+        if close > open {
+            return wrapped >= open && wrapped < close
+        }
+        return wrapped >= open || wrapped < close
     }
 
     static func item(id: String) -> CityMenuItem? {
@@ -145,14 +267,14 @@ enum CityOpenWorldStore {
 
     static func loadEnergy() -> Int {
         let defaults = UserDefaults.standard
-        if defaults.object(forKey: energyKey) == nil { return 80 }
-        return min(100, max(0, defaults.integer(forKey: energyKey)))
+        if defaults.object(forKey: energyKey) == nil { return Int(VelvetPackStore.number("venue.startingEnergy", 80)) }
+        return min(Int(VelvetPackStore.number("venue.maxEnergy", 100)), max(0, defaults.integer(forKey: energyKey)))
     }
 
     static func loadMood() -> Int {
         let defaults = UserDefaults.standard
-        if defaults.object(forKey: moodKey) == nil { return 80 }
-        return min(100, max(0, defaults.integer(forKey: moodKey)))
+        if defaults.object(forKey: moodKey) == nil { return Int(VelvetPackStore.number("venue.startingMood", 80)) }
+        return min(Int(VelvetPackStore.number("venue.maxMood", 100)), max(0, defaults.integer(forKey: moodKey)))
     }
 
     static func saveVitals(energy: Int, mood: Int) {

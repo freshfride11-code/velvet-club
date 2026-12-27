@@ -17,21 +17,22 @@ struct SimsNeedsWidget: View {
     @State private var expanded = false
 
     var body: some View {
+        if VelvetPackStore.flag("hud.showNeedsWidget", true) {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                withAnimation(.easeOut(duration: 0.16)) {
+                withAnimation(.easeOut(duration: VelvetPackStore.number("hud.needsAnimationDuration", 0.16))) {
                     expanded.toggle()
                 }
             } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: "diamond.fill")
-                        .font(.system(size: 11, weight: .bold))
+                    Image(systemName: VelvetPackStore.text("text.hud.icon.moodGem", "diamond.fill"))
+                        .font(.system(size: CGFloat(VelvetPackStore.number("hud.needsIconSize", 11)), weight: .bold))
                         .foregroundStyle(viewModel.simsMoodState.color)
                     Text(viewModel.simsMoodState.rawValue.uppercased())
                         .font(.system(size: 10, weight: .heavy, design: .rounded))
                         .tracking(0.7)
                         .foregroundStyle(.white)
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    Image(systemName: expanded ? VelvetPackStore.text("text.hud.icon.collapse", "chevron.up") : VelvetPackStore.text("text.hud.icon.expand", "chevron.down"))
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(Color.white.opacity(0.6))
                 }
@@ -46,14 +47,22 @@ struct SimsNeedsWidget: View {
                 .shadow(color: .black.opacity(0.45), radius: 4, y: 2)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Mood \(viewModel.simsMoodState.rawValue)")
+            .accessibilityLabel("\(VelvetPackStore.text("text.hud.mood", "Mood")) \(viewModel.simsMoodState.rawValue)")
 
             if expanded {
                 VStack(alignment: .leading, spacing: 7) {
-                    needRow("Energy", value: viewModel.energy, icon: "bolt.fill")
-                    needRow("Mood", value: viewModel.mood, icon: "face.smiling.fill")
-                    needRow("Social", value: viewModel.socialNeed, icon: "person.2.fill")
-                    needRow("Hunger", value: viewModel.hungerNeed, icon: "fork.knife")
+                    if VelvetPackStore.flag("hud.needs.energy", true) {
+                        needRow(VelvetPackStore.text("text.hud.need.energy", "Energy"), value: viewModel.energy, icon: VelvetPackStore.text("text.hud.icon.need.energy", "bolt.fill"))
+                    }
+                    if VelvetPackStore.flag("hud.needs.mood", true) {
+                        needRow(VelvetPackStore.text("text.hud.need.mood", "Mood"), value: viewModel.mood, icon: VelvetPackStore.text("text.hud.icon.need.mood", "face.smiling.fill"))
+                    }
+                    if VelvetPackStore.flag("hud.needs.social", true) {
+                        needRow(VelvetPackStore.text("text.hud.need.social", "Social"), value: viewModel.socialNeed, icon: VelvetPackStore.text("text.hud.icon.need.social", "person.2.fill"))
+                    }
+                    if VelvetPackStore.flag("hud.needs.hunger", true) {
+                        needRow(VelvetPackStore.text("text.hud.need.hunger", "Hunger"), value: viewModel.hungerNeed, icon: VelvetPackStore.text("text.hud.icon.need.hunger", "fork.knife"))
+                    }
 
                     Divider()
                         .background(Color.white.opacity(0.12))
@@ -64,7 +73,7 @@ struct SimsNeedsWidget: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(10)
-                .frame(width: 192)
+                .frame(width: CGFloat(VelvetPackStore.number("hud.needsPanelWidth", 192)))
                 .background(HUDTheme.panelFill)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(
@@ -74,15 +83,17 @@ struct SimsNeedsWidget: View {
                 .shadow(color: .black.opacity(0.55), radius: 8, y: 3)
             }
         }
+        }
     }
 
+    @MainActor
     private func needRow(_ label: String, value: Int, icon: String) -> some View {
         let clamped = min(100, max(0, value))
-        let barColor: Color = clamped >= 60
-            ? Color(red: 0.30, green: 0.84, blue: 0.50)
-            : clamped >= 30
+        let barColor: Color = Double(clamped) >= VelvetPackStore.number("hud.needsGoodThreshold", 60)
+            ? HUDTheme.uiColor("hud.needsGood", [0.30, 0.84, 0.50])
+            : Double(clamped) >= VelvetPackStore.number("hud.needsWarnThreshold", 30)
                 ? HUDTheme.gold
-                : Color(red: 0.94, green: 0.32, blue: 0.36)
+                : HUDTheme.uiColor("hud.needsLow", [0.94, 0.32, 0.36])
 
         return HStack(spacing: 6) {
             Image(systemName: icon)
@@ -102,7 +113,7 @@ struct SimsNeedsWidget: View {
                         .frame(width: geo.size.width * CGFloat(clamped) / 100.0)
                 }
             }
-            .frame(height: 6)
+            .frame(height: CGFloat(VelvetPackStore.number("hud.needsBarHeight", 6)))
             Text("\(clamped)")
                 .font(.system(size: 10, weight: .bold, design: .rounded)
                     .monospacedDigit())
@@ -119,18 +130,23 @@ struct SimsNPCQuickBar: View {
     var onOpenChat: () -> Void
 
     var body: some View {
-        if viewModel.hasCloseNPC && !viewModel.isDriving {
+        if VelvetPackStore.flag("hud.showQuickBar", true),
+           viewModel.hasCloseNPC && !viewModel.isDriving {
             VStack(alignment: .trailing, spacing: 6) {
                 if expanded {
                     HStack(spacing: 6) {
-                        quickButton(title: "Chat", symbol: "bubble.left.fill", accent: HUDTheme.gold) {
+                        if VelvetPackStore.flag("hud.quick.chat", true) {
+                        quickButton(title: VelvetPackStore.text("text.hud.quick.chat", "Chat"), symbol: VelvetPackStore.text("text.hud.icon.quick.chat", "bubble.left.fill"), accent: HUDTheme.gold) {
                             expanded = false
                             onOpenChat()
                         }
-                        ForEach(SimsQuickSocialAction.allCases) { action in
+                        }
+                        ForEach(SimsQuickSocialAction.allCases.filter {
+                            VelvetPackStore.flag("hud.quick.\($0.rawValue)", true)
+                        }) { action in
                             quickButton(
-                                title: action.title,
-                                symbol: action.symbol,
+                                title: VelvetPackStore.text("text.hud.quick.\(action.rawValue)", action.title),
+                                symbol: VelvetPackStore.text("text.hud.icon.quick.\(action.rawValue)", action.symbol),
                                 accent: action == .flirt ? HUDTheme.rose : HUDTheme.gold
                             ) {
                                 viewModel.performQuickSocial(action)
@@ -149,7 +165,7 @@ struct SimsNPCQuickBar: View {
                 }
 
                 Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
+                    withAnimation(.easeOut(duration: VelvetPackStore.number("hud.quickAnimationDuration", 0.16))) {
                         expanded.toggle()
                     }
                 } label: {
@@ -158,14 +174,14 @@ struct SimsNPCQuickBar: View {
                             .fill(HUDTheme.rose)
                             .frame(width: 7, height: 7)
                         Text(expanded
-                             ? "Close \(viewModel.nearestNPCName)"
-                             : "Interact: \(viewModel.nearestNPCName)")
+                             ? "\(VelvetPackStore.text("text.hud.quick.close", "Close")) \(viewModel.nearestNPCName)"
+                             : "\(VelvetPackStore.text("text.hud.quick.interact", "Interact")): \(viewModel.nearestNPCName)")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                     }
                     .padding(.horizontal, 12)
-                    .frame(height: 36)
+                    .frame(height: CGFloat(VelvetPackStore.number("hud.quickButtonHeight", 36)))
                     .background(HUDTheme.panelFill)
                     .clipShape(RoundedRectangle(cornerRadius: 9))
                     .overlay(
@@ -179,6 +195,7 @@ struct SimsNPCQuickBar: View {
         }
     }
 
+    @MainActor
     private func quickButton(
         title: String,
         symbol: String,
@@ -195,7 +212,7 @@ struct SimsNPCQuickBar: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
             }
-            .frame(minWidth: 52, minHeight: 42)
+            .frame(minWidth: CGFloat(VelvetPackStore.number("hud.quickActionMinWidth", 52)), minHeight: CGFloat(VelvetPackStore.number("hud.quickActionMinHeight", 42)))
             .padding(.horizontal, 4)
             .background(HUDTheme.surfaceFill)
             .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -215,17 +232,17 @@ struct ApartmentDecorSheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("THE RESIDENCE")
+                            Text(VelvetPackStore.text("text.decor.eyebrow", "THE RESIDENCE"))
                                 .font(.system(size: 11, weight: .heavy, design: .rounded))
                                 .tracking(1.2)
                                 .foregroundStyle(HUDTheme.gold)
-                            Text("Build & Buy Studio")
+                            Text(VelvetPackStore.text("text.decor.title", "Build & Buy Studio"))
                                 .font(.title2.weight(.bold))
                                 .foregroundStyle(.white)
                         }
                         Spacer()
                         HStack(spacing: 5) {
-                            Image(systemName: "dollarsign.circle.fill")
+                            Image(systemName: VelvetPackStore.text("text.hud.icon.coins", "dollarsign.circle.fill"))
                                 .foregroundStyle(HUDTheme.gold)
                             Text("\(viewModel.coins)")
                                 .font(.headline.monospacedDigit())
@@ -237,21 +254,26 @@ struct ApartmentDecorSheet: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
 
-                    Text("Buy and place luxury furniture directly into your apartment. Items stay saved across visits.")
+                    Text(VelvetPackStore.text("text.decor.intro", "Buy and place luxury furniture directly into your apartment. Items stay saved across visits."))
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.72))
 
-                    ForEach(ApartmentDecorCatalog.all) { item in
+                    ForEach(ApartmentDecorCatalog.all.filter {
+                        VelvetPackStore.flag("decor.\($0.id).visible", true)
+                    }) { item in
                         let owned = viewModel.ownedDecorIDs.contains(item.id)
                         let placed = viewModel.placedDecorIDs.contains(item.id)
+                        let itemPrice = VelvetPackStore.price(
+                            "decor.\(item.id).price",
+                            VelvetPackStore.price(item.id, item.price))
 
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
-                                    Text(item.name)
+                                    Text(VelvetPackStore.text("text.decor.\(item.id).name", item.name))
                                         .font(.subheadline.weight(.bold))
                                         .foregroundStyle(.white)
-                                    Text(item.category.uppercased())
+                                    Text(VelvetPackStore.text("text.decor.\(item.id).category", item.category).uppercased())
                                         .font(.system(size: 9, weight: .heavy, design: .rounded))
                                         .foregroundStyle(HUDTheme.gold)
                                         .padding(.horizontal, 5)
@@ -259,24 +281,24 @@ struct ApartmentDecorSheet: View {
                                         .background(HUDTheme.gold.opacity(0.14))
                                         .clipShape(RoundedRectangle(cornerRadius: 4))
                                 }
-                                Text(item.detail)
+                                Text(VelvetPackStore.text("text.decor.\(item.id).detail", item.detail))
                                     .font(.caption)
-                                    .foregroundStyle(.white.opacity(0.7))
+                                    .foregroundStyle(.white.opacity(VelvetPackStore.number("decor.detailOpacity", 0.7)))
                             }
                             Spacer()
                             if owned {
-                                Button(placed ? "Store" : "Place") {
+                                Button(placed ? VelvetPackStore.text("text.decor.store", "Store") : VelvetPackStore.text("text.decor.place", "Place")) {
                                     viewModel.toggleApartmentDecor(item)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(placed ? Color.gray : HUDTheme.gold)
                             } else {
-                                Button("Buy \(item.price)") {
+                                Button("\(VelvetPackStore.text("text.decor.buy", "Buy")) \(itemPrice)") {
                                     viewModel.buyAndPlaceApartmentDecor(item)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(HUDTheme.rose)
-                                .disabled(viewModel.coins < item.price)
+                                .disabled(viewModel.coins < itemPrice)
                             }
                         }
                         .padding(12)
@@ -292,13 +314,13 @@ struct ApartmentDecorSheet: View {
             }
             .background(
                 LinearGradient(
-                    colors: [Color(red: 0.05, green: 0.04, blue: 0.09),
-                             Color(red: 0.12, green: 0.05, blue: 0.14)],
+                    colors: [HUDTheme.uiColor("decor.sheetGradientTop", [0.05, 0.04, 0.09]),
+                             HUDTheme.uiColor("decor.sheetGradientBottom", [0.12, 0.05, 0.14])],
                     startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea())
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button(VelvetPackStore.text("text.common.done", "Done")) { dismiss() }
                         .foregroundStyle(HUDTheme.gold)
                 }
             }
@@ -316,7 +338,7 @@ struct SimsEmotionPopupView: View {
     var body: some View {
         ZStack {
             // Subtle floating accent emojis bursting outward.
-            ForEach(0..<4, id: \.self) { index in
+            ForEach(0..<max(0, Int(VelvetPackStore.number("hud.emotionBurstCount", 4))), id: \.self) { index in
                 let angle = Double(index) * 90.0 + 45.0
                 let rad = angle * .pi / 180.0
                 Text(banner.mood.emoji)
@@ -327,12 +349,12 @@ struct SimsEmotionPopupView: View {
                     )
                     .opacity(appeared ? 0 : 0.95)
                     .scaleEffect(appeared ? 1.25 : 0.4)
-                    .animation(.easeOut(duration: 0.9), value: appeared)
+                    .animation(.easeOut(duration: VelvetPackStore.number("hud.emotionBurstDuration", 0.9)), value: appeared)
             }
 
             HStack(spacing: 12) {
                 Text(banner.mood.emoji)
-                    .font(.system(size: 32))
+                    .font(.system(size: CGFloat(VelvetPackStore.number("hud.emotionEmojiSize", 32))))
                     .scaleEffect(appeared ? 1.0 : 0.35)
                     .animation(
                         .spring(response: 0.38, dampingFraction: 0.52),
@@ -390,7 +412,7 @@ struct NPCSpeechBubbleView: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Color.white.opacity(0.65))
                     Spacer(minLength: 8)
-                    Text("TAP TO CHAT")
+                    Text(VelvetPackStore.text("text.hud.tapToChat", "TAP TO CHAT"))
                         .font(.system(size: 9, weight: .heavy, design: .rounded))
                         .foregroundStyle(Color.white.opacity(0.5))
                 }
@@ -402,7 +424,7 @@ struct NPCSpeechBubbleView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .frame(maxWidth: 360, alignment: .leading)
+            .frame(maxWidth: CGFloat(VelvetPackStore.number("hud.speechBubbleMaxWidth", 360)), alignment: .leading)
             .background(HUDTheme.panelFill)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(

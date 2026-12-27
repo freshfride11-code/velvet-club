@@ -89,15 +89,40 @@ final class CityAudio: @unchecked Sendable {
 
     var isMuted: Bool { muted }
 
+    // Remote audio tuning. Every default is the shipped
+    // value, so no pack means the same mix.
+    private func num(_ key: String, _ def: Double) -> Float {
+        Float(VelvetPackStore.number(key, def))
+    }
+    private func flag(_ key: String, _ def: Bool) -> Bool {
+        VelvetPackStore.flag(key, def)
+    }
+    private var masterVolume: Float {
+        num("audio.masterVolume", 1)
+    }
+    private var musicVolume: Float {
+        num("audio.musicVolume", 1)
+    }
+    private var ambientVolume: Float {
+        num("audio.ambientVolume", 1)
+    }
+    private var sfxVolume: Float {
+        num("audio.sfxVolume", 1)
+    }
+    private var audioEnabled: Bool {
+        flag("audio.enabled", true)
+    }
+
     init() {
         muted = UserDefaults.standard.bool(forKey: Self.muteKey)
+            || VelvetPackStore.flag("audio.startMuted", false)
         configureSession()
         loadPlayers()
         startLoops()
         observeSessionAndLifecycle()
-        nextAmbientHonkAt = 2.4
-        nextCheerAt = 6.0
-        nextJetAt = 12.0
+        nextAmbientHonkAt = VelvetPackStore.number("audio.firstAmbientHonkDelay", 2.4)
+        nextCheerAt = VelvetPackStore.number("audio.firstCheerDelay", 6.0)
+        nextJetAt = VelvetPackStore.number("audio.firstJetDelay", 12.0)
     }
 
     // MARK: - Session
@@ -252,7 +277,7 @@ final class CityAudio: @unchecked Sendable {
     func update(venue: Venue, daylight: Float,
                 playerPosition: SIMD3<Float>, elapsed: Float,
                 walkSpeed: Float = 0, driving: Bool = false) {
-        let dt = Self.clamp(elapsed, 0, 0.1)
+        let dt = Self.clamp(elapsed, 0, num("audio.maxFrameElapsed", 0.1))
         clock += TimeInterval(dt)
 
         let day = Self.clamp(daylight, 0, 1)
@@ -279,80 +304,80 @@ final class CityAudio: @unchecked Sendable {
 
         switch venue {
         case .street:
-            cityBase = 0.50
+            cityBase = num("audio.venue.street.cityBase", 0.50)
             let dx = playerPosition.x - Self.clubDoor.x
             let dz = playerPosition.z - Self.clubDoor.y
             let distance = sqrt(dx * dx + dz * dz)
-            let reach = Self.clamp(1 - distance / 16, 0, 1)
-            clubTarget = 0.46 * reach * reach
+            let reach = Self.clamp(1 - distance / num("audio.clubDoorReach", 16), 0, 1)
+            clubTarget = num("audio.venue.street.club", 0.46) * reach * reach
 
-            let diningW = Self.proximity(here, Self.diningCentre, 78)
-            let plazaW = Self.proximity(here, Self.plazaCentre, 62)
-            let fountainW = Self.proximity(here, Self.plazaCentre, 24)
-            let stadiumW = Self.proximity(here, Self.stadiumCentre, 88)
+            let diningW = Self.proximity(here, Self.diningCentre, num("audio.radius.dining", 78))
+            let plazaW = Self.proximity(here, Self.plazaCentre, num("audio.radius.plaza", 62))
+            let fountainW = Self.proximity(here, Self.plazaCentre, num("audio.radius.fountain", 24))
+            let stadiumW = Self.proximity(here, Self.stadiumCentre, num("audio.radius.stadium", 88))
             let boulevardW = max(
-                Self.proximity(here, Self.boulevardCentre, 70),
-                Self.proximity(here, Self.motorCentre, 72))
-            let beachW = Self.clamp((playerPosition.z - 135) / 42, 0, 1)
-            let canalDist = abs(playerPosition.z - 103)
-            let canalW = Self.clamp(1 - canalDist / 34, 0, 1) * 0.55
+                Self.proximity(here, Self.boulevardCentre, num("audio.radius.boulevard", 70)),
+                Self.proximity(here, Self.motorCentre, num("audio.radius.motor", 72)))
+            let beachW = Self.clamp((playerPosition.z - num("audio.beachStartZ", 135)) / num("audio.beachFadeDistance", 42), 0, 1)
+            let canalDist = abs(playerPosition.z - num("audio.canalZ", 103))
+            let canalW = Self.clamp(1 - canalDist / num("audio.canalFadeDistance", 34), 0, 1) * num("audio.canalWeight", 0.55)
             let oceanW = max(beachW, canalW)
 
-            murmurTarget = 0.16 + 0.10 * max(diningW, plazaW)
-            diningTarget = 0.28 * diningW
-            plazaTarget = 0.26 * plazaW
-            stadiumTarget = 0.30 * stadiumW
-            boulevardTarget = 0.24 * boulevardW
-            oceanTarget = 0.46 * oceanW
-            fountainTarget = 0.36 * fountainW
-            birdsTarget = (0.14 + 0.20 * max(plazaW, oceanW)) * (0.35 + 0.65 * dayMix)
+            murmurTarget = num("audio.venue.street.murmurBase", 0.16) + num("audio.venue.street.murmurBoost", 0.10) * max(diningW, plazaW)
+            diningTarget = num("audio.venue.street.dining", 0.28) * diningW
+            plazaTarget = num("audio.venue.street.plaza", 0.26) * plazaW
+            stadiumTarget = num("audio.venue.street.stadium", 0.30) * stadiumW
+            boulevardTarget = num("audio.venue.street.boulevard", 0.24) * boulevardW
+            oceanTarget = num("audio.venue.street.ocean", 0.46) * oceanW
+            fountainTarget = num("audio.venue.street.fountain", 0.36) * fountainW
+            birdsTarget = (num("audio.venue.street.birdsBase", 0.14) + num("audio.venue.street.birdsBoost", 0.20) * max(plazaW, oceanW)) * (num("audio.birdsNightScale", 0.35) + num("audio.birdsDayScale", 0.65) * dayMix)
             // Overhead helicopter rotor swell synced with patrol loop (~26s period)
-            let heliWave = Float(0.5 + 0.5 * sin(clock * 0.24))
-            heliTarget = 0.14 * heliWave * heliWave
+            let heliWave = Float(0.5 + 0.5 * sin(clock * VelvetPackStore.number("audio.heliWaveRate", 0.24)))
+            heliTarget = num("audio.venue.street.heli", 0.14) * heliWave * heliWave
 
             if district == .motorRow || district == .boulevard {
-                boulevardTarget = max(boulevardTarget, 0.18)
+                boulevardTarget = max(boulevardTarget, num("audio.venue.street.boulevardFloor", 0.18))
             }
             if driving {
-                boulevardTarget = min(0.34, boulevardTarget + 0.08)
-                murmurTarget *= 0.55
-                engineTarget = 0.28
+                boulevardTarget = min(num("audio.driving.boulevardCap", 0.34), boulevardTarget + num("audio.driving.boulevardBoost", 0.08))
+                murmurTarget *= num("audio.driving.murmurScale", 0.55)
+                engineTarget = num("audio.driving.engine", 0.28)
             }
         case .rooftop:
-            cityBase = 0.34
-            clubTarget = 0.05
-            murmurTarget = 0.06
-            birdsTarget = 0.12 * (0.4 + 0.6 * dayMix)
-            heliTarget = 0.12 * Float(0.5 + 0.5 * sin(clock * 0.24))
+            cityBase = num("audio.venue.rooftop.cityBase", 0.34)
+            clubTarget = num("audio.venue.rooftop.club", 0.05)
+            murmurTarget = num("audio.venue.rooftop.murmur", 0.06)
+            birdsTarget = num("audio.venue.rooftop.birds", 0.12) * (num("audio.rooftopBirdsNightScale", 0.4) + num("audio.rooftopBirdsDayScale", 0.6) * dayMix)
+            heliTarget = num("audio.venue.rooftop.heli", 0.12) * Float(0.5 + 0.5 * sin(clock * VelvetPackStore.number("audio.heliWaveRate", 0.24)))
         case .club:
-            cityBase = 0.04
-            clubTarget = 0.55
+            cityBase = num("audio.venue.club.cityBase", 0.04)
+            clubTarget = num("audio.venue.club.club", 0.55)
         case .boutique, .apartment, .dealership, .museum, .spa:
-            cityBase = 0.08
+            cityBase = num("audio.venue.quietInterior.cityBase", 0.08)
             clubTarget = 0
         case .mall, .hotel, .gym:
-            cityBase = 0.08
-            murmurTarget = 0.22
+            cityBase = num("audio.venue.socialInterior.cityBase", 0.08)
+            murmurTarget = num("audio.venue.socialInterior.murmur", 0.22)
         case .cafe, .bistro, .burger:
-            cityBase = 0.08
-            diningTarget = 0.26
-            murmurTarget = 0.14
+            cityBase = num("audio.venue.dining.cityBase", 0.08)
+            diningTarget = num("audio.venue.dining.dining", 0.26)
+            murmurTarget = num("audio.venue.dining.murmur", 0.14)
         case .cinema, .casino:
-            cityBase = 0.04
-            clubTarget = 0.12
-            murmurTarget = 0.16
+            cityBase = num("audio.venue.nightlife.cityBase", 0.04)
+            clubTarget = num("audio.venue.nightlife.club", 0.12)
+            murmurTarget = num("audio.venue.nightlife.murmur", 0.16)
         case .arena:
-            cityBase = 0.06
-            stadiumTarget = 0.34
-            clubTarget = 0.22
+            cityBase = num("audio.venue.arena.cityBase", 0.06)
+            stadiumTarget = num("audio.venue.arena.stadium", 0.34)
+            clubTarget = num("audio.venue.arena.club", 0.22)
         case .chapel:
-            cityBase = 0.07
+            cityBase = num("audio.venue.chapel.cityBase", 0.07)
             clubTarget = 0
         }
 
         // Ease toward targets over about 1.2 s, so walking
         // through a door or across a district sounds continuous.
-        let blend = 1 - exp(-dt * 2.1)
+        let blend = 1 - exp(-dt * num("audio.crossfadeRate", 2.1))
         dayVolume += (cityBase * dayMix - dayVolume) * blend
         nightVolume += (cityBase * nightMix - nightVolume) * blend
         clubVolume += (clubTarget - clubVolume) * blend
@@ -367,7 +392,7 @@ final class CityAudio: @unchecked Sendable {
         fountainVolume += (fountainTarget - fountainVolume) * blend
         engineVolume += (engineTarget - engineVolume) * blend
         if let engine = enginePlayer {
-            engine.rate = driving ? Self.clamp(0.95 + walkSpeed * 0.03, 0.95, 1.38) : 0.95
+            engine.rate = driving ? Self.clamp(num("audio.engineRateBase", 0.95) + walkSpeed * num("audio.engineRatePerSpeed", 0.03), num("audio.engineRateMin", 0.95), num("audio.engineRateMax", 1.38)) : num("audio.engineRateBase", 0.95)
         }
         applyLoopVolumes()
 
@@ -385,14 +410,17 @@ final class CityAudio: @unchecked Sendable {
     /// Throttled so overlapping cars never spam.
     func honk(volume: Float, pan: Float = 0, distance: Float = 4,
               urgent: Bool = false) {
-        guard !muted, !backgrounded else { return }
+        guard audioEnabled, !muted, !backgrounded else { return }
         let now = clock
-        let far = !urgent && (distance > 18 || volume < 0.28)
-        let gap: TimeInterval = urgent ? 0.28 : (far ? 1.1 : 0.55)
+        let far = !urgent && (distance > num("audio.honkFarDistance", 18) || volume < num("audio.honkFarVolume", 0.28))
+        let gap: TimeInterval = urgent
+            ? VelvetPackStore.number("audio.honkUrgentGap", 0.28)
+            : (far ? VelvetPackStore.number("audio.honkFarGap", 1.1)
+                   : VelvetPackStore.number("audio.honkGap", 0.55))
         guard now - lastHonkAt >= gap else { return }
         lastHonkAt = now
         let pool = far ? honkFarPool : honkNearPool
-        fire(pool: pool, volume: volume, pan: pan)
+        fire(pool: pool, volume: volume * num("audio.honkVolume", 1), pan: pan)
     }
 
     /// Car whooshing past. Throttled to one every 0.7 s.
@@ -400,13 +428,13 @@ final class CityAudio: @unchecked Sendable {
     /// reads as air, not just a quieter copy.
     /// - pan: -1 = fully left, 1 = fully right.
     func carPass(volume: Float, pan: Float = 0, distance: Float = 4) {
-        guard !muted, !backgrounded else { return }
+        guard audioEnabled, !muted, !backgrounded else { return }
         let now = clock
-        guard now - lastPassAt >= 0.7 else { return }
+        guard now - lastPassAt >= VelvetPackStore.number("audio.carPassGap", 0.7) else { return }
         lastPassAt = now
-        let far = distance > 10
+        let far = distance > num("audio.carPassFarDistance", 10)
         fire(pool: far ? passFarPool : passNearPool,
-             volume: volume, pan: pan)
+             volume: volume * num("audio.carPassVolume", 1), pan: pan)
     }
 
     /// Stop every loop and one-shot (app backgrounding).
@@ -428,53 +456,69 @@ final class CityAudio: @unchecked Sendable {
                                        district: CityDistrict,
                                        playerPosition: SIMD3<Float>) {
         guard venue == .street || venue == .rooftop else { return }
-        if clock >= nextJetAt {
-            nextJetAt = clock + TimeInterval.random(in: 22.0...34.0)
-            let pan = Float.random(in: -0.45...0.45)
-            fire(pool: jetPool, volume: 0.22, pan: pan)
+        if flag("audio.ambientJets", true), clock >= nextJetAt {
+            nextJetAt = clock + TimeInterval.random(
+                in: VelvetPackStore.number("audio.jetIntervalMin", 22.0)...VelvetPackStore.number("audio.jetIntervalMax", 34.0))
+            let pan = Float.random(in: -num("audio.jetPanRange", 0.45)...num("audio.jetPanRange", 0.45))
+            fire(pool: jetPool, volume: num("audio.jetVolume", 0.22), pan: pan)
         }
         guard venue == .street else { return }
-        if clock >= nextAmbientHonkAt {
+        if flag("audio.ambientHonks", true), clock >= nextAmbientHonkAt {
             let boulevard = district == .boulevard
                 || district == .motorRow
                 || district == .northRing
                 || district == .southRing
             let wait = boulevard
-                ? TimeInterval.random(in: 4.2...8.5)
-                : TimeInterval.random(in: 7.0...13.5)
+                ? TimeInterval.random(in: VelvetPackStore.number("audio.ambientHonkBoulevardMin", 4.2)...VelvetPackStore.number("audio.ambientHonkBoulevardMax", 8.5))
+                : TimeInterval.random(in: VelvetPackStore.number("audio.ambientHonkMin", 7.0)...VelvetPackStore.number("audio.ambientHonkMax", 13.5))
             nextAmbientHonkAt = clock + wait
-            let pan = Float.random(in: -0.85...0.85)
-            let close = boulevard && Float.random(in: 0...1) < 0.28
+            let pan = Float.random(in: -num("audio.ambientHonkPanRange", 0.85)...num("audio.ambientHonkPanRange", 0.85))
+            let close = boulevard && Float.random(in: 0...1) < num("audio.ambientHonkCloseChance", 0.28)
             if close {
-                honk(volume: Float.random(in: 0.22...0.38),
-                     pan: pan, distance: 14)
+                honk(volume: Float.random(in: num("audio.ambientHonkCloseVolumeMin", 0.22)...num("audio.ambientHonkCloseVolumeMax", 0.38)),
+                     pan: pan, distance: num("audio.ambientHonkCloseDistance", 14))
             } else {
-                honk(volume: Float.random(in: 0.12...0.24),
-                     pan: pan, distance: 28)
+                honk(volume: Float.random(in: num("audio.ambientHonkFarVolumeMin", 0.12)...num("audio.ambientHonkFarVolumeMax", 0.24)),
+                     pan: pan, distance: num("audio.ambientHonkFarDistance", 28))
             }
         }
-        if district == .stadium, clock >= nextCheerAt {
-            nextCheerAt = clock + TimeInterval.random(in: 8.0...15.0)
-            let dx = playerPosition.x - 206
-            let pan = Self.clamp(dx / 40, -0.7, 0.7)
+        if flag("audio.ambientCheers", true),
+           district == .stadium, clock >= nextCheerAt {
+            nextCheerAt = clock + TimeInterval.random(
+                in: VelvetPackStore.number("audio.cheerIntervalMin", 8.0)...VelvetPackStore.number("audio.cheerIntervalMax", 15.0))
+            let dx = playerPosition.x - num("audio.stadiumX", 206)
+            let pan = Self.clamp(dx / num("audio.cheerPanDistance", 40),
+                                 -num("audio.cheerPanRange", 0.7),
+                                 num("audio.cheerPanRange", 0.7))
             fire(pool: cheerPool,
-                 volume: Float.random(in: 0.16...0.28),
+                 volume: Float.random(in: num("audio.cheerVolumeMin", 0.16)...num("audio.cheerVolumeMax", 0.28)),
                  pan: pan)
         } else if district != .stadium {
-            nextCheerAt = max(nextCheerAt, clock + 4)
+            nextCheerAt = max(nextCheerAt,
+                              clock + VelvetPackStore.number("audio.cheerRearmDelay", 4))
         }
     }
 
     private func scheduleFootsteps(venue: Venue, walkSpeed: Float,
                                    driving: Bool) {
-        guard venue == .street, !driving, walkSpeed > 0.45 else { return }
-        let interval = TimeInterval(Self.clamp(1.55 / walkSpeed, 0.34, 0.62))
+        guard flag("audio.footsteps", true),
+              venue == .street, !driving,
+              walkSpeed > num("audio.footstepMinSpeed", 0.45) else { return }
+        let interval = TimeInterval(Self.clamp(
+            num("audio.footstepStride", 1.55) / walkSpeed,
+            num("audio.footstepIntervalMin", 0.34),
+            num("audio.footstepIntervalMax", 0.62)))
         guard clock - lastFootAt >= interval else { return }
         lastFootAt = clock
         footToggle.toggle()
-        let volume = Self.clamp(0.07 + walkSpeed * 0.018, 0.07, 0.14)
+        let volume = Self.clamp(
+            num("audio.footstepVolumeBase", 0.07)
+                + walkSpeed * num("audio.footstepVolumePerSpeed", 0.018),
+            num("audio.footstepVolumeMin", 0.07),
+            num("audio.footstepVolumeMax", 0.14))
         fire(pool: footPool, volume: volume,
-             pan: footToggle ? 0.08 : -0.08)
+             pan: footToggle ? num("audio.footstepPan", 0.08)
+                             : -num("audio.footstepPan", 0.08))
     }
 
     // MARK: - Loading
@@ -486,26 +530,26 @@ final class CityAudio: @unchecked Sendable {
     }
 
     private func loadPlayers() {
-        dayPlayer = Self.loopPlayer(named: "city-day")
-        nightPlayer = Self.loopPlayer(named: "city-night")
-        clubPlayer = Self.loopPlayer(named: "club-muffled")
-        murmurPlayer = Self.loopPlayer(named: "street-murmur")
-        diningPlayer = Self.loopPlayer(named: "dining-patio")
-        plazaPlayer = Self.loopPlayer(named: "plaza-air")
-        stadiumPlayer = Self.loopPlayer(named: "stadium-crowd")
-        boulevardPlayer = Self.loopPlayer(named: "boulevard-flow")
-        oceanPlayer = Self.loopPlayer(named: "ocean-waves")
-        heliPlayer = Self.loopPlayer(named: "heli-rotor")
-        birdsPlayer = Self.loopPlayer(named: "birds-ambient")
-        fountainPlayer = Self.loopPlayer(named: "fountain-water")
-        enginePlayer = Self.loopPlayer(named: "car-engine-loop", enableRate: true)
-        honkNearPool = Self.pool(names: ["car-honk", "car-honk-b"], copies: 2)
-        honkFarPool = Self.pool(names: ["car-honk-far"], copies: 3)
-        passNearPool = Self.pool(names: ["car-pass"], copies: 2)
-        passFarPool = Self.pool(names: ["car-pass-far"], copies: 2)
-        footPool = Self.pool(names: ["footstep", "footstep-b"], copies: 2)
-        cheerPool = Self.pool(names: ["stadium-cheer"], copies: 2)
-        jetPool = Self.pool(names: ["jet-flyover"], copies: 2)
+        dayPlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.cityDay", "city-day"))
+        nightPlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.cityNight", "city-night"))
+        clubPlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.clubMuffled", "club-muffled"))
+        murmurPlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.streetMurmur", "street-murmur"))
+        diningPlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.diningPatio", "dining-patio"))
+        plazaPlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.plazaAir", "plaza-air"))
+        stadiumPlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.stadiumCrowd", "stadium-crowd"))
+        boulevardPlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.boulevardFlow", "boulevard-flow"))
+        oceanPlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.oceanWaves", "ocean-waves"))
+        heliPlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.heliRotor", "heli-rotor"))
+        birdsPlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.birdsAmbient", "birds-ambient"))
+        fountainPlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.fountainWater", "fountain-water"))
+        enginePlayer = Self.loopPlayer(named: VelvetPackStore.text("audio.track.carEngine", "car-engine-loop"), enableRate: true)
+        honkNearPool = Self.pool(names: VelvetPackStore.list("audio.pool.honkNear", ["car-honk", "car-honk-b"]), copies: max(1, Int(VelvetPackStore.number("audio.pool.honkNearCopies", 2))))
+        honkFarPool = Self.pool(names: VelvetPackStore.list("audio.pool.honkFar", ["car-honk-far"]), copies: max(1, Int(VelvetPackStore.number("audio.pool.honkFarCopies", 3))))
+        passNearPool = Self.pool(names: VelvetPackStore.list("audio.pool.carPassNear", ["car-pass"]), copies: max(1, Int(VelvetPackStore.number("audio.pool.carPassNearCopies", 2))))
+        passFarPool = Self.pool(names: VelvetPackStore.list("audio.pool.carPassFar", ["car-pass-far"]), copies: max(1, Int(VelvetPackStore.number("audio.pool.carPassFarCopies", 2))))
+        footPool = Self.pool(names: VelvetPackStore.list("audio.pool.footstep", ["footstep", "footstep-b"]), copies: max(1, Int(VelvetPackStore.number("audio.pool.footstepCopies", 2))))
+        cheerPool = Self.pool(names: VelvetPackStore.list("audio.pool.stadiumCheer", ["stadium-cheer"]), copies: max(1, Int(VelvetPackStore.number("audio.pool.stadiumCheerCopies", 2))))
+        jetPool = Self.pool(names: VelvetPackStore.list("audio.pool.jetFlyover", ["jet-flyover"]), copies: max(1, Int(VelvetPackStore.number("audio.pool.jetFlyoverCopies", 2))))
     }
 
     private func startLoops() {
@@ -522,20 +566,22 @@ final class CityAudio: @unchecked Sendable {
     }
 
     private func applyLoopVolumes() {
-        let gain: Float = muted || backgrounded ? 0 : 1
-        dayPlayer?.volume = dayVolume * gain
-        nightPlayer?.volume = nightVolume * gain
-        clubPlayer?.volume = clubVolume * gain
-        murmurPlayer?.volume = murmurVolume * gain
-        diningPlayer?.volume = diningVolume * gain
-        plazaPlayer?.volume = plazaVolume * gain
-        stadiumPlayer?.volume = stadiumVolume * gain
-        boulevardPlayer?.volume = boulevardVolume * gain
-        oceanPlayer?.volume = oceanVolume * gain
-        heliPlayer?.volume = heliVolume * gain
-        birdsPlayer?.volume = birdsVolume * gain
-        fountainPlayer?.volume = fountainVolume * gain
-        enginePlayer?.volume = engineVolume * gain
+        let gain: Float = muted || backgrounded || !audioEnabled
+            ? 0 : masterVolume
+        let ambient = gain * ambientVolume
+        dayPlayer?.volume = dayVolume * ambient * num("audio.volume.day", 1)
+        nightPlayer?.volume = nightVolume * ambient * num("audio.volume.night", 1)
+        clubPlayer?.volume = clubVolume * gain * musicVolume * num("audio.volume.club", 1)
+        murmurPlayer?.volume = murmurVolume * ambient * num("audio.volume.murmur", 1)
+        diningPlayer?.volume = diningVolume * ambient * num("audio.volume.dining", 1)
+        plazaPlayer?.volume = plazaVolume * ambient * num("audio.volume.plaza", 1)
+        stadiumPlayer?.volume = stadiumVolume * ambient * num("audio.volume.stadium", 1)
+        boulevardPlayer?.volume = boulevardVolume * ambient * num("audio.volume.boulevard", 1)
+        oceanPlayer?.volume = oceanVolume * ambient * num("audio.volume.ocean", 1)
+        heliPlayer?.volume = heliVolume * ambient * num("audio.volume.heli", 1)
+        birdsPlayer?.volume = birdsVolume * ambient * num("audio.volume.birds", 1)
+        fountainPlayer?.volume = fountainVolume * ambient * num("audio.volume.fountain", 1)
+        enginePlayer?.volume = engineVolume * gain * num("audio.volume.engine", 1)
     }
 
     enum GameSFX: String, CaseIterable, Sendable {
@@ -560,12 +606,22 @@ final class CityAudio: @unchecked Sendable {
     private var sfxPools: [GameSFX: [AVAudioPlayer]] = [:]
 
     func playSFX(_ sfx: GameSFX, volume: Float = 0.72) {
-        guard !muted, !backgrounded else { return }
+        guard audioEnabled, !muted, !backgrounded,
+              flag("audio.sfx.\(sfx.rawValue).enabled", true)
+        else { return }
         if sfxPools[sfx] == nil {
-            sfxPools[sfx] = Self.pool(names: [sfx.rawValue], copies: 2)
+            let track = VelvetPackStore.text(
+                "audio.track.\(sfx.rawValue)", sfx.rawValue)
+            sfxPools[sfx] = Self.pool(
+                names: VelvetPackStore.list(
+                    "audio.pool.\(sfx.rawValue)", [track]),
+                copies: max(1, Int(VelvetPackStore.number("audio.sfxCopies", 2))))
         }
         guard let pool = sfxPools[sfx], !pool.isEmpty else { return }
-        fire(pool: pool, volume: volume, pan: 0)
+        let scaled = volume
+            * num("audio.sfx.\(sfx.rawValue).volume", 1)
+            * num("audio.sfxDefaultVolumeScale", 1)
+        fire(pool: pool, volume: scaled, pan: 0)
     }
 
     private func silenceOneShots() {
@@ -582,7 +638,7 @@ final class CityAudio: @unchecked Sendable {
     private func fire(pool: [AVAudioPlayer], volume: Float, pan: Float) {
         guard let player = pool.first(where: { !$0.isPlaying }) ?? pool.first
         else { return }
-        player.volume = Self.clamp(volume, 0, 1)
+        player.volume = Self.clamp(volume * masterVolume * sfxVolume, 0, 1)
         player.pan = Self.clamp(pan, -1, 1)
         player.currentTime = 0
         player.play()

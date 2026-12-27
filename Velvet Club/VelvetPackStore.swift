@@ -2,7 +2,7 @@
 //  VelvetPackStore.swift
 //  Velvet City
 //
-//  Downloaded content packs, format v3. One app build
+//  Downloaded content packs, format v4. One app build
 //  installs this loader; after that, pack.json plus
 //  replacement assets, interiors, outfits, districts,
 //  textures, sky images and audio in a zip update in
@@ -141,7 +141,7 @@ import Foundation
 enum VelvetPackStore {
 
     /// Highest pack.json schema this build understands.
-    nonisolated static let supportedSchema = 3
+    nonisolated static let supportedSchema = 4
 
     /// This build's CFBundleVersion as an integer, for
     /// minBuild checks. 0 when unparseable.
@@ -439,6 +439,259 @@ enum VelvetPackStore {
             }
         }
 
+
+        // MARK: Remote content definitions (schema 4)
+        // Everything below is data, never code. A pack can
+        // retune, retext, respawn and reprice the game and
+        // drive the rule interpreter, but it cannot ship
+        // Swift or shader code (App Store rule). New
+        // systems need one build that reads new data.
+
+        struct SpawnEntry: Decodable, Equatable {
+            var id: String?
+            var kind: String?
+            var asset: String?
+            var weight: Double?
+            var count: Int?
+            var speed: Double?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = c.velvetOptional(String.self, forKey: .id)
+                kind = c.velvetOptional(String.self, forKey: .kind) ?? id
+                asset = c.velvetOptional(String.self, forKey: .asset)
+                weight = c.velvetOptional(Double.self, forKey: .weight)
+                count = c.velvetOptional(Int.self, forKey: .count)
+                speed = c.velvetOptional(Double.self, forKey: .speed)
+            }
+            enum CodingKeys: String, CodingKey { case id, kind, asset, weight, count, speed }
+        }
+
+        struct QuestDef: Decodable, Equatable, Identifiable {
+            var id: String = ""
+            var title: String = ""
+            var description: String = ""
+            var rewardCoins: Int = 0
+            var rewardGems: Int = 0
+            var rewardXP: Int = 0
+            var targetCount: Int = 1
+            var venueID: String?
+            var npcID: String?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = c.velvetValue(String.self, forKey: .id, default: "")
+                title = c.velvetValue(String.self, forKey: .title, default: id)
+                description = c.velvetValue(String.self, forKey: .description, default: "")
+                rewardCoins = c.velvetValue(Int.self, forKey: .rewardCoins, default: 0)
+                rewardGems = c.velvetValue(Int.self, forKey: .rewardGems, default: 0)
+                rewardXP = c.velvetValue(Int.self, forKey: .rewardXP, default: 0)
+                targetCount = max(1, c.velvetValue(Int.self, forKey: .targetCount, default: 1))
+                venueID = c.velvetOptional(String.self, forKey: .venueID)
+                npcID = c.velvetOptional(String.self, forKey: .npcID)
+            }
+            enum CodingKeys: String, CodingKey {
+                case id, title, description, rewardCoins, rewardGems
+                case rewardXP, targetCount, venueID, npcID
+            }
+        }
+
+        struct NPCDef: Decodable, Equatable {
+            var name: String?
+            var role: String?
+            var venueID: String?
+            var lines: [String] = []
+            var friendshipGain: Double?
+            var walkSpeed: Double?
+            var spawnWeight: Double?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                name = c.velvetOptional(String.self, forKey: .name)
+                role = c.velvetOptional(String.self, forKey: .role)
+                venueID = c.velvetOptional(String.self, forKey: .venueID)
+                lines = c.velvetValue([String].self, forKey: .lines, default: [])
+                friendshipGain = c.velvetOptional(Double.self, forKey: .friendshipGain)
+                walkSpeed = c.velvetOptional(Double.self, forKey: .walkSpeed)
+                spawnWeight = c.velvetOptional(Double.self, forKey: .spawnWeight)
+            }
+            enum CodingKeys: String, CodingKey {
+                case name, role, venueID, lines, friendshipGain, walkSpeed, spawnWeight
+            }
+        }
+
+        struct JobDef: Decodable, Equatable, Identifiable {
+            var id: String = ""
+            var title: String = ""
+            var pay: Int = 0
+            var durationSeconds: Double = 60
+            var venueID: String?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = c.velvetValue(String.self, forKey: .id, default: "")
+                title = c.velvetValue(String.self, forKey: .title, default: id)
+                pay = c.velvetValue(Int.self, forKey: .pay, default: 0)
+                durationSeconds = max(1, c.velvetValue(Double.self, forKey: .durationSeconds, default: 60))
+                venueID = c.velvetOptional(String.self, forKey: .venueID)
+            }
+            enum CodingKeys: String, CodingKey { case id, title, pay, durationSeconds, venueID }
+        }
+
+        struct ShopItemDef: Decodable, Equatable, Identifiable {
+            var id: String = ""
+            var label: String = ""
+            var price: Int = 0
+            var gemsPrice: Int = 0
+            var asset: String?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = c.velvetValue(String.self, forKey: .id, default: "")
+                label = c.velvetValue(String.self, forKey: .label, default: id)
+                price = c.velvetValue(Int.self, forKey: .price, default: 0)
+                gemsPrice = c.velvetValue(Int.self, forKey: .gemsPrice, default: 0)
+                asset = c.velvetOptional(String.self, forKey: .asset)
+            }
+            enum CodingKeys: String, CodingKey { case id, label, price, gemsPrice, asset }
+        }
+
+        struct CarDef: Decodable, Equatable {
+            var label: String?
+            var price: Double?
+            var topSpeed: Double?
+            var acceleration: Double?
+            var asset: String?
+            var scale: Double?
+            var groundOffset: Double?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                label = c.velvetOptional(String.self, forKey: .label)
+                price = c.velvetOptional(Double.self, forKey: .price)
+                topSpeed = c.velvetOptional(Double.self, forKey: .topSpeed)
+                acceleration = c.velvetOptional(Double.self, forKey: .acceleration)
+                asset = c.velvetOptional(String.self, forKey: .asset)
+                scale = c.velvetOptional(Double.self, forKey: .scale)
+                groundOffset = c.velvetOptional(Double.self, forKey: .groundOffset)
+            }
+            enum CodingKeys: String, CodingKey {
+                case label, price, topSpeed, acceleration, asset, scale, groundOffset
+            }
+        }
+
+        struct VenueDef: Decodable, Equatable {
+            var label: String?
+            var asset: String?
+            var capacity: Int?
+            var entryFee: Int?
+            var openHour: Double?
+            var closeHour: Double?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                label = c.velvetOptional(String.self, forKey: .label)
+                asset = c.velvetOptional(String.self, forKey: .asset)
+                capacity = c.velvetOptional(Int.self, forKey: .capacity)
+                entryFee = c.velvetOptional(Int.self, forKey: .entryFee)
+                openHour = c.velvetOptional(Double.self, forKey: .openHour)
+                closeHour = c.velvetOptional(Double.self, forKey: .closeHour)
+            }
+            enum CodingKeys: String, CodingKey {
+                case label, asset, capacity, entryFee, openHour, closeHour
+            }
+        }
+
+        struct DistrictDef: Decodable, Equatable {
+            var label: String?
+            var propDensity: Double?
+            var lightScale: Double?
+            var fogDensity: Double?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                label = c.velvetOptional(String.self, forKey: .label)
+                propDensity = c.velvetOptional(Double.self, forKey: .propDensity)
+                lightScale = c.velvetOptional(Double.self, forKey: .lightScale)
+                fogDensity = c.velvetOptional(Double.self, forKey: .fogDensity)
+            }
+            enum CodingKeys: String, CodingKey { case label, propDensity, lightScale, fogDensity }
+        }
+
+        struct OutfitDef: Decodable, Equatable {
+            var label: String?
+            var price: Int?
+            var asset: String?
+            var rgb: [Float]?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                label = c.velvetOptional(String.self, forKey: .label)
+                price = c.velvetOptional(Int.self, forKey: .price)
+                asset = c.velvetOptional(String.self, forKey: .asset)
+                rgb = c.velvetOptional([Float].self, forKey: .rgb)
+            }
+            enum CodingKeys: String, CodingKey { case label, price, asset, rgb }
+        }
+
+        struct RuleCondition: Decodable, Equatable {
+            var key: String = ""
+            var op: String = ">="
+            var value: Double = 0
+            var text: String?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                key = c.velvetValue(String.self, forKey: .key, default: "")
+                op = c.velvetValue(String.self, forKey: .op, default: ">=")
+                value = c.velvetValue(Double.self, forKey: .value, default: 0)
+                text = c.velvetOptional(String.self, forKey: .text)
+            }
+            enum CodingKeys: String, CodingKey { case key, op, value, text }
+        }
+
+        struct RuleAction: Decodable, Equatable {
+            // type: coins, gems, xp, flag, text, quest,
+            // spawn, sound, venue, weather, hour
+            var type: String = ""
+            var key: String = ""
+            var value: Double = 0
+            var text: String?
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                type = c.velvetValue(String.self, forKey: .type, default: "")
+                key = c.velvetValue(String.self, forKey: .key, default: "")
+                value = c.velvetValue(Double.self, forKey: .value, default: 0)
+                text = c.velvetOptional(String.self, forKey: .text)
+            }
+            enum CodingKeys: String, CodingKey { case type, key, value, text }
+        }
+
+        struct Rule: Decodable, Equatable, Identifiable {
+            var id: String = ""
+            var trigger: String = "tick"
+            var conditions: [RuleCondition] = []
+            var actions: [RuleAction] = []
+            var once: Bool = false
+            var cooldownSeconds: Double = 0
+            var enabled: Bool = true
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = c.velvetValue(String.self, forKey: .id, default: "")
+                trigger = c.velvetValue(String.self, forKey: .trigger, default: "tick")
+                conditions = c.velvetValue([RuleCondition].self, forKey: .conditions, default: [])
+                actions = c.velvetValue([RuleAction].self, forKey: .actions, default: [])
+                once = c.velvetValue(Bool.self, forKey: .once, default: false)
+                cooldownSeconds = max(0, c.velvetValue(Double.self, forKey: .cooldownSeconds, default: 0))
+                enabled = c.velvetValue(Bool.self, forKey: .enabled, default: true)
+            }
+            enum CodingKeys: String, CodingKey {
+                case id, trigger, conditions, actions, once, cooldownSeconds, enabled
+            }
+        }
+
         struct Catalog: Decodable, Equatable {
             var additions: [String] = []
             var buildings: [String] = []
@@ -495,6 +748,30 @@ enum VelvetPackStore {
         var assetScales: [String: Float] = [:]
         var catalogAdditions: [String] = []
         var catalog: Catalog = Catalog()
+        // Schema 4 generic remote config. Keys are dotted
+        // paths, e.g. "player.walkSpeed", "traffic.maxCars".
+        var flags: [String: Bool] = [:]
+        var numbers: [String: Double] = [:]
+        var strings: [String: String] = [:]
+        var texts: [String: String] = [:]
+        var localeTexts: [String: [String: String]] = [:]
+        var lists: [String: [String]] = [:]
+        var prices: [String: Int] = [:]
+        var rewards: [String: Int] = [:]
+        var spawnTables: [String: [SpawnEntry]] = [:]
+        var quests: [QuestDef] = []
+        var npcOverrides: [String: NPCDef] = [:]
+        var jobs: [JobDef] = []
+        var shopItems: [ShopItemDef] = []
+        var carDefs: [String: CarDef] = [:]
+        var venueDefs: [String: VenueDef] = [:]
+        var districtDefs: [String: DistrictDef] = [:]
+        var outfitDefs: [String: OutfitDef] = [:]
+        var uiColors: [String: [Float]] = [:]
+        var dialogue: [String: [String]] = [:]
+        var animations: [String: String] = [:]
+        var sounds: [String: String] = [:]
+        var rules: [Rule] = []
 
         var allCatalogAdditions: [String] {
             catalogAdditions + catalog.allAdditions
@@ -538,6 +815,35 @@ enum VelvetPackStore {
                 .filter { $0.value.isFinite && $0.value > 0 }
             catalogAdditions = c.velvetValue([String].self, forKey: .catalogAdditions, default: [])
             catalog = c.velvetValue(Catalog.self, forKey: .catalog, default: Catalog())
+            flags = c.velvetValue([String: Bool].self, forKey: .flags, default: [:])
+            let featureFlags = c.velvetValue([String: Bool].self, forKey: .featureFlags, default: [:])
+            for (k, v) in featureFlags where flags[k] == nil { flags[k] = v }
+            numbers = c.velvetValue([String: Double].self, forKey: .numbers, default: [:])
+                .filter { $0.value.isFinite }
+            strings = c.velvetValue([String: String].self, forKey: .strings, default: [:])
+            texts = c.velvetValue([String: String].self, forKey: .texts, default: [:])
+            localeTexts = c.velvetValue([String: [String: String]].self, forKey: .localeTexts, default: [:])
+            lists = c.velvetValue([String: [String]].self, forKey: .lists, default: [:])
+            prices = c.velvetValue([String: Int].self, forKey: .prices, default: [:])
+            rewards = c.velvetValue([String: Int].self, forKey: .rewards, default: [:])
+            spawnTables = c.velvetValue([String: [SpawnEntry]].self, forKey: .spawnTables, default: [:])
+            quests = c.velvetValue([QuestDef].self, forKey: .quests, default: [])
+                .filter { !$0.id.isEmpty }
+            npcOverrides = c.velvetValue([String: NPCDef].self, forKey: .npcOverrides, default: [:])
+            jobs = c.velvetValue([JobDef].self, forKey: .jobs, default: [])
+                .filter { !$0.id.isEmpty }
+            shopItems = c.velvetValue([ShopItemDef].self, forKey: .shopItems, default: [])
+                .filter { !$0.id.isEmpty }
+            carDefs = c.velvetValue([String: CarDef].self, forKey: .carDefs, default: [:])
+            venueDefs = c.velvetValue([String: VenueDef].self, forKey: .venueDefs, default: [:])
+            districtDefs = c.velvetValue([String: DistrictDef].self, forKey: .districtDefs, default: [:])
+            outfitDefs = c.velvetValue([String: OutfitDef].self, forKey: .outfitDefs, default: [:])
+            uiColors = c.velvetValue([String: [Float]].self, forKey: .uiColors, default: [:])
+            dialogue = c.velvetValue([String: [String]].self, forKey: .dialogue, default: [:])
+            animations = c.velvetValue([String: String].self, forKey: .animations, default: [:])
+            sounds = c.velvetValue([String: String].self, forKey: .sounds, default: [:])
+            rules = c.velvetValue([Rule].self, forKey: .rules, default: [])
+                .filter { !$0.id.isEmpty && !$0.actions.isEmpty }
         }
         enum CodingKeys: String, CodingKey {
             case id, name, version, schema, minBuild
@@ -546,6 +852,12 @@ enum VelvetPackStore {
             case districtAssets, outfitAssets
             case assetGroundOffsets, assetScales
             case catalogAdditions, catalog
+            case flags, featureFlags, numbers, strings, texts
+            case localeTexts, lists, prices, rewards
+            case spawnTables, quests, npcOverrides, jobs
+            case shopItems, carDefs, venueDefs, districtDefs
+            case outfitDefs, uiColors, dialogue, animations
+            case sounds, rules
         }
     }
 
@@ -644,12 +956,28 @@ enum VelvetPackStore {
 
     // MARK: - State
 
-    private(set) static var config = Config()
+    private nonisolated static let configLock = NSLock()
+    private nonisolated(unsafe) static var configStorage = Config()
+    /// Merged pack config. Lock-guarded so nonisolated
+    /// systems (collision, clock, car kinds) and per-frame
+    /// paths can read tuning without hopping actors.
+    nonisolated static var config: Config {
+        get {
+            configLock.lock()
+            defer { configLock.unlock() }
+            return configStorage
+        }
+        set {
+            configLock.lock()
+            defer { configLock.unlock() }
+            configStorage = newValue
+        }
+    }
 
     /// Normalised ban check for a car kind or asset name.
     /// Accepts "coupe-classic", "traffic-coupe-classic"
     /// and "traffic-coupe-classic.usdz" alike.
-    static func isBannedCar(_ name: String) -> Bool {
+    nonisolated static func isBannedCar(_ name: String) -> Bool {
         func norm(_ value: String) -> String {
             var v = value.lowercased()
             if v.hasSuffix(".usdz") { v = String(v.dropLast(5)) }
@@ -660,6 +988,98 @@ enum VelvetPackStore {
         let banned = config.car.bannedKinds + config.car.bannedAssets
         return banned.contains { norm($0) == target }
     }
+
+    // MARK: - Remote config accessors (schema 4)
+    // Every system reads tuning through these so a pack
+    // can change it live. Defaults are the bundled values.
+
+    nonisolated static func flag(_ key: String, _ def: Bool) -> Bool {
+        config.flags[key] ?? def
+    }
+
+    nonisolated static func number(_ key: String, _ def: Double) -> Double {
+        guard let value = config.numbers[key], value.isFinite else { return def }
+        return value
+    }
+
+    nonisolated static func text(_ key: String, _ def: String) -> String {
+        let language = Locale.current.language.languageCode?.identifier ?? "en"
+        if let value = config.localeTexts[language]?[key] { return value }
+        if let value = config.texts[key] { return value }
+        if let value = config.strings[key] { return value }
+        return def
+    }
+
+    nonisolated static func list(_ key: String, _ def: [String]) -> [String] {
+        config.lists[key] ?? def
+    }
+
+    nonisolated static func price(_ id: String, _ def: Int) -> Int {
+        if let value = config.prices[id] { return value }
+        if let item = config.shopItems.first(where: { $0.id == id }) { return item.price }
+        if let car = config.carDefs[id]?.price { return Int(car) }
+        if let outfit = config.outfitDefs[id]?.price { return outfit }
+        return def
+    }
+
+    nonisolated static func reward(_ id: String, _ def: Int) -> Int {
+        if let value = config.rewards[id] { return value }
+        if let quest = config.quests.first(where: { $0.id == id }) { return quest.rewardCoins }
+        return def
+    }
+
+    nonisolated static func dialogueLines(_ key: String, _ def: [String]) -> [String] {
+        config.dialogue[key] ?? config.npcOverrides[key]?.lines ?? def
+    }
+
+    private nonisolated(unsafe) static var firedOnceRules: Set<String> = []
+    private nonisolated(unsafe) static var ruleLastFired: [String: Date] = [:]
+
+    /// Data-driven rule interpreter. Packs define trigger,
+    /// conditions and actions in pack.json; the app only
+    /// executes the fixed action vocabulary. This is how
+    /// server content changes logic parameters without
+    /// downloading executable code.
+    nonisolated static func evaluateRules(trigger: String,
+                              context: [String: Double] = [:]) -> [Config.RuleAction] {
+        let now = Date()
+        var output: [Config.RuleAction] = []
+        for rule in config.rules where rule.enabled && rule.trigger == trigger {
+            if rule.once && firedOnceRules.contains(rule.id) { continue }
+            if rule.cooldownSeconds > 0,
+               let last = ruleLastFired[rule.id],
+               now.timeIntervalSince(last) < rule.cooldownSeconds { continue }
+            let passes = rule.conditions.allSatisfy { condition in
+                if let expected = condition.text {
+                    let actual = text(condition.key, "")
+                    switch condition.op {
+                    case "==": return actual == expected
+                    case "!=": return actual != expected
+                    case "contains": return actual.contains(expected)
+                    default: return false
+                    }
+                }
+                let actual = context[condition.key]
+                    ?? config.numbers[condition.key]
+                    ?? (config.flags[condition.key] == true ? 1 : 0)
+                switch condition.op {
+                case "==": return actual == condition.value
+                case "!=": return actual != condition.value
+                case ">": return actual > condition.value
+                case ">=": return actual >= condition.value
+                case "<": return actual < condition.value
+                case "<=": return actual <= condition.value
+                default: return false
+                }
+            }
+            guard passes else { continue }
+            if rule.once { firedOnceRules.insert(rule.id) }
+            ruleLastFired[rule.id] = now
+            output.append(contentsOf: rule.actions)
+        }
+        return output
+    }
+
     private(set) static var generation = 0
     private(set) static var activePacks: [PackInfo] = []
     private(set) static var installedPacks: [PackInfo] = []

@@ -70,27 +70,33 @@ final class TrafficSystem {
     // 4-lane Velvet Strip spans z = 4.2..16.8 (double-yellow median at 10.5):
     //   North curb parking: z = 5.25  |  Westbound lane: z = 8.3
     //   Eastbound lane:     z = 12.7  |  South curb parking: z = 15.75
-    static let eastboundLaneZ: Float = 12.7
-    static let westboundLaneZ: Float = 8.3
+    static var eastboundLaneZ: Float { Float(VelvetPackStore.number("traffic.eastboundLaneZ", 12.7)) }
+    static var westboundLaneZ: Float { Float(VelvetPackStore.number("traffic.westboundLaneZ", 8.3)) }
     // Stop lines derived directly from CityMap.northSouthCentres so every
     // car stops cleanly before the zebra crosswalks, never mid-block.
-    static let eastboundStopXs: [Float] = CityMap.northSouthCentres.map {
-        $0 - CityMap.northSouthHalfWidth - 3.4
+    static var eastboundStopXs: [Float] {
+        CityMap.northSouthCentres.map {
+            $0 - CityMap.northSouthHalfWidth
+                - Float(VelvetPackStore.number("traffic.stopLineOffset", 3.4))
+        }
     }
-    static let westboundStopXs: [Float] = CityMap.northSouthCentres.map {
-        $0 + CityMap.northSouthHalfWidth + 3.4
+    static var westboundStopXs: [Float] {
+        CityMap.northSouthCentres.map {
+            $0 + CityMap.northSouthHalfWidth
+                + Float(VelvetPackStore.number("traffic.stopLineOffset", 3.4))
+        }
     }
     // Boulevard traffic wraps just past both city ends.
-    private let minX: Float = -258
-    private let maxX: Float = 262
-    private let minZ: Float = -176
-    private let maxZ: Float = 172
+    private var minX: Float { Float(VelvetPackStore.number("traffic.minX", -258)) }
+    private var maxX: Float { Float(VelvetPackStore.number("traffic.maxX", 262)) }
+    private var minZ: Float { Float(VelvetPackStore.number("traffic.minZ", -176)) }
+    private var maxZ: Float { Float(VelvetPackStore.number("traffic.maxZ", 172)) }
     // Right-hand north-south lanes on x = -60 and x = 22 avenues.
     // Heading north (-z) rides east side (+2.6); heading south (+z) rides west side (-2.6).
-    static let northboundLaneX: Float = -57.4
-    static let southboundLaneX: Float = -62.6
-    static let stadiumNorthLaneX: Float = 24.6
-    static let stadiumSouthLaneX: Float = 19.4
+    static var northboundLaneX: Float { Float(VelvetPackStore.number("traffic.northboundLaneX", -57.4)) }
+    static var southboundLaneX: Float { Float(VelvetPackStore.number("traffic.southboundLaneX", -62.6)) }
+    static var stadiumNorthLaneX: Float { Float(VelvetPackStore.number("traffic.stadiumNorthLaneX", 24.6)) }
+    static var stadiumSouthLaneX: Float { Float(VelvetPackStore.number("traffic.stadiumSouthLaneX", 19.4)) }
 
     init() {
         root.name = "trafficSystem"
@@ -131,7 +137,7 @@ final class TrafficSystem {
         var wheelRadius: Float
     }
 
-    private static let movingSpecs: [MovingSpec] = [
+    private static let authoredMovingSpecs: [MovingSpec] = [
         MovingSpec(kind: "supercar", direction: -1, x: 24,
                    cruise: 10.6, length: 4.70, wheelRadius: 0.35),
         MovingSpec(kind: "coupe", direction: 1, x: -16,
@@ -168,6 +174,90 @@ final class TrafficSystem {
                    cruise: 7.6, length: 5.10, wheelRadius: 0.38)
     ]
 
+    /// Live moving specs. spawnTables["traffic"] (or
+    /// "moving") replaces the fleet: each entry expands
+    /// by count (<=0 counts as one), kind comes from
+    /// kind or the asset name, speed overrides cruise
+    /// when positive, weight orders entries first.
+    /// Positions, directions, lengths and wheel radii
+    /// cycle the authored slots so lanes and spacing
+    /// stay safe. Without a spawn table, traffic.kinds
+    /// cycles kinds over the authored specs. Banned
+    /// kinds (incl. coupe-classic) never spawn.
+    /// traffic.maxCars caps the fleet (authored: 17)
+    /// and traffic.cruiseScale scales every cruise.
+    private static var movingSpecs: [MovingSpec] {
+        let authored = authoredMovingSpecs
+        let cruiseScale = Float(VelvetPackStore.number(
+            "traffic.cruiseScale", 1))
+        let maxCars = max(0, Int(VelvetPackStore.number(
+            "traffic.maxCars", Double(authored.count))))
+        let table = VelvetPackStore.config
+            .spawnTables["traffic"]
+            ?? VelvetPackStore.config.spawnTables["moving"]
+            ?? []
+        var specs: [MovingSpec] = []
+        if !table.isEmpty {
+            let ordered = table.sorted {
+                Double($0.weight ?? 0) > Double($1.weight ?? 0)
+            }
+            for entry in ordered {
+                let kind = Self.spawnKind(entry)
+                guard let kind else { continue }
+                let copies = max(1, Int(entry.count ?? 1))
+                for _ in 0..<copies {
+                    let slot = authored[specs.count % authored.count]
+                    let cruise = Double(entry.speed ?? 0) > 0
+                        ? Float(entry.speed ?? 0)
+                        : slot.cruise
+                    specs.append(MovingSpec(
+                        kind: kind, direction: slot.direction,
+                        x: slot.x, cruise: cruise * cruiseScale,
+                        length: slot.length,
+                        wheelRadius: slot.wheelRadius))
+                    if specs.count >= maxCars { break }
+                }
+                if specs.count >= maxCars { break }
+            }
+            return specs
+        }
+        let kinds = VelvetPackStore.list("traffic.kinds", [])
+            .filter { !$0.contains("coupe-classic")
+                && !VelvetPackStore.isBannedCar($0) }
+        specs = authored.enumerated().map { index, spec in
+            var tuned = spec
+            if !kinds.isEmpty {
+                tuned.kind = kinds[index % kinds.count]
+            }
+            tuned.cruise = spec.cruise * cruiseScale
+            return tuned
+        }
+        return Array(specs.prefix(maxCars))
+    }
+
+    /// Kind for a spawn entry: explicit kind, else the
+    /// asset name minus a traffic- prefix. Nil for
+    /// empty or banned entries.
+    private static func spawnKind(
+        _ entry: VelvetPackStore.Config.SpawnEntry
+    ) -> String? {
+        var kind = entry.kind ?? ""
+        if kind.isEmpty, let asset = entry.asset, !asset.isEmpty {
+            kind = asset.hasPrefix("traffic-")
+                ? String(asset.dropFirst("traffic-".count))
+                : asset
+        }
+        guard !kind.isEmpty, !kind.contains("coupe-classic"),
+              !VelvetPackStore.isBannedCar(kind)
+        else { return nil }
+        return kind
+    }
+
+    static var maxParkedCars: Int {
+        max(0, Int(VelvetPackStore.number(
+            "traffic.maxParkedCars", 14)))
+    }
+
     /// Loading order: nearest the club-door spawn first,
     /// so the first wave is the traffic the player sees.
     private static var movingLoadOrder: [MovingSpec] {
@@ -187,7 +277,9 @@ final class TrafficSystem {
         breadcrumb: @escaping @MainActor (String) -> Void,
         shouldContinue: @escaping @MainActor () -> Bool
     ) async {
-        guard !loadingWave else { return }
+        guard !loadingWave,
+              VelvetPackStore.flag("traffic.enabled", true)
+        else { return }
         loadingWave = true
         let generation = loadGeneration
         let order = Self.movingLoadOrder
@@ -278,7 +370,9 @@ final class TrafficSystem {
         breadcrumb: @escaping @MainActor (String) -> Void,
         shouldContinue: @escaping @MainActor () -> Bool
     ) async {
-        guard !loadingWave else { return }
+        guard !loadingWave,
+              VelvetPackStore.flag("traffic.parkedEnabled", true)
+        else { return }
         loadingWave = true
         let generation = loadGeneration
         // kind, x, z, yaw, length — strictly inside asphalt curb bays (z = 5.25 north, 15.75 south),
@@ -299,11 +393,32 @@ final class TrafficSystem {
             ("luxury-sedan", 156.0, 15.75, .pi, 5.10),
             ("luxury-suv", -172.0, 15.75, .pi, 5.20)
         ]
-        let parkedCap = min(spots.count, DeviceProfile.budget.maxParkedCars)
+        // traffic.parkedKinds / spawnTables["parked"]
+        // cycle kinds over the authored curb spots.
+        let parkedKinds: [String] = {
+            let table = VelvetPackStore.config
+                .spawnTables["parked"] ?? []
+            let fromTable = table.flatMap { entry in
+                Array(repeating: Self.spawnKind(entry) ?? "",
+                      count: max(1, Int(entry.count ?? 1)))
+            }.filter { !$0.isEmpty }
+            if !fromTable.isEmpty { return fromTable }
+            return VelvetPackStore.list("traffic.parkedKinds", [])
+                .filter { !$0.contains("coupe-classic")
+                    && !VelvetPackStore.isBannedCar($0) }
+        }()
+        let tunedSpots = spots.enumerated().map { index, spot in
+            parkedKinds.isEmpty ? spot
+                : (parkedKinds[index % parkedKinds.count],
+                   spot.1, spot.2, spot.3, spot.4)
+        }
+        let parkedCap = min(tunedSpots.count,
+            DeviceProfile.budget.maxParkedCars,
+            Self.maxParkedCars)
         while nextParkedIndex < parkedCap {
             guard generation == loadGeneration,
                   shouldContinue() else { break }
-            let spot = spots[nextParkedIndex]
+            let spot = tunedSpots[nextParkedIndex]
             if VelvetPackStore.isBannedCar(spot.0) {
                 nextParkedIndex += 1
                 continue
@@ -330,10 +445,12 @@ final class TrafficSystem {
             // Visual length runs about 0.45 m past the
             // body spec (splitter, plates, exhaust), so
             // the collider covers the bumpers too.
-            let half = (spot.4 + 0.45) / 2
+            let half = (spot.4 + Float(VelvetPackStore.number("traffic.parkedLengthPad", 0.45))) / 2
+            let parkedHalfWidth = Float(VelvetPackStore.number("traffic.parkedHalfWidth", 1.0))
             parkedColliders.append(.box(
                 minX: spot.1 - half, maxX: spot.1 + half,
-                minZ: spot.2 - 1.0, maxZ: spot.2 + 1.0))
+                minZ: spot.2 - parkedHalfWidth,
+                maxZ: spot.2 + parkedHalfWidth))
             nextParkedIndex += 1
             try? await Task.sleep(
                 nanoseconds: staggerMs * 1_000_000)
@@ -345,7 +462,7 @@ final class TrafficSystem {
     private func updateFullyLoaded() {
         fullyLoaded = nextMovingIndex
                 >= Self.movingSpecs.count
-            && nextParkedIndex >= min(14, DeviceProfile.budget.maxParkedCars)
+            && nextParkedIndex >= min(14, DeviceProfile.budget.maxParkedCars, Self.maxParkedCars)
     }
 
     private func collectWheels(in root: Entity, into car: inout Car) {
@@ -361,7 +478,7 @@ final class TrafficSystem {
         head.position = SIMD3<Float>(car.length / 2 + 0.25, 0.65, 0)
         head.components.set(PointLightComponent(
             color: UIColor(red: 1.0, green: 0.93, blue: 0.78, alpha: 1),
-            intensity: 0, attenuationRadius: 10))
+            intensity: 0, attenuationRadius: Float(VelvetPackStore.number("traffic.headlightRadius", 10))))
         car.entity.addChild(head)
         car.headlight = head
     }
@@ -379,10 +496,12 @@ final class TrafficSystem {
     var dynamicObstacles: [Collider] {
         var result: [Collider] = []
         for car in cars {
-            for offset in [-1.45, 0, 1.45] as [Float] {
+            let circleOffset = Float(VelvetPackStore.number("traffic.colliderCircleOffset", 1.45))
+            for offset in [-circleOffset, 0, circleOffset] as [Float] {
                 result.append(.circle(
                     x: car.x + car.direction * offset,
-                    z: car.laneZ, radius: 1.12))
+                    z: car.laneZ,
+                    radius: Float(VelvetPackStore.number("traffic.colliderRadius", 1.12))))
             }
         }
         return result
@@ -396,18 +515,20 @@ final class TrafficSystem {
     var dynamicColliders: [Collider] {
         // Moving boxes cover the visual bumpers, about
         // 0.22 m past the body spec at each end.
-        cars.map { car in
+        let bumperPad = Float(VelvetPackStore.number("traffic.bumperPad", 0.22))
+        let halfWidth = Float(VelvetPackStore.number("traffic.halfWidth", 0.98))
+        return cars.map { car in
             Collider.box(
-                minX: car.x - car.length / 2 - 0.22,
-                maxX: car.x + car.length / 2 + 0.22,
-                minZ: car.laneZ - 0.98,
-                maxZ: car.laneZ + 0.98)
+                minX: car.x - car.length / 2 - bumperPad,
+                maxX: car.x + car.length / 2 + bumperPad,
+                minZ: car.laneZ - halfWidth,
+                maxZ: car.laneZ + halfWidth)
         } + crossCars.map { car in
             Collider.box(
-                minX: car.x - 0.98,
-                maxX: car.x + 0.98,
-                minZ: car.z - car.length / 2 - 0.22,
-                maxZ: car.z + car.length / 2 + 0.22)
+                minX: car.x - halfWidth,
+                maxX: car.x + halfWidth,
+                minZ: car.z - car.length / 2 - bumperPad,
+                maxZ: car.z + car.length / 2 + bumperPad)
         } + parkedColliders
     }
 
@@ -418,8 +539,8 @@ final class TrafficSystem {
         for car in cars {
             let dx = result.x - car.x
             let dz = result.z - car.laneZ
-            let halfLength = car.length / 2 + 0.38
-            let halfWidth: Float = 0.98 + 0.38
+            let halfLength = car.length / 2 + Float(VelvetPackStore.number("traffic.collisionPadding", 0.38))
+            let halfWidth: Float = Float(VelvetPackStore.number("traffic.halfWidth", 0.98)) + Float(VelvetPackStore.number("traffic.collisionPadding", 0.38))
             guard abs(dx) < halfLength, abs(dz) < halfWidth
             else { continue }
             let pushX = halfLength - abs(dx)
@@ -435,8 +556,8 @@ final class TrafficSystem {
         for car in crossCars {
             let dx = result.x - car.x
             let dz = result.z - car.z
-            let halfWidth: Float = 0.98 + 0.38
-            let halfLength = car.length / 2 + 0.38
+            let halfWidth: Float = Float(VelvetPackStore.number("traffic.halfWidth", 0.98)) + Float(VelvetPackStore.number("traffic.collisionPadding", 0.38))
+            let halfLength = car.length / 2 + Float(VelvetPackStore.number("traffic.collisionPadding", 0.38))
             guard abs(dx) < halfWidth, abs(dz) < halfLength
             else { continue }
             let pushX = halfWidth - abs(dx)
@@ -472,6 +593,16 @@ final class TrafficSystem {
                 || !parkedColliders.isEmpty)
         guard venue == .street, !cars.isEmpty else { return }
         let night = 1 - daylight
+        let followGap = Float(VelvetPackStore.number("traffic.followGap", 10))
+        let followStopGap = Float(VelvetPackStore.number("traffic.followStopGap", 2.4))
+        let followEmergencyGap = Float(VelvetPackStore.number("traffic.followEmergencyGap", 1.2))
+        let redApproach = Float(VelvetPackStore.number("traffic.redApproachDistance", 14))
+        let obstacleAhead = Float(VelvetPackStore.number("traffic.obstacleAheadDistance", 13))
+        let emergencyRate = Float(VelvetPackStore.number("traffic.emergencyBrakeRate", 24.0))
+        let brakeRate = Float(VelvetPackStore.number("traffic.brakeRate", 11.5))
+        let accelRate = Float(VelvetPackStore.number("traffic.accelerationRate", 2.4))
+        let honkEnabled = VelvetPackStore.flag(
+            "traffic.honkEnabled", true)
 
         // Build shared pedestrian + vehicle obstacle list once per frame.
         var obstacles: [(x: Float, z: Float, halfLength: Float, lateral: Float, isPlayer: Bool)] = [
@@ -501,11 +632,11 @@ final class TrafficSystem {
                 && other.x != car.x {
                 let gap = (other.x - car.x) * car.direction
                     - (other.length + car.length) / 2
-                if gap > -0.5 && gap < 10 {
+                if gap > -0.5 && gap < followGap {
                     target = min(target,
-                                 max(0, other.speed * gap / 10))
-                    if gap < 2.4 { target = 0 }
-                    if gap < 1.2 { emergencyStop = true }
+                                 max(0, other.speed * gap / followGap))
+                    if gap < followStopGap { target = 0 }
+                    if gap < followEmergencyGap { emergencyStop = true }
                 }
             }
             let stopLines: [Float] = car.direction > 0 ? Self.eastboundStopXs : Self.westboundStopXs
@@ -516,7 +647,7 @@ final class TrafficSystem {
                     toStop = distance
                 }
             }
-            if !trafficGreen && toStop < 14 {
+            if !trafficGreen && toStop < redApproach {
                 target = min(target, max(0, toStop * 0.55))
                 if toStop < 0.45 { target = 0 }
             }
@@ -528,11 +659,11 @@ final class TrafficSystem {
                     * car.direction - car.length / 2
                     - obstacle.halfLength
                 let lateral = abs(obstacle.z - car.laneZ)
-                if ahead > -0.8 && ahead < 13
+                if ahead > -0.8 && ahead < obstacleAhead
                     && lateral < obstacle.lateral {
-                    target = min(target, max(0, ahead * 0.45))
-                    if ahead < 2.2 { target = 0 }
-                    if ahead < 1.4 { emergencyStop = true }
+                    target = min(target, max(0, ahead * Float(VelvetPackStore.number("traffic.obstacleBrakeFactor", 0.45))))
+                    if ahead < Float(VelvetPackStore.number("traffic.obstacleStopDistance", 2.2)) { target = 0 }
+                    if ahead < Float(VelvetPackStore.number("traffic.obstacleEmergencyDistance", 1.4)) { emergencyStop = true }
                     if obstacle.isPlayer && car.speed > 2.2
                         && target < car.speed - 1.2 {
                         brakingForPlayer = true
@@ -541,7 +672,7 @@ final class TrafficSystem {
             }
 
             // Responsive braking and smooth acceleration; brake lights follow deceleration.
-            let rate: Float = emergencyStop ? 24.0 : (target < car.speed ? 11.5 : 2.4)
+            let rate: Float = emergencyStop ? emergencyRate : (target < car.speed ? brakeRate : accelRate)
             let oldSpeed = car.speed
             if emergencyStop {
                 car.speed = 0
@@ -560,7 +691,7 @@ final class TrafficSystem {
                         : UIColor(red: 0.55, green: 0.03, blue: 0.03, alpha: 1))]
                 }
             }
-            if brakingForPlayer && car.honkCooldown <= 0 {
+            if honkEnabled && brakingForPlayer && car.honkCooldown <= 0 {
                 let dist = simd_distance(
                     SIMD2<Float>(car.x, car.laneZ),
                     SIMD2<Float>(playerPosition.x, playerPosition.z))
@@ -572,7 +703,7 @@ final class TrafficSystem {
                         cameraYaw: cameraYaw),
                     distance: dist,
                     urgent: true)
-                car.honkCooldown = 2.5
+                car.honkCooldown = Float(VelvetPackStore.number("traffic.honkCooldown", 2.5))
             }
 
             car.x += car.direction * car.speed * dt
@@ -586,7 +717,7 @@ final class TrafficSystem {
                 let dist = simd_distance(
                     SIMD2<Float>(car.x, car.laneZ),
                     SIMD2<Float>(playerPosition.x, playerPosition.z))
-                if dist < 16 {
+                if dist < Float(VelvetPackStore.number("traffic.passByDistance", 16)) {
                     audio?.carPass(
                         volume: max(0.12, min(0.82, 9 / max(dist, 1))),
                         pan: Self.stereoPan(
@@ -615,7 +746,7 @@ final class TrafficSystem {
                 // writes are bucketed so the component is
                 // not rebuilt every frame.
                 let headDistance: Float = abs(car.x - playerPosition.x)
-                let lit = night > 0.35 && headDistance < 38
+                let lit = VelvetPackStore.flag("traffic.headlightsEnabled", true) && night > Float(VelvetPackStore.number("traffic.headlightNightThreshold", 0.35)) && headDistance < Float(VelvetPackStore.number("traffic.headlightDistance", 38))
                 head.isEnabled = lit
                 if lit {
                     let bucket = Int((night * 8).rounded())
@@ -624,8 +755,8 @@ final class TrafficSystem {
                         head.components.set(PointLightComponent(
                             color: UIColor(red: 1.0, green: 0.93,
                                            blue: 0.78, alpha: 1),
-                            intensity: 60 + 1100 * night,
-                            attenuationRadius: 10))
+                            intensity: Float(VelvetPackStore.number("traffic.headlightBaseIntensity", 60)) + Float(VelvetPackStore.number("traffic.headlightIntensity", 1100)) * night,
+                            attenuationRadius: Float(VelvetPackStore.number("traffic.headlightRadius", 10))))
                     }
                 }
             }
@@ -662,12 +793,55 @@ final class TrafficSystem {
             // is not Sendable, so capturing it (and its
             // iterator) in this @Sendable closure fails
             // strict concurrency checking.
-            let specs: [(x: Float, z: Float, dir: Float, cruise: Float, kind: String)] = [
+            let authored: [(x: Float, z: Float, dir: Float, cruise: Float, kind: String)] = [
                 (Self.southboundLaneX, -48, 1, 7.0, "luxury-sedan"),
                 (Self.northboundLaneX, 54, -1, 6.8, "coupe"),
                 (Self.stadiumSouthLaneX, -70, 1, 6.8, "luxury-suv"),
                 (Self.stadiumNorthLaneX, 62, -1, 6.6, "luxury-sedan")
             ]
+            // spawnTables["crossTraffic"] / traffic.crossKinds
+            // cycle kinds (and spawn speeds) over the four
+            // authored avenue slots; traffic.crossMaxCars
+            // caps the result (authored: 4).
+            let crossScale = Float(VelvetPackStore.number(
+                "traffic.crossCruiseScale", 1))
+            let crossCap = max(0, Int(VelvetPackStore.number(
+                "traffic.crossMaxCars", Double(authored.count))))
+            let table = VelvetPackStore.config
+                .spawnTables["crossTraffic"] ?? []
+            var specs: [(x: Float, z: Float, dir: Float, cruise: Float, kind: String)] = []
+            if !table.isEmpty {
+                for entry in table.sorted(by: {
+                    Double($0.weight ?? 0) > Double($1.weight ?? 0)
+                }) {
+                    guard let kind = Self.spawnKind(entry)
+                    else { continue }
+                    for _ in 0..<max(1, Int(entry.count ?? 1)) {
+                        let slot = authored[specs.count % authored.count]
+                        let cruise = Double(entry.speed ?? 0) > 0
+                            ? Float(entry.speed ?? 0) : slot.cruise
+                        specs.append((slot.x, slot.z, slot.dir,
+                                      cruise * crossScale, kind))
+                        if specs.count >= crossCap { break }
+                    }
+                    if specs.count >= crossCap { break }
+                }
+            } else {
+                let kinds = VelvetPackStore.list(
+                    "traffic.crossKinds", []).filter {
+                    !$0.contains("coupe-classic")
+                        && !VelvetPackStore.isBannedCar($0)
+                }
+                specs = authored.enumerated().map { index, slot in
+                    (slot.x, slot.z, slot.dir,
+                     slot.cruise * crossScale,
+                     kinds.isEmpty ? slot.kind
+                        : kinds[index % kinds.count])
+                }
+                specs = Array(specs.prefix(crossCap))
+            }
+            guard VelvetPackStore.flag(
+                "traffic.crossEnabled", true) else { return }
             for (index, spec) in specs.enumerated() {
                 guard generation == self.loadGeneration else { return }
                 guard let model = await AssetLoader.loadCarInstance(
@@ -724,13 +898,14 @@ final class TrafficSystem {
 
             // Stop cleanly BEFORE Velvet Strip (never mid-intersection!) when light is red.
             if !nsGreen {
+                let stopOffset = Float(VelvetPackStore.number("traffic.crossStopOffset", 3.2))
                 let stopZ: Float = car.direction > 0
-                    ? CityMap.boulevard.minZ - 3.2
-                    : CityMap.boulevard.maxZ + 3.2
+                    ? CityMap.boulevard.minZ - stopOffset
+                    : CityMap.boulevard.maxZ + stopOffset
                 let toStop = (stopZ - car.z) * car.direction - car.length / 2
-                if toStop > -0.5 && toStop < 14 {
+                if toStop > -0.5 && toStop < Float(VelvetPackStore.number("traffic.crossRedApproachDistance", 14)) {
                     target = min(target, max(0, toStop * 0.5))
-                    if toStop < 0.6 { target = 0 }
+                    if toStop < Float(VelvetPackStore.number("traffic.crossStopDistance", 0.6)) { target = 0 }
                 }
             }
 
@@ -739,10 +914,10 @@ final class TrafficSystem {
                 let ahead = (obstacle.z - car.z) * car.direction
                     - car.length / 2 - obstacle.halfLength
                 let lateral = abs(obstacle.x - car.x)
-                if ahead > -0.8 && ahead < 12 && lateral < obstacle.lateral {
+                if ahead > -0.8 && ahead < Float(VelvetPackStore.number("traffic.crossObstacleAheadDistance", 12)) && lateral < obstacle.lateral {
                     target = min(target, max(0, ahead * 0.45))
-                    if ahead < 2.2 { target = 0 }
-                    if ahead < 1.4 { emergencyStop = true }
+                    if ahead < Float(VelvetPackStore.number("traffic.obstacleStopDistance", 2.2)) { target = 0 }
+                    if ahead < Float(VelvetPackStore.number("traffic.obstacleEmergencyDistance", 1.4)) { emergencyStop = true }
                     if obstacle.isPlayer && car.speed > 2.2 {
                         brakingForPlayer = true
                     }
@@ -752,7 +927,7 @@ final class TrafficSystem {
             if emergencyStop {
                 car.speed = 0
             } else {
-                let rate: Float = target < car.speed ? 11.0 : 2.6
+                let rate: Float = target < car.speed ? Float(VelvetPackStore.number("traffic.crossBrakeRate", 11.0)) : Float(VelvetPackStore.number("traffic.crossAccelerationRate", 2.6))
                 car.speed += max(-rate * dt, min(rate * dt, target - car.speed))
                 car.speed = max(0, car.speed)
             }
@@ -762,11 +937,11 @@ final class TrafficSystem {
             car.entity.position = SIMD3<Float>(car.x, 0, car.z)
             // Rigged wheels: roll from road speed, front
             // pair steers into the intersection approach.
-            car.wheelSpin -= car.speed / 0.35 * dt
+            car.wheelSpin -= car.speed / Float(VelvetPackStore.number("traffic.crossWheelRadius", 0.35)) * dt
             if !car.wheelSpin.isFinite { car.wheelSpin = 0 }
             let rollAngle = car.wheelSpin
                 * VelvetPackStore.config.car.wheelRollSign
-            let steerAngle: Float = car.speed > 0.5 && !nsGreen ? 0.12 : 0
+            let steerAngle: Float = car.speed > 0.5 && !nsGreen ? Float(VelvetPackStore.number("traffic.crossSteerAngle", 0.12)) : 0
             for wheel in car.wheels {
                 wheel.apply(rollAngle: rollAngle,
                             steerAngle: steerAngle)
@@ -779,11 +954,12 @@ final class TrafficSystem {
                 from: playerPosition,
                 to: SIMD3<Float>(car.x, 0, car.z),
                 cameraYaw: cameraYaw)
-            if brakingForPlayer && car.honkCooldown <= 0 {
+            if VelvetPackStore.flag("traffic.honkEnabled", true)
+                && brakingForPlayer && car.honkCooldown <= 0 {
                 audio?.honk(
                     volume: max(0.16, min(0.88, 15 / max(dist, 1))),
                     pan: pan, distance: dist, urgent: true)
-                car.honkCooldown = 2.8
+                car.honkCooldown = Float(VelvetPackStore.number("traffic.crossHonkCooldown", 2.8))
             }
             let crossed = (playerPosition.z - car.z) * car.direction
             if crossed > 0 && !car.passedPlayer && car.speed > 3 {

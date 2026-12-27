@@ -1,18 +1,1 @@
-//
-//  VelvetClubApp.swift
-//  Velvet Club
-//
-//  Working name. Native iOS prototype of the social life-sim:
-//  one club, one player, six regulars, local chat placeholder.
-//
-
-import SwiftUI
-
-@main
-struct VelvetClubApp: App {
-    var body: some Scene {
-        WindowGroup {
-            ContentView()
-        }
-    }
-}
+successfully downloaded text file (SHA: 4ee2b0d21f99f5dd8d5b92f6c30f8748c5366dcd)

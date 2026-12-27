@@ -27,7 +27,14 @@ import simd
 @MainActor
 enum AssetLoader {
 
-    nonisolated static let clubName = "velvet-club-opt"
+    nonisolated static var clubName: String {
+        if let asset = VelvetPackStore.config
+            .venueDefs["club"]?.asset, !asset.isEmpty {
+            return asset
+        }
+        return VelvetPackStore.text(
+            "venue.club.asset", "velvet-club-opt")
+    }
 
     /// Which clip a character shows right now.
     enum ClipState: Sendable {
@@ -94,21 +101,21 @@ enum AssetLoader {
     /// venue clones instantly instead of reparsing USDZ from disk.
     private static var venuePrototypes: [String: Entity] = [:]
     private static var venueCacheOrder: [String] = []
-    private static let maxCachedVenues = 3
+    private static var maxCachedVenues: Int { max(1, Int(VelvetPackStore.number("asset.maxCachedVenues", 3))) }
 
     /// LRU-bounded rigid building/prop prototypes so streaming
     /// across 700+ unique USDZ assets stays flat in RAM on iPhone.
     private static var rigidCacheOrder: [String] = []
-    private static let maxCachedRigids = 24
+    private static var maxCachedRigids: Int { max(1, Int(VelvetPackStore.number("asset.maxCachedRigids", 24))) }
     private static var inFlightRigidLoads: [String: Task<Entity?, Never>] = [:]
     private static var activeRigidParses = 0
-    private static let maxConcurrentRigidParses = 2
+    private static var maxConcurrentRigidParses: Int { max(1, Int(VelvetPackStore.number("asset.maxConcurrentParses", 2))) }
     private static var rigidWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// Rigid car prototypes, parsed once per street visit, LRU-capped.
     private static var carPrototypes: [String: Entity] = [:]
     private static var carCacheOrder: [String] = []
-    private static let maxCachedCars = 12
+    private static var maxCachedCars: Int { max(1, Int(VelvetPackStore.number("asset.maxCachedCars", 12))) }
 
     static var cachedPrototypeCount: Int {
         rigPrototypes.count + rigidPrototypes.count
@@ -171,7 +178,7 @@ enum AssetLoader {
             do {
                 let entity = try await Entity(contentsOf: url)
                 // Brief yield so the render loop and Metal reclaim keep up.
-                try? await Task.sleep(nanoseconds: 24_000_000)
+                try? await Task.sleep(nanoseconds: UInt64(max(0, Int(VelvetPackStore.number("asset.loadYieldMs", 24)))) * 1_000_000)
                 return entity
             } catch {
                 continue
@@ -183,16 +190,26 @@ enum AssetLoader {
     /// Loads a venue USDZ, caching its prototype in RAM when
     /// memory headroom allows so revisiting venues is instant.
     static func loadVenueClone(named name: String) async -> Entity? {
+        // venueDefs asset redirect, cache key stays the
+        // caller's venue name.
+        let loadName: String = {
+            if let asset = VelvetPackStore.config
+                .venueDefs[name]?.asset, !asset.isEmpty {
+                return asset
+            }
+            return VelvetPackStore.text(
+                "venue.\(name).asset", name)
+        }()
         if let cached = venuePrototypes[name] {
             venueCacheOrder.removeAll { $0 == name }
             venueCacheOrder.append(name)
             return cached.clone(recursive: true)
         }
         let generation = VelvetPackStore.generation
-        guard let loaded = await load(named: name) else { return nil }
+        guard let loaded = await load(named: loadName) else { return nil }
         let available = MemoryBudget.availableMemoryMB()
         let keepWarm = available == 0
-            || available >= Double(MemoryBudget.availableFloorMB + 140)
+            || available >= Double(MemoryBudget.availableFloorMB + Int(VelvetPackStore.number("asset.venueKeepWarmMarginMB", 140)))
         // A pack applied mid-parse must not let the old
         // pack's prototype back into the purged cache.
         if keepWarm, generation == VelvetPackStore.generation {
@@ -250,9 +267,9 @@ enum AssetLoader {
                 return cached
             }
             let available = MemoryBudget.availableMemoryMB()
-            if available > 0 && available < Double(MemoryBudget.availableFloorMB + 60) {
+            if available > 0 && available < Double(MemoryBudget.availableFloorMB + Int(VelvetPackStore.number("asset.rigidShedMarginMB", 60))) {
                 // Shed oldest cached rigid prototypes before parsing a new one under memory pressure.
-                while rigidCacheOrder.count > 12 {
+                while rigidCacheOrder.count > max(0, Int(VelvetPackStore.number("asset.rigidShedKeep", 12))) {
                     let oldest = rigidCacheOrder.removeFirst()
                     rigidPrototypes[oldest] = nil
                 }
@@ -279,7 +296,22 @@ enum AssetLoader {
 
     static func loadCarInstance(named name: String) async -> Entity? {
         // Banned cars never load, pack override included.
-        guard !VelvetPackStore.isBannedCar(name) else { return nil }
+        guard !VelvetPackStore.isBannedCar(name),
+              !name.contains("coupe-classic") else { return nil }
+        // carDefs asset redirect by def key, kind or
+        // full asset name; cache key stays the caller's.
+        let kindKey = name.hasPrefix("traffic-")
+            ? String(name.dropFirst("traffic-".count)) : name
+        let carDef = VelvetPackStore.config.carDefs[name]
+            ?? VelvetPackStore.config.carDefs[kindKey]
+        let loadName: String = {
+            if let asset = carDef?.asset, !asset.isEmpty,
+               !asset.contains("coupe-classic"),
+               !VelvetPackStore.isBannedCar(asset) {
+                return asset
+            }
+            return name
+        }()
         if let prototype = carPrototypes[name] {
             carCacheOrder.removeAll { $0 == name }
             carCacheOrder.append(name)
@@ -287,10 +319,15 @@ enum AssetLoader {
         }
         let generation = VelvetPackStore.generation
         await acquireRigidParseSlot()
-        let loaded = await load(named: name)
+        let loaded = await load(named: loadName)
         releaseRigidParseSlot()
         guard let loaded else { return nil }
-        groundCar(loaded, assetName: name)
+        if let def = carDef, Float(def.scale ?? 0) > 0,
+           Float(def.scale ?? 0) != 1 {
+            loaded.scale = loaded.scale
+                * SIMD3<Float>(repeating: Float(def.scale ?? 1))
+        }
+        groundCar(loaded, assetName: loadName)
         guard generation == VelvetPackStore.generation else {
             return loaded.clone(recursive: true)
         }
@@ -376,9 +413,22 @@ enum AssetLoader {
     static func groundCar(_ entity: Entity, assetName: String? = nil) {
         let bounds = entity.visualBounds(relativeTo: nil)
         guard bounds.min.y.isFinite else { return }
+        let kindKey = assetName.map {
+            $0.hasPrefix("traffic-")
+                ? String($0.dropFirst("traffic-".count)) : $0
+        }
+        let defOffset = assetName.flatMap {
+            VelvetPackStore.config.carDefs[$0]?.groundOffset
+        } ?? kindKey.flatMap {
+            VelvetPackStore.config.carDefs[$0]?.groundOffset
+        }
         let offset = assetName.flatMap {
             VelvetPackStore.config.assetGroundOffsets[$0]
-        } ?? VelvetPackStore.config.car.groundOffset
+        } ?? ((defOffset ?? 0) != 0
+            ? Float(defOffset ?? 0)
+            : VelvetPackStore.config.car.groundOffset)
+            + Float(VelvetPackStore.number(
+                "asset.carGroundOffsetAdjust", 0))
         entity.position.y += offset - bounds.min.y
     }
 
@@ -460,7 +510,7 @@ enum AssetLoader {
             return nil
         }
         let controller = found.owner.playAnimation(
-            clip.repeat(), transitionDuration: 0.2)
+            clip.repeat(), transitionDuration: Float(VelvetPackStore.number("asset.animationTransitionSeconds", 0.2)))
         controller.speed = speed
         if timeOffset > 0 {
             controller.time = timeOffset
@@ -590,7 +640,7 @@ enum AssetLoader {
             height *= 0.01
         }
         if height > 0.5 && height < 3.5 {
-            scale = (1.75 / height) * heightScale
+            scale = (Float(VelvetPackStore.number("asset.characterHeight", 1.75)) / height) * heightScale
         }
         model.scale = SIMD3<Float>(repeating: scale)
         let offsetX = clampOffset(-bounds.center.x * scale, limit: 0.6)
