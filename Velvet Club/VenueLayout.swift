@@ -134,8 +134,8 @@ enum VenueLayout {
         var width: Float
         var depth: Float
         var wallHeight: Float
-        let spawn: SIMD3<Float>
-        let spawnYaw: Float
+        var spawn: SIMD3<Float>
+        var spawnYaw: Float
         let cameraMinX: Float
         let cameraMaxX: Float
         let cameraMinZ: Float
