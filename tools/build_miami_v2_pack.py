@@ -38,15 +38,15 @@ MIAMI_V2_FLAGS: dict[str, bool] = {
     "stream.hazeEnabled": True,
     "stream.skyLifeEnabled": True,
     "miami.enabled": True,
-    "miami.decoTrimEnabled": True,
-    "miami.neonBoardsEnabled": True,
-    "miami.awningsEnabled": True,
-    "miami.stringLightsEnabled": True,
+    "miami.decoTrimEnabled": False,
+    "miami.neonBoardsEnabled": False,
+    "miami.awningsEnabled": False,
+    "miami.stringLightsEnabled": False,
     "miami.beachPropsEnabled": True,
     "miami.skylineEnabled": True,
     "miami.palmUplightsEnabled": True,
     "miami.propsEnabled": True,
-    "strip.storefrontsEnabled": True,
+    "strip.storefrontsEnabled": False,
     "strip.dressingEnabled": True,
     "strip.signalsEnabled": True,
     "strip.conesEnabled": False,
@@ -74,8 +74,8 @@ MIAMI_V2_NUMBERS: dict[str, float] = {
     "traffic.stadiumSouthLaneX": 57.4,
     "stream.groundWidth": 3600.0,
     "stream.groundDepth": 2600.0,
-    "stream.seaWidth": 4200.0,
-    "stream.seaDepth": 3200.0,
+    "stream.seaWidth": 7200.0,
+    "stream.seaDepth": 5600.0,
     "stream.hazeRadius": 960.0,
     "venue.groundTileSize": 16.0,
     "venue.roadSegmentLength": 16.0,
@@ -98,6 +98,28 @@ LEGACY_KEYS_TO_REMOVE: set[str] = {
     "cityGen.generatedOps",
 }
 
+LEGACY_TEXTS_TO_REMOVE: set[str] = {
+    "catalog.buildingPrefix",
+    "catalog.skyscrapersPrefix",
+    "catalog.shopsPrefix",
+    "catalog.landmarksPrefix",
+    "catalog.villasPrefix",
+    "catalog.trafficCarsPrefix",
+    "catalog.airportsPrefix",
+    "catalog.campusesPrefix",
+    "catalog.harborsPrefix",
+    "catalog.transitsPrefix",
+}
+
+LEGACY_LISTS_TO_REMOVE: set[str] = {
+    "catalog.excludedAssets",
+    "catalog.miamiArtDeco",
+    "catalog.miamiSkyscrapers",
+    "catalog.miamiVillas",
+    "strip.crosswalkXs",
+    "car.displayBayXs",
+}
+
 
 def upgrade_pack_json(raw: dict[str, Any], version: int, pack_id: str) -> tuple[dict[str, Any], int]:
     pack = dict(raw)
@@ -116,6 +138,18 @@ def upgrade_pack_json(raw: dict[str, Any], version: int, pack_id: str) -> tuple[
         numbers.pop(key, None)
     numbers.update(MIAMI_V2_NUMBERS)
     pack["numbers"] = numbers
+
+    if isinstance(pack.get("texts"), dict):
+        texts = dict(pack["texts"])
+        for key in LEGACY_TEXTS_TO_REMOVE:
+            texts.pop(key, None)
+        pack["texts"] = texts
+
+    if isinstance(pack.get("lists"), dict):
+        lists = dict(pack["lists"])
+        for key in LEGACY_LISTS_TO_REMOVE:
+            lists.pop(key, None)
+        pack["lists"] = lists
 
     # Drop legacy street layout overrides (old 535 m diorama walkAreas/colliders)
     if isinstance(pack.get("venueLayoutOverrides"), dict):

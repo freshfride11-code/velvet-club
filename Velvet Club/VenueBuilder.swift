@@ -990,10 +990,10 @@ enum VenueBuilder {
 
         if hasBillboard {
             for (bx, bz, yaw): (Float, Float, Float) in [
-                (76, 30.8, -Float.pi * 0.72),
-                (-78, 30.8, Float.pi * 0.72),
-                (120, -9.5, -Float.pi * 0.28),
-                (-120, -9.5, Float.pi * 0.28),
+                (80, 25.0, -Float.pi * 0.72),
+                (195, 25.0, -Float.pi * 0.78),
+                (-24, 24.5, Float.pi * 0.78),
+                (-260, 25.0, Float.pi * 0.72),
             ] {
                 if contains(origin: origin, x: bx, z: bz) {
                     upgradeWithUSDZ(
@@ -1575,7 +1575,7 @@ enum VenueBuilder {
         // clear of cross streets, the club forecourt
         // and the park opening.
         if VelvetPackStore.flag(
-            "strip.storefrontsEnabled", true) {
+            "strip.storefrontsEnabled", false) {
             let neonCycle = [bank.neonPink, bank.neonCyan,
                              bank.neonGold, bank.neonPurple]
             let segW = Float(VelvetPackStore.number(
@@ -1931,22 +1931,22 @@ enum VenueBuilder {
         guard VelvetPackStore.flag(
             "miami.enabled", true) else { return }
         if VelvetPackStore.flag(
-            "miami.decoTrimEnabled", true) {
+            "miami.decoTrimEnabled", false) {
             addMiamiDecoTrim(to: holder, origin: origin,
                              bank: bank, full: full)
         }
         if VelvetPackStore.flag(
-            "miami.neonBoardsEnabled", true) {
+            "miami.neonBoardsEnabled", false) {
             addMiamiNeonBoards(to: holder, origin: origin,
                                bank: bank)
         }
         if full && VelvetPackStore.flag(
-            "miami.awningsEnabled", true) {
+            "miami.awningsEnabled", false) {
             addMiamiAwnings(to: holder, origin: origin,
                             bank: bank)
         }
         if full && VelvetPackStore.flag(
-            "miami.stringLightsEnabled", true) {
+            "miami.stringLightsEnabled", false) {
             addMiamiStringLights(to: holder, origin: origin,
                                  bank: bank)
         }

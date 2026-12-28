@@ -1451,31 +1451,52 @@ final class CityChunkStreamer {
         holder.name = "citySkyline"
         let catalog = CityAssetCatalog.shared
         let heightScale = Float(VelvetPackStore.number("stream.skylineScale", 1))
+        let skyscraperPool = catalog.miamiSkyscrapers.isEmpty
+            ? catalog.skyscrapers : catalog.miamiSkyscrapers
 
-        // Far-horizon iconic Miami skyline silhouettes (Brickell, Downtown,
-        // and South-of-Fifth towers) so the skyline rises dramatically across
-        // Biscayne Bay from up to 2.5 km away at near-zero draw cost.
+        // Far-horizon iconic Miami skyline towers (Brickell, Midtown, and
+        // South Beach) rendered with real 3D USDZ skyscrapers so distant
+        // silhouettes across Biscayne Bay look authentic instead of blank boxes.
+        // Skip the immediate Velvet Club core where chunk lots already place
+        // full-detail USDZ towers on exact footprints.
         for (index, tower) in CityMap.skylineTowers.enumerated() {
-            let h = max(36, tower.h * heightScale)
-            let material: PhysicallyBasedMaterial
-            switch tower.tint {
-            case "aqua": material = bank.facadeCool
-            case "warm": material = bank.facadeWarm
-            default: material = bank.facadeCool
+            if abs(tower.x) < 260 && abs(tower.z) < 220 {
+                continue
             }
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(tower.w, h, tower.d)),
-                material: material,
-                at: SIMD3<Float>(tower.x, h * 0.5, tower.z),
-                name: "skylineTower_\(index)"))
-            // Iconic Miami neon crown band at skyscraper roof
-            let crownMat = index % 3 == 0 ? bank.neonCyan
-                : (index % 3 == 1 ? bank.neonPink : bank.neonGold)
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(tower.w + 0.6, 1.4, tower.d + 0.6)),
-                material: crownMat,
-                at: SIMD3<Float>(tower.x, h - 1.2, tower.z),
-                name: "districtSign"))
+            let targetH = max(56, tower.h * heightScale)
+            if let asset = catalog.pick(from: skyscraperPool, seed: index * 37 + 11) {
+                let tx = tower.x
+                let tz = tower.z
+                let tw = tower.w
+                let td = tower.d
+                let yaw = Float(index % 4) * (Float.pi * 0.5)
+                Task { @MainActor in
+                    guard holder.parent != nil,
+                          let clone = await AssetLoader.loadRigidClone(named: asset),
+                          holder.parent != nil else { return }
+                    let b = clone.visualBounds(relativeTo: nil)
+                    let ex = max(b.extents.x, 0.1)
+                    let ey = max(b.extents.y, 0.1)
+                    let ez = max(b.extents.z, 0.1)
+                    if ex.isFinite && ey.isFinite && ez.isFinite {
+                        let sX = min(2.4, max(0.75, tw / ex))
+                        let sZ = min(2.4, max(0.75, td / ez))
+                        let sXZ = min(sX, sZ)
+                        let sY = min(3.4, max(1.0, targetH / ey))
+                        clone.scale = clone.scale * SIMD3<Float>(sXZ, sY, sXZ)
+                        var pos = SIMD3<Float>(tx, 0, tz)
+                        if b.min.y.isFinite && abs(b.min.y) > 0.02 {
+                            pos.y -= b.min.y * sY
+                        }
+                        clone.position = pos
+                    } else {
+                        clone.position = SIMD3<Float>(tx, 0, tz)
+                    }
+                    clone.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+                    clone.name = "skylineTower_\(index)"
+                    holder.addChild(clone)
+                }
+            }
         }
 
         // Offshore Atlantic cruise ship & Biscayne Bay superyacht landmarks

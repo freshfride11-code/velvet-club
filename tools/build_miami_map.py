@@ -250,6 +250,7 @@ def build_curated_miami() -> dict:
         (-290, -150, -435, -230), # Dining Plaza open courtyard
         (72, 210, -435, -230),    # Velvet Arena waterfront bowl
         (-810, -570, -695, -475), # Wynwood Walls plaza
+        (-126, -24, -46, -8),     # Velvet Strip west Art Deco block
     ]
 
     # Mainland grid bands

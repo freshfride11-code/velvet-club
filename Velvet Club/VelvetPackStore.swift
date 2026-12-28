@@ -1437,18 +1437,12 @@ enum VelvetPackStore {
     private nonisolated static let legacyDioramaBlockedFlags: Set<String> = [
         "stream.skylineEnabled",
         "miami.enabled",
-        "miami.decoTrimEnabled",
-        "miami.neonBoardsEnabled",
-        "miami.awningsEnabled",
-        "miami.stringLightsEnabled",
         "miami.beachPropsEnabled",
         "miami.skylineEnabled",
         "miami.palmUplightsEnabled",
         "miami.propsEnabled",
-        "strip.storefrontsEnabled",
         "strip.dressingEnabled",
         "strip.signalsEnabled",
-        "strip.conesEnabled",
         "venue.furnitureEnabled",
         "venue.muralsEnabled",
         "venue.signpostsEnabled",
@@ -1467,6 +1461,32 @@ enum VelvetPackStore {
         "venue.sidewalkTileSize",
         "ferris.x", "ferris.z", "ferris.yaw",
         "camera.far",
+    ]
+
+    /// Legacy v68 set catalog.*Prefix to "v16-none-" / "v52-none-" to
+    /// hide bundled 3D USDZ buildings behind its 5,595 old diorama ops.
+    private nonisolated static let legacyDioramaBlockedTexts: Set<String> = [
+        "catalog.buildingPrefix",
+        "catalog.skyscrapersPrefix",
+        "catalog.shopsPrefix",
+        "catalog.landmarksPrefix",
+        "catalog.villasPrefix",
+        "catalog.trafficCarsPrefix",
+        "catalog.airportsPrefix",
+        "catalog.campusesPrefix",
+        "catalog.harborsPrefix",
+        "catalog.transitsPrefix",
+    ]
+
+    /// Legacy v68 blacklisted 454 bundled USDZ buildings/landmarks in
+    /// catalog.excludedAssets and set catalog.miami* to ["v16-none"].
+    private nonisolated static let legacyDioramaBlockedLists: Set<String> = [
+        "catalog.excludedAssets",
+        "catalog.miamiArtDeco",
+        "catalog.miamiSkyscrapers",
+        "catalog.miamiVillas",
+        "strip.crosswalkXs",
+        "car.displayBayXs",
     ]
 
     nonisolated static func flag(_ key: String, _ def: Bool) -> Bool {
@@ -1495,6 +1515,10 @@ enum VelvetPackStore {
     }
 
     nonisolated static func text(_ key: String, _ def: String) -> String {
+        if !isMiamiV2Pack,
+           legacyDioramaBlockedTexts.contains(key) {
+            return def
+        }
         configLock.lock()
         let runtime = runtimeTexts[key]
         configLock.unlock()
@@ -1507,7 +1531,11 @@ enum VelvetPackStore {
     }
 
     nonisolated static func list(_ key: String, _ def: [String]) -> [String] {
-        config.lists[key] ?? def
+        if !isMiamiV2Pack,
+           legacyDioramaBlockedLists.contains(key) {
+            return def
+        }
+        return config.lists[key] ?? def
     }
 
     nonisolated static func price(_ id: String, _ def: Int) -> Int {
