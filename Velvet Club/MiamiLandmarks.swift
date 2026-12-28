@@ -690,6 +690,6 @@ enum MiamiLandmarks {
         let minZ: Float = worldCentre.y - halfDepth
         let maxZ: Float = worldCentre.y + halfDepth
         let collider: Collider = .box(minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ)
-        CityColliderRegistry.add(owner: holder.name, collider: collider)
+        CityColliderRegistry.register(owner: holder.name, collider)
     }
 }
