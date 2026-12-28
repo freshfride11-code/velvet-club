@@ -358,6 +358,13 @@ final class GameViewModel: NSObject, ObservableObject {
     }
     @Published var showDebugHUD: Bool =
         UserDefaults.standard.bool(forKey: "velvetclub.debugHUD")
+    @Published var realWorldMiamiEnabled: Bool = Google3DTilesConfig.isEnabled
+    @Published var google3DTilesAPIKey: String = Google3DTilesConfig.storedAPIKey
+    @Published var google3DTilesStatus: String = Google3DTilesConfig.resolvedAPIKey.isEmpty
+        ? "Enter Google Maps API key"
+        : (Google3DTilesConfig.isEnabled ? "Ready" : "Off")
+    @Published var google3DTilesAttribution: String = ""
+    @Published var google3DTilesHeightOffset: Float = Google3DTilesConfig.heightOffsetMeters
 
     var venueDisplayName: String { currentVenue.displayName }
     var hudLocationName: String {
@@ -830,6 +837,7 @@ final class GameViewModel: NSObject, ObservableObject {
     private let playerCar = PlayerCarSystem()
     private let cityAudio = CityAudio()
     private let cityChunks = CityChunkStreamer()
+    private let google3DTiles = Google3DTilesStreamer()
     private var daylight: Float = 1
     private var duskIBLApplied = false
     private var lastPublishedClockMinute = -1
@@ -1083,12 +1091,14 @@ final class GameViewModel: NSObject, ObservableObject {
             playerCar.unload()
             streetCrowd.unload()
             cityChunks.unload()
+            google3DTiles.unload()
             AssetLoader.purgeCarCache()
         } else {
             // Stop further street streaming; already
             // visible cars stay so the road is not empty.
             streetLoadGeneration += 1
             streetCrowd.shedForMemoryWarning()
+            google3DTiles.shedForMemoryWarning()
         }
         assetStatus = "Memory trimmed to stay alive"
     }
@@ -1212,6 +1222,7 @@ final class GameViewModel: NSObject, ObservableObject {
         root.addChild(streetCrowd.root)
         root.addChild(playerCar.root)
         root.addChild(cityChunks.root)
+        google3DTiles.attach(to: root)
         ownedCarName = playerCar.activeKind?.title ?? ""
         // Traffic and showroom cars stream in only when
         // the player enters the street. Loading 38 car
@@ -2582,15 +2593,37 @@ final class GameViewModel: NSObject, ObservableObject {
             streamForwardXZ = SIMD2<Float>(sin(playerYaw), cos(playerYaw))
             streamSpeed = walkSpeed
         }
-        cityChunks.update(
-            playerPosition: playerPosition,
-            venue: currentVenue,
-            footprintMB: physFootprintMB(),
-            dt: dt,
-            forwardXZ: streamForwardXZ,
-            speed: streamSpeed)
-        cityChunks.applyAtmosphere(
-            cityEnvironment.atmosphere, force: false)
+        let real3DActive = currentVenue == .street && Google3DTilesConfig.isActive
+        if real3DActive {
+            google3DTiles.applyAtmosphere(cityEnvironment.atmosphere)
+            google3DTiles.update(
+                playerPosition: playerPosition,
+                venue: currentVenue,
+                footprintMB: physFootprintMB(),
+                dt: dt)
+            if google3DTilesStatus != google3DTiles.statusMessage {
+                google3DTilesStatus = google3DTiles.statusMessage
+            }
+            if google3DTilesAttribution != google3DTiles.attributionText {
+                google3DTilesAttribution = google3DTiles.attributionText
+            }
+            if google3DTiles.visibleTileCount > 0 && cityChunks.root.isEnabled {
+                cityChunks.unload()
+            }
+        } else {
+            if !google3DTilesAttribution.isEmpty {
+                google3DTilesAttribution = ""
+            }
+            cityChunks.update(
+                playerPosition: playerPosition,
+                venue: currentVenue,
+                footprintMB: physFootprintMB(),
+                dt: dt,
+                forwardXZ: streamForwardXZ,
+                speed: streamSpeed)
+            cityChunks.applyAtmosphere(
+                cityEnvironment.atmosphere, force: false)
+        }
         playerMapPosition = playerPosition
         playerMapYaw = playerYaw
         cameraMapYaw = cameraYaw
@@ -3482,6 +3515,8 @@ extension GameViewModel {
                 playerCar.unload()
                 streetCrowd.unload()
                 cityChunks.unload()
+                google3DTiles.unload()
+                google3DTilesAttribution = ""
                 let avail = availableMemoryMB()
                 if avail > 0 && avail < Double(MemoryBudget.availableFloorMB + 180) {
                     AssetLoader.purgeCarCache()
@@ -3596,11 +3631,17 @@ extension GameViewModel {
                 persistVenueBreadcrumb(
                     "Street playable: traffic deferred")
                 if let root = sceneRoot {
-                    cityChunks.attach(to: root)
+                    google3DTiles.attach(to: root)
+                    if !Google3DTilesConfig.isActive {
+                        cityChunks.attach(to: root)
+                        cityChunks.applyAtmosphere(
+                            cityEnvironment.atmosphere, force: true)
+                    } else {
+                        google3DTiles.restart()
+                        google3DTilesStatus = google3DTiles.statusMessage
+                    }
                     cityEnvironment.bindSceneRoot(root)
                     applyDuskIBL(to: root)
-                    cityChunks.applyAtmosphere(
-                        cityEnvironment.atmosphere, force: true)
                 }
                 startDeferredStreetLoad()
             } else if venue == .club && clubWasUnloaded {
@@ -3964,11 +4005,19 @@ extension GameViewModel {
         } else {
             teleportPlayer(to: destination, yaw: yaw)
         }
-        cityChunks.update(
-            playerPosition: playerPosition,
-            venue: currentVenue,
-            footprintMB: physFootprintMB(),
-            dt: 0)
+        if !Google3DTilesConfig.isActive {
+            cityChunks.update(
+                playerPosition: playerPosition,
+                venue: currentVenue,
+                footprintMB: physFootprintMB(),
+                dt: 0)
+        } else {
+            google3DTiles.update(
+                playerPosition: playerPosition,
+                venue: currentVenue,
+                footprintMB: physFootprintMB(),
+                dt: 1.0)
+        }
         streetCrowd.markForRelocation()
         refreshStreetNPCVisualsIfNeeded(force: true)
         showCityToast("Arrived: \(label)")
@@ -3978,6 +4027,63 @@ extension GameViewModel {
         showDebugHUD.toggle()
         UserDefaults.standard.set(
             showDebugHUD, forKey: "velvetclub.debugHUD")
+    }
+
+    /// Saves a Google Maps Map Tiles API key on-device and starts streaming
+    /// live Real-World Miami 3D photogrammetry immediately.
+    func setGoogle3DTilesAPIKey(_ key: String) {
+        let cleaned = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        Google3DTilesConfig.storedAPIKey = cleaned
+        google3DTilesAPIKey = cleaned
+        if !cleaned.isEmpty {
+            Google3DTilesConfig.isEnabled = true
+            realWorldMiamiEnabled = true
+        }
+        syncRealWorldMiamiMode()
+        showCityToast(cleaned.isEmpty
+            ? "Google 3D API key cleared"
+            : "Google 3D Miami key saved")
+    }
+
+    /// Toggles between Real-World Miami 3D (Google Photorealistic 3D Tiles)
+    /// and the local Miami city without restarting the app.
+    func toggleRealWorldMiami() {
+        if !realWorldMiamiEnabled && Google3DTilesConfig.resolvedAPIKey.isEmpty {
+            showCityToast("Enter a Google Maps API key first")
+            return
+        }
+        realWorldMiamiEnabled.toggle()
+        Google3DTilesConfig.isEnabled = realWorldMiamiEnabled
+        syncRealWorldMiamiMode()
+    }
+
+    /// Fine-tunes the vertical elevation offset of streamed Google 3D Tiles
+    /// so roads and sidewalks sit flush under tires and shoes.
+    func nudgeGoogle3DTilesHeight(_ delta: Float) {
+        let next = min(40.0, max(-40.0, google3DTilesHeightOffset + delta))
+        google3DTilesHeightOffset = next
+        google3DTiles.applyHeightOffset(next)
+    }
+
+    private func syncRealWorldMiamiMode() {
+        let active = Google3DTilesConfig.isActive
+        if active {
+            if let root = sceneRoot {
+                google3DTiles.attach(to: root)
+            }
+            google3DTiles.restart()
+            google3DTilesStatus = google3DTiles.statusMessage
+        } else {
+            google3DTiles.unload()
+            google3DTilesStatus = Google3DTilesConfig.resolvedAPIKey.isEmpty
+                ? "Enter Google Maps API key" : "Off"
+            google3DTilesAttribution = ""
+            if currentVenue == .street, let root = sceneRoot {
+                cityChunks.attach(to: root)
+                cityChunks.applyAtmosphere(cityEnvironment.atmosphere, force: true)
+            }
+        }
+        applyVenueVisibility()
     }
 
     /// Fade the 3D view to black before a place change.
@@ -4037,9 +4143,13 @@ extension GameViewModel {
         venueLights?.isEnabled = !inClub
             && currentVenue != .street
             && currentVenue != .rooftop
-        traffic.root.isEnabled = currentVenue == .street
-        playerCar.root.isEnabled = currentVenue == .street
-        cityChunks.root.isEnabled = currentVenue == .street
+        let onStreet = currentVenue == .street
+        let real3DActive = onStreet && Google3DTilesConfig.isActive
+        let real3DReady = real3DActive && google3DTiles.visibleTileCount > 0
+        traffic.root.isEnabled = onStreet
+        playerCar.root.isEnabled = onStreet
+        google3DTiles.root.isEnabled = real3DActive
+        cityChunks.root.isEnabled = onStreet && !real3DReady
         for (venue, holder) in venueHolders {
             // Street USDZ is the old cramped boulevard.
             // Chunks now own the open-world dressing, so

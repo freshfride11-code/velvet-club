@@ -162,7 +162,7 @@ enum VenueLayout {
         /// through anything, ever.
         func placedColliders(
             near position: SIMD3<Float>) -> [Collider] {
-            venue == .street
+            venue == .street && !Google3DTilesConfig.isActive
                 ? CityColliderRegistry.near(position) : []
         }
 
@@ -276,6 +276,15 @@ enum VenueLayout {
         default: layout = apartment
         }
         layout.venue = venue
+        if venue == .street && Google3DTilesConfig.isActive {
+            layout.areas = [
+                WalkArea(
+                    minX: CityMap.minX + 20, maxX: CityMap.maxX - 20,
+                    minZ: CityMap.minZ + 20, maxZ: CityMap.maxZ - 20)
+            ]
+            layout.colliders = []
+            return layout
+        }
         // Server venue structure: a pack moves spawns,
         // doors, seats, walk areas and colliders with
         // no build. Present fields replace, absent

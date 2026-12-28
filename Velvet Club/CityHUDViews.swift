@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 import simd
 
 
@@ -655,6 +656,10 @@ struct CityMenuPanel: View {
                         .buttonStyle(.plain)
                     }
                     }
+
+                    menuSection("REAL-WORLD MIAMI 3D") {
+                        Google3DTilesMenuSection(viewModel: viewModel)
+                    }
                 }
                 .padding(CGFloat(VelvetPackStore.number("hud.menuPanelPadding", 14)))
             }
@@ -736,6 +741,147 @@ struct CityMenuPanel: View {
             RoundedRectangle(cornerRadius: 9)
                 .stroke(Color.white.opacity(0.08), lineWidth: 1)
         )
+    }
+}
+
+/// Settings controls for live Google Photorealistic 3D Tiles inside Menu.
+struct Google3DTilesMenuSection: View {
+    @ObservedObject var viewModel: GameViewModel
+    @State private var draftKey: String = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                viewModel.toggleRealWorldMiami()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "globe.americas.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(HUDTheme.gold)
+                        .frame(width: 22)
+                    Text("Google 3D Miami")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Text(viewModel.realWorldMiamiEnabled ? "ON" : "OFF")
+                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .foregroundStyle(viewModel.realWorldMiamiEnabled ? .black : .white.opacity(0.85))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(viewModel.realWorldMiamiEnabled ? HUDTheme.gold : Color.white.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 36)
+                .background(HUDTheme.surfaceFill)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.08), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 6) {
+                SecureField("Google Maps API Key", text: $draftKey)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 8)
+                    .frame(height: 32)
+                    .background(Color.black.opacity(0.35))
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.14), lineWidth: 1))
+
+                Button {
+                    if let pasted = UIPasteboard.general.string {
+                        draftKey = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+                        viewModel.setGoogle3DTilesAPIKey(draftKey)
+                    }
+                } label: {
+                    Text("Paste")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .frame(height: 32)
+                        .background(Color.white.opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    viewModel.setGoogle3DTilesAPIKey(draftKey)
+                } label: {
+                    Text("Save")
+                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 8)
+                        .frame(height: 32)
+                        .background(HUDTheme.gold)
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(viewModel.google3DTilesStatus.hasPrefix("Live")
+                          ? Color.green
+                          : (viewModel.google3DTilesStatus.hasPrefix("Error") ? Color.red : HUDTheme.gold))
+                    .frame(width: 6, height: 6)
+                Text(viewModel.google3DTilesStatus)
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.78))
+                    .lineLimit(2)
+            }
+            .padding(.horizontal, 4)
+
+            if viewModel.realWorldMiamiEnabled {
+                HStack(spacing: 6) {
+                    Text("Ground Height")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.72))
+                    Spacer()
+                    Button {
+                        viewModel.nudgeGoogle3DTilesHeight(-0.5)
+                    } label: {
+                        Text("-0.5m")
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
+                            .background(Color.white.opacity(0.14))
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                    }
+                    .buttonStyle(.plain)
+
+                    Text(String(format: "%+.1fm", viewModel.google3DTilesHeightOffset))
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(HUDTheme.gold)
+                        .frame(minWidth: 42)
+
+                    Button {
+                        viewModel.nudgeGoogle3DTilesHeight(0.5)
+                    } label: {
+                        Text("+0.5m")
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
+                            .background(Color.white.opacity(0.14))
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 6)
+                .background(HUDTheme.surfaceFill)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        .onAppear {
+            if draftKey.isEmpty {
+                draftKey = viewModel.google3DTilesAPIKey
+            }
+        }
     }
 }
 

@@ -73,6 +73,26 @@ struct ContentView: View {
             if VelvetPackStore.flag("hud.showEmote", true) {
                 emoteOverlay
             }
+            if viewModel.currentVenue == .street && !viewModel.google3DTilesAttribution.isEmpty {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Text(viewModel.google3DTilesAttribution)
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.black.opacity(0.42))
+                            .clipShape(Capsule())
+                        Spacer()
+                    }
+                    .padding(.leading, 14)
+                    .padding(.bottom, 8)
+                }
+                .allowsHitTesting(false)
+            }
             if showCityMenu {
                 cityMenuOverlay
             }
