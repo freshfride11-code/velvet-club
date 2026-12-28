@@ -1422,7 +1422,59 @@ enum VelvetPackStore {
         runtimeTexts.removeAll()
     }
 
+    /// True when the active remote pack explicitly targets the
+    /// extended 3.6 km x 2.6 km Miami v2 world (`world.miamiV2: true`).
+    /// Pre-v2 packs (v68-v70) keep their interiors, audio, UI, economy,
+    /// and vehicle assets active, while their old 535 m diorama spatial
+    /// bounds and city-suppression flags are quarantined.
+    nonisolated static var isMiamiV2Pack: Bool {
+        configLock.lock()
+        let runtime = runtimeFlags["world.miamiV2"]
+        configLock.unlock()
+        return runtime ?? config.flags["world.miamiV2"] ?? false
+    }
+
+    private nonisolated static let legacyDioramaBlockedFlags: Set<String> = [
+        "stream.skylineEnabled",
+        "miami.enabled",
+        "miami.decoTrimEnabled",
+        "miami.neonBoardsEnabled",
+        "miami.awningsEnabled",
+        "miami.stringLightsEnabled",
+        "miami.beachPropsEnabled",
+        "miami.skylineEnabled",
+        "miami.palmUplightsEnabled",
+        "miami.propsEnabled",
+        "strip.storefrontsEnabled",
+        "strip.dressingEnabled",
+        "strip.signalsEnabled",
+        "strip.conesEnabled",
+        "venue.furnitureEnabled",
+        "venue.muralsEnabled",
+        "venue.signpostsEnabled",
+    ]
+
+    private nonisolated static let legacyDioramaBlockedNumbers: Set<String> = [
+        "traffic.minX", "traffic.maxX", "traffic.minZ", "traffic.maxZ",
+        "traffic.northboundLaneX", "traffic.southboundLaneX",
+        "traffic.stadiumNorthLaneX", "traffic.stadiumSouthLaneX",
+        "car.deliveryBayX", "car.deliveryBayZ", "car.displayBayZ",
+        "stream.groundWidth", "stream.groundDepth",
+        "stream.seaWidth", "stream.seaDepth",
+        "stream.hazeRadius", "stream.radius", "stream.shellRadius",
+        "stream.skylinePoolSize",
+        "venue.groundTileSize", "venue.roadSegmentLength",
+        "venue.sidewalkTileSize",
+        "ferris.x", "ferris.z", "ferris.yaw",
+        "camera.far",
+    ]
+
     nonisolated static func flag(_ key: String, _ def: Bool) -> Bool {
+        if key != "world.miamiV2",
+           !isMiamiV2Pack,
+           legacyDioramaBlockedFlags.contains(key) {
+            return def
+        }
         configLock.lock()
         let runtime = runtimeFlags[key]
         configLock.unlock()
@@ -1430,6 +1482,10 @@ enum VelvetPackStore {
     }
 
     nonisolated static func number(_ key: String, _ def: Double) -> Double {
+        if !isMiamiV2Pack,
+           legacyDioramaBlockedNumbers.contains(key) {
+            return def
+        }
         configLock.lock()
         let runtime = runtimeNumbers[key]
         configLock.unlock()

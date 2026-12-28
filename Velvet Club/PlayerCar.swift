@@ -384,8 +384,12 @@ final class PlayerCarSystem {
 
     init() {
         var loaded = PlayerCarStore.load()
-        // Migrate any car saved at the legacy sidewalk bay onto the new curb bay.
-        if abs(loaded.x - 30) < 2.0 && abs(loaded.z - 19.2) < 1.5 {
+        // Migrate any car saved at the legacy sidewalk bay (x = 30, z = 19.2)
+        // or the squeezed v68 pack bay (x = 7, between showroom cars at 0 and 16)
+        // onto the open Miami south-curb delivery bay.
+        let atLegacySidewalk = abs(loaded.x - 30) < 2.0 && abs(loaded.z - 19.2) < 1.5
+        let atSqueezedV68Bay = abs(loaded.x - 7) < 3.0 && abs(loaded.z - 15.75) < 2.0
+        if atLegacySidewalk || atSqueezedV68Bay {
             loaded.x = Self.deliveryBay.x
             loaded.z = Self.deliveryBay.z
         }

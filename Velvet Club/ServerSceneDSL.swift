@@ -83,8 +83,7 @@ enum ServerSceneDSL {
         // 535 x 440 m diorama (including double-scaled v29-taxi props and
         // stacked signs). Keep indoor venues, sky, audio, and car textures
         // active, and only run street sceneOps from packs built for Miami v2.
-        if venue == "street",
-           !VelvetPackStore.flag("world.miamiV2", false) {
+        if venue == "street", !VelvetPackStore.isMiamiV2Pack {
             return []
         }
         let cap = max(0, Int(VelvetPackStore.number(

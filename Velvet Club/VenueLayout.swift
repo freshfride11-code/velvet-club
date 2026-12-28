@@ -280,6 +280,9 @@ enum VenueLayout {
         // doors, seats, walk areas and colliders with
         // no build. Present fields replace, absent
         // fields keep the shipped layout.
+        if venue == .street && !VelvetPackStore.isMiamiV2Pack {
+            return layout
+        }
         guard let override = VelvetPackStore.config
             .venueLayoutOverrides[venue.rawValue]
         else { return layout }
