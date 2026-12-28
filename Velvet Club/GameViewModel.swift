@@ -3169,7 +3169,10 @@ final class GameViewModel: NSObject, ObservableObject {
         // default: ignoring it made the framing jump
         // back close after every orbit.
         let pitch = cameraPitch
-        let targetY: Float = Float(VelvetPackStore.number(
+        let streetGroundY: Float = currentVenue == .street
+            ? CityMap.bridgeHeight(x: playerPosition.x, z: playerPosition.z)
+            : 0
+        let targetY: Float = streetGroundY + Float(VelvetPackStore.number(
             "camera.targetY",
             currentVenue == .street ? 1.15 : 1.25))
         var lookAhead = SIMD3<Float>.zero
@@ -3188,11 +3191,12 @@ final class GameViewModel: NSObject, ObservableObject {
             targetY: targetY)
         var position = pose.position
         var target = pose.target
+        let minCamY = streetGroundY + layout.cameraMinY
         position.x = min(max(position.x, layout.cameraMinX),
                          layout.cameraMaxX)
         position.z = min(max(position.z, layout.cameraMinZ),
                          layout.cameraMaxZ)
-        position.y = min(max(position.y, layout.cameraMinY),
+        position.y = min(max(position.y, minCamY),
                          layout.cameraMaxY)
         // Boom swings sideways/lifts at full length
         // instead of pulling in close, indoors and out.
@@ -3210,7 +3214,7 @@ final class GameViewModel: NSObject, ObservableObject {
         position.z = min(max(position.z, layout.cameraMinZ),
                          layout.cameraMaxZ)
         position.y = min(
-            max(position.y, layout.cameraMinY),
+            max(position.y, minCamY),
             min(layout.cameraMaxY,
                 targetY + Float(VelvetPackStore.number(
                     "camera.maxHeightAboveTarget", 4.6))))
@@ -3865,7 +3869,9 @@ extension GameViewModel {
         cameraSnapNext = true
         playerRig.setAvatarVisible(true)
         stickVector = .zero
-        playerRig.root.position = playerPosition
+        let spawnGroundY = currentLayout.groundHeight(at: playerPosition)
+        playerRig.root.position = SIMD3<Float>(
+            playerPosition.x, spawnGroundY, playerPosition.z)
         playerRig.root.orientation = simd_quatf(
             angle: yaw, axis: SIMD3<Float>(0, 1, 0))
         updateCamera()

@@ -213,7 +213,9 @@ enum VenueLayout {
         /// VIP tiers, altar platform. Zero elsewhere.
         func groundHeight(at position: SIMD3<Float>) -> Float {
             let point = SIMD2<Float>(position.x, position.z)
-            var height: Float = 0
+            var height: Float = venue == .street
+                ? CityMap.bridgeHeight(x: position.x, z: position.z)
+                : 0
             for zone in groundZones where zone.contains(point) {
                 height = max(height, zone.height)
             }
@@ -492,7 +494,7 @@ enum VenueLayout {
         // (Brickell, Downtown, MacArthur & Venetian Causeways, South Beach).
         cameraMinX: CityMap.cameraMinX, cameraMaxX: CityMap.cameraMaxX,
         cameraMinZ: CityMap.cameraMinZ, cameraMaxZ: CityMap.cameraMaxZ,
-        cameraMinY: 0.9, cameraMaxY: 28,
+        cameraMinY: 0.9, cameraMaxY: 44,
         cameraDistance: 9.6,
         areas: CityMap.landAreas,
         // Only visible objects collide on the street:

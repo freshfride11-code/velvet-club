@@ -185,22 +185,23 @@ enum MiamiLandmarks {
                 if contains(origin: origin, x: x, z: cz) {
                     let lx = x - origin.x
                     let lz = cz - origin.z
+                    let baseY = CityMap.bridgeHeight(x: x, z: cz)
                     for side: Float in [-1, 1] {
                         let poleZ = lz + side * 9.8
                         holder.addChild(bank.entity(
                             mesh: bank.box(SIMD3<Float>(0.22, 6.8, 0.22)),
                             material: poleMat,
-                            at: SIMD3<Float>(lx, 3.4, poleZ),
+                            at: SIMD3<Float>(lx, baseY + 3.4, poleZ),
                             name: "causewayLampPole"))
                         holder.addChild(bank.entity(
                             mesh: bank.box(SIMD3<Float>(0.24, 0.18, 1.8)),
                             material: poleMat,
-                            at: SIMD3<Float>(lx, 6.75, poleZ - side * 0.8),
+                            at: SIMD3<Float>(lx, baseY + 6.75, poleZ - side * 0.8),
                             name: "causewayLampArm"))
                         holder.addChild(bank.entity(
                             mesh: bank.box(SIMD3<Float>(0.42, 0.16, 0.65)),
                             material: bank.lampGlow,
-                            at: SIMD3<Float>(lx, 6.62, poleZ - side * 1.55),
+                            at: SIMD3<Float>(lx, baseY + 6.62, poleZ - side * 1.55),
                             name: "StreetLampHeads"))
                     }
                 }
@@ -222,13 +223,14 @@ enum MiamiLandmarks {
     ) {
         let lx = worldX - origin.x
         let lz = roadZ - origin.z
+        let baseY = CityMap.bridgeHeight(x: worldX, z: roadZ)
         // Twin steel portal columns outside both curbs (span 17.6 m clear of all 4 lanes)
         for side: Float in [-1, 1] {
             let colZ = lz + side * 8.8
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(0.55, 8.4, 0.55)),
                 material: steel,
-                at: SIMD3<Float>(lx, 4.2, colZ),
+                at: SIMD3<Float>(lx, baseY + 4.2, colZ),
                 name: "i395GantryPost"))
             registerBox(
                 holder: holder,
@@ -239,7 +241,7 @@ enum MiamiLandmarks {
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(0.48, 0.62, 18.2)),
             material: steel,
-            at: SIMD3<Float>(lx, 8.0, lz),
+            at: SIMD3<Float>(lx, baseY + 8.0, lz),
             name: "i395GantryTruss"))
 
         // Eastbound overhead sign board (over eastbound lane z = roadZ + 2.6, facing -X)
@@ -247,12 +249,12 @@ enum MiamiLandmarks {
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(0.22, 2.55, 6.8)),
             material: backing,
-            at: SIMD3<Float>(lx, 7.6, eastZ),
+            at: SIMD3<Float>(lx, baseY + 7.6, eastZ),
             name: "i395SignBackingEast"))
         holder.addChild(makeSignFace(
             textureName: eastTexture,
             width: 6.72, height: 2.52,
-            at: SIMD3<Float>(lx - 0.14, 7.6, eastZ),
+            at: SIMD3<Float>(lx - 0.14, baseY + 7.6, eastZ),
             yaw: -.pi / 2,
             emissive: 0.75,
             name: "i395SignFaceEast"))
@@ -262,12 +264,12 @@ enum MiamiLandmarks {
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(0.22, 2.55, 6.8)),
             material: backing,
-            at: SIMD3<Float>(lx, 7.6, westZ),
+            at: SIMD3<Float>(lx, baseY + 7.6, westZ),
             name: "i395SignBackingWest"))
         holder.addChild(makeSignFace(
             textureName: westTexture,
             width: 6.72, height: 2.52,
-            at: SIMD3<Float>(lx + 0.14, 7.6, westZ),
+            at: SIMD3<Float>(lx + 0.14, baseY + 7.6, westZ),
             yaw: .pi / 2,
             emissive: 0.75,
             name: "i395SignFaceWest"))

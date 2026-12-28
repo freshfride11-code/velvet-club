@@ -488,10 +488,18 @@ final class TrafficSystem {
     }
 
     private func place(_ car: Car) {
-        car.entity.position = SIMD3<Float>(car.x, 0, car.laneZ)
-        car.entity.orientation = simd_quatf(
+        let y = CityMap.bridgeHeight(x: car.x, z: car.laneZ)
+        car.entity.position = SIMD3<Float>(car.x, y > 0.01 ? y + 0.05 : 0, car.laneZ)
+        let pitch = CityMap.bridgePitch(
+            x: car.x, z: car.laneZ,
+            forwardX: car.direction, forwardZ: 0)
+        let qYaw = simd_quatf(
             angle: car.direction > 0 ? 0 : .pi,
             axis: SIMD3<Float>(0, 1, 0))
+        let qPitch = simd_quatf(
+            angle: pitch,
+            axis: SIMD3<Float>(0, 0, 1))
+        car.entity.orientation = qYaw * qPitch
     }
 
     // MARK: - Collision interface
@@ -993,7 +1001,18 @@ final class TrafficSystem {
                     if car.z < zMinBound { car.z = zMaxBound }
                 }
             }
-            car.entity.position = SIMD3<Float>(car.x, 0, car.z)
+            let crossY = CityMap.bridgeHeight(x: car.x, z: car.z)
+            car.entity.position = SIMD3<Float>(car.x, crossY > 0.01 ? crossY + 0.05 : 0, car.z)
+            let crossPitch = CityMap.bridgePitch(
+                x: car.x, z: car.z,
+                forwardX: 0, forwardZ: car.direction)
+            let crossYaw = simd_quatf(
+                angle: car.direction > 0 ? -.pi / 2 : .pi / 2,
+                axis: SIMD3<Float>(0, 1, 0))
+            let crossPitchQ = simd_quatf(
+                angle: crossPitch,
+                axis: SIMD3<Float>(0, 0, 1))
+            car.entity.orientation = crossYaw * crossPitchQ
             // Rigged wheels: roll from road speed, front
             // pair steers into the intersection approach.
             car.wheelSpin -= car.speed / Float(VelvetPackStore.number("traffic.crossWheelRadius", 0.35)) * dt

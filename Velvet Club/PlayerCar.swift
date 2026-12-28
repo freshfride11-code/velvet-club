@@ -403,7 +403,8 @@ final class PlayerCarSystem {
     }
 
     var position: SIMD3<Float> {
-        SIMD3<Float>(state.x, 0, state.z)
+        let y = CityMap.bridgeHeight(x: state.x, z: state.z)
+        return SIMD3<Float>(state.x, y > 0.01 ? y + 0.05 : 0, state.z)
     }
 
     var heading: Float { state.heading }
@@ -777,9 +778,17 @@ final class PlayerCarSystem {
     private func placeOwnedCar() {
         guard let ownedEntity else { return }
         ownedEntity.position = position
-        ownedEntity.orientation = simd_quatf(
+        let pitch = CityMap.bridgePitch(
+            x: state.x, z: state.z,
+            forwardX: cos(state.heading),
+            forwardZ: sin(state.heading))
+        let qYaw = simd_quatf(
             angle: -state.heading,
             axis: SIMD3<Float>(0, 1, 0))
+        let qPitch = simd_quatf(
+            angle: pitch,
+            axis: SIMD3<Float>(0, 0, 1))
+        ownedEntity.orientation = qYaw * qPitch
     }
 
     // MARK: - Proximity and colliders

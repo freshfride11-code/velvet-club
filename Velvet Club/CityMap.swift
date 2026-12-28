@@ -440,6 +440,91 @@ enum CityMap {
         return false
     }
 
+    struct BridgeSpan: Sendable {
+        let minX: Float
+        let maxX: Float
+        let minZ: Float
+        let maxZ: Float
+        let alongX: Bool
+        let apexHeight: Float
+    }
+
+    /// Elevated C1 cosine-arch bridge spans across Biscayne Bay & the Miami River.
+    /// Uses h(u) = H * sin^2(pi * u) so both height and slope are 0 at each abutment
+    /// (zero bump onto ramps) and peak cleanly over shipping channels.
+    static let bridgeSpans: [BridgeSpan] = {
+        var spans: [BridgeSpan] = [
+            // MacArthur Causeway I-395 (z = -3.5..24.5):
+            // 13.5 m main cruise-channel arch + 6.5 m mid-bay + 8.5 m east-bay arches
+            BridgeSpan(minX: 252, maxX: 468, minZ: -3.5, maxZ: 24.5, alongX: true, apexHeight: 13.5),
+            BridgeSpan(minX: 732, maxX: 908, minZ: -3.5, maxZ: 24.5, alongX: true, apexHeight: 6.5),
+            BridgeSpan(minX: 1212, maxX: 1458, minZ: -3.5, maxZ: 24.5, alongX: true, apexHeight: 8.5),
+            // Venetian Causeway scenic bay arches (z = -470..-438)
+            BridgeSpan(minX: 252, maxX: 498, minZ: -470, maxZ: -438, alongX: true, apexHeight: 5.5),
+            BridgeSpan(minX: 752, maxX: 948, minZ: -470, maxZ: -438, alongX: true, apexHeight: 5.5),
+            BridgeSpan(minX: 1212, maxX: 1458, minZ: -470, maxZ: -438, alongX: true, apexHeight: 5.5),
+            // Island connector bridges (Watson -> Venetian West, Star -> Venetian East)
+            BridgeSpan(minX: 588, maxX: 612, minZ: -322, maxZ: -148, alongX: false, apexHeight: 4.0),
+            BridgeSpan(minX: 1048, maxX: 1072, minZ: -322, maxZ: -178, alongX: false, apexHeight: 4.0)
+        ]
+        // Miami River bridges along every Mainland N-S avenue (z = 262..338)
+        for road in northSouthRoads where road.x <= 230 {
+            let hw = road.halfWidth + 4.0
+            spans.append(BridgeSpan(
+                minX: road.x - hw, maxX: road.x + hw,
+                minZ: 262, maxZ: 338,
+                alongX: false, apexHeight: 4.2))
+        }
+        return spans
+    }()
+
+    /// Elevation in metres above sea level (y = 0) at world (x, z).
+    static func bridgeHeight(x: Float, z: Float) -> Float {
+        var best: Float = 0
+        for span in bridgeSpans {
+            guard x >= span.minX && x <= span.maxX
+                    && z >= span.minZ && z <= span.maxZ else { continue }
+            let u: Float
+            if span.alongX {
+                let len = max(1, span.maxX - span.minX)
+                u = min(max((x - span.minX) / len, 0), 1)
+            } else {
+                let len = max(1, span.maxZ - span.minZ)
+                u = min(max((z - span.minZ) / len, 0), 1)
+            }
+            let s = sin(Float.pi * u)
+            let h = span.apexHeight * s * s
+            if h > best { best = h }
+        }
+        return best
+    }
+
+    /// Pitch angle (radians, positive = nose up) for a vehicle at (x, z)
+    /// facing unit horizontal forward vector (forwardX, forwardZ).
+    static func bridgePitch(
+        x: Float,
+        z: Float,
+        forwardX: Float,
+        forwardZ: Float
+    ) -> Float {
+        for span in bridgeSpans {
+            guard x >= span.minX && x <= span.maxX
+                    && z >= span.minZ && z <= span.maxZ else { continue }
+            if span.alongX {
+                let len = max(1, span.maxX - span.minX)
+                let u = min(max((x - span.minX) / len, 0), 1)
+                let dhdx = (Float.pi * span.apexHeight / len) * sin(2 * Float.pi * u)
+                return atan(dhdx * forwardX)
+            } else {
+                let len = max(1, span.maxZ - span.minZ)
+                let u = min(max((z - span.minZ) / len, 0), 1)
+                let dhdz = (Float.pi * span.apexHeight / len) * sin(2 * Float.pi * u)
+                return atan(dhdz * forwardZ)
+            }
+        }
+        return 0
+    }
+
     /// True if (x, z) is open water (not dry land, island, or bridge).
     static func isWater(x: Float, z: Float) -> Bool {
         if isIsland(x: x, z: z) { return false }

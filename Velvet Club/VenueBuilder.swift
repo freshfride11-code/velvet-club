@@ -124,7 +124,7 @@ enum VenueBuilder {
             }
         }
 
-        // 2. North-South avenues + Miami River & island connector bridges
+        // 2. North-South avenues + sloped arched Miami River & island connector bridges
         let segStep = Float(VelvetPackStore.number("venue.roadSegmentLength", 16.0))
         for road in CityMap.northSouthRoads {
             let centre = road.x
@@ -136,37 +136,77 @@ enum VenueBuilder {
             guard rx2 - rx1 > 0.2, rz2 - rz1 > 0.2 else { continue }
             var segZ = rz1
             while segZ < rz2 {
-                let nextZ = min(rz2, segZ + segStep)
+                let probeY = CityMap.bridgeHeight(x: centre, z: segZ + 4)
+                let onBridgeNow = (CityMap.isBridge(x: centre, z: segZ + 4)
+                    && CityMap.isWater(x: centre, z: segZ + 4)) || probeY > 0.01
+                let step = onBridgeNow ? min(8.0, segStep) : segStep
+                let nextZ = min(rz2, segZ + step)
                 let segDepth = nextZ - segZ
                 let segWidth = rx2 - rx1
                 let lx = (rx1 + rx2) * 0.5 - origin.x
                 let lz = (segZ + nextZ) * 0.5 - origin.z
                 let midZ = (segZ + nextZ) * 0.5
-                let onBridge = CityMap.isBridge(x: centre, z: midZ)
-                    && CityMap.isWater(x: centre, z: midZ)
-                let deckY: Float = onBridge ? 0.048 : 0.032
-                holder.addChild(bank.entity(
-                    mesh: bank.plane(width: segWidth, depth: segDepth),
-                    material: bank.asphalt,
-                    at: SIMD3<Float>(lx, deckY, lz),
-                    name: onBridge ? "canalBridgeDeck" : "nsAsphalt"))
+                let y0 = CityMap.bridgeHeight(x: centre, z: segZ)
+                let y1 = CityMap.bridgeHeight(x: centre, z: nextZ)
+                let midY = (y0 + y1) * 0.5
+                let dy = y1 - y0
+                let onBridge = onBridgeNow || midY > 0.01
+                let deckY: Float = onBridge ? midY + 0.048 : 0.032
+                let slopedDepth = onBridge ? hypot(segDepth, dy) + 0.14 : segDepth
+                let tiltX: Float = onBridge ? -atan2(dy, max(0.01, segDepth)) : 0
+                let qTilt = simd_quatf(angle: tiltX, axis: SIMD3<Float>(1, 0, 0))
+
+                if onBridge {
+                    // Solid structural girder deck with asphalt surface flush at deckY
+                    let girder = bank.entity(
+                        mesh: bank.box(SIMD3<Float>(segWidth, 0.44, slopedDepth)),
+                        material: bank.asphalt,
+                        at: SIMD3<Float>(lx, deckY - 0.22, lz),
+                        name: "canalBridgeDeck")
+                    girder.orientation = qTilt
+                    holder.addChild(girder)
+                } else {
+                    holder.addChild(bank.entity(
+                        mesh: bank.plane(width: segWidth, depth: segDepth),
+                        material: bank.asphalt,
+                        at: SIMD3<Float>(lx, deckY, lz),
+                        name: "nsAsphalt"))
+                }
                 if onBridge && segDepth > 0.25 {
                     for side: Float in [-1, 1] {
                         let walkX = centre + side * (nsHalf + 1.7)
                         if walkX >= chunkMinX && walkX < chunkMaxX {
-                            holder.addChild(bank.entity(
-                                mesh: bank.box(SIMD3<Float>(3.4, 0.14, segDepth)),
+                            let walk = bank.entity(
+                                mesh: bank.box(SIMD3<Float>(3.4, 0.36, slopedDepth)),
                                 material: bank.sidewalk,
-                                at: SIMD3<Float>(walkX - origin.x, 0.07, lz),
-                                name: "bridgeWalkway"))
+                                at: SIMD3<Float>(walkX - origin.x, deckY - 0.10, lz),
+                                name: "bridgeWalkway")
+                            walk.orientation = qTilt
+                            holder.addChild(walk)
                         }
                         let railX = centre + side * (nsHalf + 3.25)
                         if railX >= chunkMinX && railX < chunkMaxX {
-                            holder.addChild(bank.entity(
-                                mesh: bank.box(SIMD3<Float>(0.34, 0.92, segDepth)),
+                            let rail = bank.entity(
+                                mesh: bank.box(SIMD3<Float>(0.34, 0.96, slopedDepth)),
                                 material: bank.curb,
-                                at: SIMD3<Float>(railX - origin.x, 0.46, lz),
-                                name: "bridgeParapet"))
+                                at: SIMD3<Float>(railX - origin.x, deckY + 0.46, lz),
+                                name: "bridgeParapet")
+                            rail.orientation = qTilt
+                            holder.addChild(rail)
+                        }
+                    }
+                    // Concrete support piers dropping from bridge arch into the river/bay every ~24 m
+                    if midY > 0.8 && abs(midZ.truncatingRemainder(dividingBy: 24)) < step * 0.65 {
+                        let pierH = midY + 1.2
+                        for side: Float in [-1, 1] {
+                            let px = centre + side * (nsHalf + 1.2)
+                            if px >= chunkMinX && px < chunkMaxX {
+                                holder.addChild(bank.entity(
+                                    mesh: bank.box(SIMD3<Float>(1.3, pierH, 1.5)),
+                                    material: bank.curb,
+                                    at: SIMD3<Float>(px - origin.x, pierH * 0.5 - 1.2, lz),
+                                    name: "bridgePier"))
+                            }
                         }
                     }
                 }
@@ -177,11 +217,13 @@ enum VenueBuilder {
                     }
                     if !inEW && centre >= rx1 + 0.5 && centre <= rx2 - 0.5 {
                         for dx: Float in [-0.14, 0.14] {
-                            holder.addChild(bank.entity(
-                                mesh: bank.box(SIMD3<Float>(0.10, 0.014, segDepth - 0.1)),
+                            let line = bank.entity(
+                                mesh: bank.box(SIMD3<Float>(0.10, 0.016, slopedDepth - 0.1)),
                                 material: bank.yellowPaint,
-                                at: SIMD3<Float>(centre + dx - origin.x, deckY + 0.008, lz),
-                                name: "nsCenterLine"))
+                                at: SIMD3<Float>(centre + dx - origin.x, deckY + 0.012, lz),
+                                name: "nsCenterLine")
+                            if onBridge { line.orientation = qTilt }
+                            holder.addChild(line)
                         }
                     }
                 }
@@ -189,7 +231,7 @@ enum VenueBuilder {
             }
         }
 
-        // 3. East-West avenues + MacArthur I-395 & Venetian Causeways across Biscayne Bay
+        // 3. East-West avenues + elevated arched MacArthur I-395 & Venetian Causeways across Biscayne Bay
         for road in CityMap.eastWestRoads {
             let rx1 = max(chunkMinX, road.minX)
             let rx2 = min(chunkMaxX, road.maxX)
@@ -201,48 +243,89 @@ enum VenueBuilder {
             let midZ = (rz1 + rz2) * 0.5
             var segX = rx1
             while segX < rx2 {
-                let nextX = min(rx2, segX + segStep)
+                let probeY = CityMap.bridgeHeight(x: segX + 4, z: midZ)
+                let onCausewayNow = (CityMap.isBridge(x: segX + 4, z: midZ)
+                    && CityMap.isWater(x: segX + 4, z: midZ)) || probeY > 0.01
+                let step = onCausewayNow ? min(8.0, segStep) : segStep
+                let nextX = min(rx2, segX + step)
                 let segWidth = nextX - segX
                 let lx = (segX + nextX) * 0.5 - origin.x
                 let midX = (segX + nextX) * 0.5
-                let onCauseway = CityMap.isBridge(x: midX, z: midZ)
-                    && CityMap.isWater(x: midX, z: midZ)
-                let deckY: Float = onCauseway ? 0.052 : 0.036
-                holder.addChild(bank.entity(
-                    mesh: bank.plane(width: segWidth, depth: segDepth),
-                    material: bank.asphalt,
-                    at: SIMD3<Float>(lx, deckY, lz),
-                    name: onCauseway ? "causewayDeck" : "ewAsphalt"))
-                // Elevated white limestone walkways & coastal railings on MacArthur & Venetian Causeways
+                let y0 = CityMap.bridgeHeight(x: segX, z: midZ)
+                let y1 = CityMap.bridgeHeight(x: nextX, z: midZ)
+                let midY = (y0 + y1) * 0.5
+                let dy = y1 - y0
+                let onCauseway = onCausewayNow || midY > 0.01
+                let deckY: Float = onCauseway ? midY + 0.052 : 0.036
+                let slopedWidth = onCauseway ? hypot(segWidth, dy) + 0.16 : segWidth
+                let tiltZ: Float = onCauseway ? atan2(dy, max(0.01, segWidth)) : 0
+                let qTilt = simd_quatf(angle: tiltZ, axis: SIMD3<Float>(0, 0, 1))
+
+                if onCauseway {
+                    // Solid elevated highway box-girder deck flush at deckY
+                    let girder = bank.entity(
+                        mesh: bank.box(SIMD3<Float>(slopedWidth, 0.56, segDepth)),
+                        material: bank.asphalt,
+                        at: SIMD3<Float>(lx, deckY - 0.28, lz),
+                        name: "causewayDeck")
+                    girder.orientation = qTilt
+                    holder.addChild(girder)
+                } else {
+                    holder.addChild(bank.entity(
+                        mesh: bank.plane(width: segWidth, depth: segDepth),
+                        material: bank.asphalt,
+                        at: SIMD3<Float>(lx, deckY, lz),
+                        name: "ewAsphalt"))
+                }
                 if onCauseway && segWidth > 0.25 {
                     let halfD = road.depth * 0.5
                     let roadCZ = road.centreZ
                     for side: Float in [-1, 1] {
                         let walkZ = roadCZ + side * (halfD + 2.2)
                         if walkZ >= chunkMinZ && walkZ < chunkMaxZ {
-                            holder.addChild(bank.entity(
-                                mesh: bank.box(SIMD3<Float>(segWidth, 0.16, 4.4)),
+                            let walk = bank.entity(
+                                mesh: bank.box(SIMD3<Float>(slopedWidth, 0.42, 4.4)),
                                 material: bank.sidewalk,
-                                at: SIMD3<Float>(lx, 0.08, walkZ - origin.z),
-                                name: "causewayWalkway"))
+                                at: SIMD3<Float>(lx, deckY - 0.12, walkZ - origin.z),
+                                name: "causewayWalkway")
+                            walk.orientation = qTilt
+                            holder.addChild(walk)
                         }
                         let railZ = roadCZ + side * (halfD + 4.35)
                         if railZ >= chunkMinZ && railZ < chunkMaxZ {
-                            holder.addChild(bank.entity(
-                                mesh: bank.box(SIMD3<Float>(segWidth, 0.96, 0.36)),
+                            let rail = bank.entity(
+                                mesh: bank.box(SIMD3<Float>(slopedWidth, 1.02, 0.38)),
                                 material: bank.curb,
-                                at: SIMD3<Float>(lx, 0.48, railZ - origin.z),
-                                name: "causewayParapet"))
+                                at: SIMD3<Float>(lx, deckY + 0.50, railZ - origin.z),
+                                name: "causewayParapet")
+                            rail.orientation = qTilt
+                            holder.addChild(rail)
                         }
                     }
-                    // Double-yellow highway median along causeway spans
+                    // Double-yellow highway median climbing along the causeway arch
                     if detailed && roadCZ >= chunkMinZ && roadCZ < chunkMaxZ {
                         for dz: Float in [-0.16, 0.16] {
-                            holder.addChild(bank.entity(
-                                mesh: bank.box(SIMD3<Float>(segWidth - 0.1, 0.014, 0.12)),
+                            let line = bank.entity(
+                                mesh: bank.box(SIMD3<Float>(slopedWidth - 0.1, 0.016, 0.12)),
                                 material: bank.yellowPaint,
-                                at: SIMD3<Float>(lx, deckY + 0.01, roadCZ + dz - origin.z),
-                                name: "causewayCenterLine"))
+                                at: SIMD3<Float>(lx, deckY + 0.014, roadCZ + dz - origin.z),
+                                name: "causewayCenterLine")
+                            line.orientation = qTilt
+                            holder.addChild(line)
+                        }
+                    }
+                    // Twin concrete causeway piers dropping into Biscayne Bay every ~24 m
+                    if midY > 0.8 && abs(midX.truncatingRemainder(dividingBy: 24)) < step * 0.65 {
+                        let pierH = midY + 1.4
+                        for side: Float in [-1, 1] {
+                            let pz = roadCZ + side * (halfD + 1.8)
+                            if pz >= chunkMinZ && pz < chunkMaxZ {
+                                holder.addChild(bank.entity(
+                                    mesh: bank.box(SIMD3<Float>(1.6, pierH, 1.6)),
+                                    material: bank.curb,
+                                    at: SIMD3<Float>(lx, pierH * 0.5 - 1.4, pz - origin.z),
+                                    name: "causewayPier"))
+                            }
                         }
                     }
                 }
