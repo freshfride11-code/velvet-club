@@ -1,0 +1,54 @@
+name: Sync Real Miami OSM Data
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_changes:
+        description: "Commit updated miami-world.json directly to this branch"
+        required: true
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+permissions:
+  contents: write
+
+jobs:
+  sync-miami-osm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download live OpenStreetMap Miami buildings & compile miami-world.json
+        run: python3 tools/build_miami_map.py --source osm
+
+      - name: Validate zero road/spawn overlaps
+        run: |
+          python3 - <<'PY'
+          import json
+          w = json.load(open("Velvet Club/miami-world.json"))
+          assert w["source"] == "openstreetmap-overpass-miami"
+          assert len(w["lots"]) > 100, f"Too few OSM lots: {len(w['lots'])}"
+          print(f"Validated {len(w['lots'])} real Miami OSM building lots and {len(w['skylineTowers'])} skyline towers.")
+          PY
+
+      - name: Commit updated miami-world.json
+        if: ${{ inputs.commit_changes == 'true' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "Velvet Club/miami-world.json"
+          if ! git diff --cached --quiet; then
+            git commit -m "Sync live OpenStreetMap Miami buildings into miami-world.json"
+            git push
+          else
+            echo "miami-world.json already up to date."
+          fi

@@ -763,6 +763,17 @@ final class PlayerCarSystem {
         placeOwnedCar()
     }
 
+    /// Moves the active owned car cleanly during Miami map fast-travel.
+    func teleport(to destination: SIMD3<Float>, heading: Float) {
+        state.x = destination.x
+        state.z = destination.z
+        state.heading = heading
+        speed = 0
+        steeringAngle = 0
+        save()
+        placeOwnedCar()
+    }
+
     private func placeOwnedCar() {
         guard let ownedEntity else { return }
         ownedEntity.position = position

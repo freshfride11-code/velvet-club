@@ -858,30 +858,58 @@ struct CityMapOverlay: View {
     @ObservedObject var viewModel: GameViewModel
     var onClose: () -> Void
 
+    private static let fastTravelStops: [(label: String, pos: SIMD3<Float>, yaw: Float)] = [
+        ("Velvet Club", SIMD3<Float>(0, 0, 1.5), Float.pi),
+        ("Bayfront Park", SIMD3<Float>(158, 0, 125), 0),
+        ("Brickell", SIMD3<Float>(-140, 0, 560), Float.pi * 0.5),
+        ("MacArthur I-395", SIMD3<Float>(340, 0, 12.7), 0),
+        ("Star Island", SIMD3<Float>(1060, 0, 12.7), 0),
+        ("South Beach", SIMD3<Float>(2088, 0, -60), -Float.pi * 0.5),
+        ("Wynwood", SIMD3<Float>(-700, 0, -560), 0),
+        ("Velvet Arena", SIMD3<Float>(144, 0, -245), 0)
+    ]
+
     var body: some View {
         ZStack {
             Color.black.opacity(VelvetPackStore.number("map.overlayScrimOpacity", 0.45))
                 .ignoresSafeArea()
                 .onTapGesture(perform: onClose)
-            VStack(spacing: CGFloat(VelvetPackStore.number("map.overlaySpacing", 12))) {
-                Text(VelvetPackStore.text("text.map.title", "Velvet City"))
+            VStack(spacing: CGFloat(VelvetPackStore.number("map.overlaySpacing", 10))) {
+                Text(VelvetPackStore.text("text.map.title", "Velvet City · Miami (3.6 x 2.6 km)"))
                     .font(.headline)
                     .foregroundStyle(.white)
                 CityMinimapView(
                     viewModel: viewModel, expanded: true,
                     onTap: onClose)
-                if VelvetPackStore.flag("map.showLegend", true) {
-                    Text(VelvetPackStore.list(
-                        "map.legend",
-                        [VelvetPackStore.text("text.map.legend", "Club, Arena, Dining Plaza, Park, Beach")])
-                        .joined(separator: ", "))
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(VelvetPackStore.number("map.legendOpacity", 0.8)))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Self.fastTravelStops, id: \.label) { stop in
+                            Button {
+                                viewModel.fastTravelOnStreet(
+                                    to: stop.pos,
+                                    yaw: stop.yaw,
+                                    label: stop.label)
+                            } label: {
+                                Text(stop.label)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(HUDTheme.surfaceFill)
+                                    .overlay(
+                                        Capsule().stroke(HUDTheme.borderGold, lineWidth: 1)
+                                    )
+                                    .clipShape(Capsule())
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 6)
                 }
+                .frame(maxWidth: 420)
                 Button(VelvetPackStore.text("text.common.close", "Close"), action: onClose)
                     .foregroundStyle(.white)
             }
-            .padding(20)
+            .padding(16)
         }
     }
 }

@@ -711,8 +711,33 @@ final class TrafficSystem {
             }
 
             car.x += car.direction * car.speed * dt
-            if car.x > maxX { car.x = minX }
-            if car.x < minX { car.x = maxX }
+            // Player-proximity traffic bubble: recycle distant cars (>260 m away)
+            // smoothly onto the nearest active Miami east-west corridor so Biscayne Blvd,
+            // MacArthur Causeway I-395, Venetian Causeway, and Brickell stay lively at zero extra RAM.
+            let activeRoad = Self.nearestEastWestCorridor(for: playerPosition)
+            let targetLaneZ = car.direction > 0
+                ? activeRoad.centreZ + 2.2
+                : activeRoad.centreZ - 2.2
+            let distToPlayerX = abs(car.x - playerPosition.x)
+            let distToPlayerZ = abs(car.laneZ - playerPosition.z)
+            if distToPlayerX > 260 || distToPlayerZ > 180 || car.x > activeRoad.maxX || car.x < activeRoad.minX {
+                let spawnOffset: Float = (index % 2 == 0 ? 1 : -1) * (135 + Float(index % 5) * 24)
+                let candidateX = min(max(playerPosition.x + spawnOffset, activeRoad.minX + 12), activeRoad.maxX - 12)
+                let crowded = cars.enumerated().contains { otherIdx, other in
+                    otherIdx != index
+                        && abs(other.laneZ - targetLaneZ) < 1.5
+                        && abs(other.x - candidateX) < 18
+                }
+                if !crowded && abs(candidateX - playerPosition.x) > 65 {
+                    car.x = candidateX
+                    car.laneZ = targetLaneZ
+                    car.speed = car.cruiseSpeed
+                    car.passedPlayer = false
+                } else {
+                    if car.x > maxX { car.x = minX }
+                    if car.x < minX { car.x = maxX }
+                }
+            }
 
             // Pass-by whoosh as the car crosses the player.
             let crossed = (playerPosition.x - car.x) * car.direction
@@ -937,8 +962,37 @@ final class TrafficSystem {
                 car.speed = max(0, car.speed)
             }
             car.z += car.direction * car.speed * dt
-            if car.z > maxZ { car.z = minZ }
-            if car.z < minZ { car.z = maxZ }
+            // Keep north-south avenue traffic active around the player:
+            // South Beach -> Collins Ave (1920) & Ocean Drive (2088);
+            // Mainland -> Brickell Ave (-140) & Biscayne Waterfront Ave (60).
+            let inSouthBeach = playerPosition.x > 1420
+            let lanePair: (southX: Float, northX: Float)
+            if inSouthBeach {
+                lanePair = index % 2 == 0
+                    ? (1917.4, 1922.6)
+                    : (2085.4, 2090.6)
+            } else {
+                lanePair = index % 2 == 0
+                    ? (Self.southboundLaneX, Self.northboundLaneX)
+                    : (Self.stadiumSouthLaneX, Self.stadiumNorthLaneX)
+            }
+            let desiredX = car.direction > 0 ? lanePair.southX : lanePair.northX
+            let zMinBound: Float = inSouthBeach ? -1100 : minZ
+            let zMaxBound: Float = inSouthBeach ? 840 : maxZ
+            if abs(car.x - desiredX) > 20 || abs(car.z - playerPosition.z) > 260
+                || car.z > zMaxBound || car.z < zMinBound {
+                let offset: Float = (index % 2 == 0 ? -1 : 1) * (120 + Float(index % 4) * 28)
+                let candZ = min(max(playerPosition.z + offset, zMinBound + 16), zMaxBound - 16)
+                if abs(candZ - playerPosition.z) > 65 {
+                    car.x = desiredX
+                    car.z = candZ
+                    car.speed = car.cruise
+                    car.passedPlayer = false
+                } else {
+                    if car.z > zMaxBound { car.z = zMinBound }
+                    if car.z < zMinBound { car.z = zMaxBound }
+                }
+            }
             car.entity.position = SIMD3<Float>(car.x, 0, car.z)
             // Rigged wheels: roll from road speed, front
             // pair steers into the intersection approach.
@@ -979,6 +1033,23 @@ final class TrafficSystem {
             }
             crossCars[index] = car
         }
+    }
+
+    /// Selects the nearest major Miami east-west corridor to keep traffic
+    /// flowing around the player in Downtown, Brickell, Wynwood, Causeways, and South Beach.
+    private static func nearestEastWestCorridor(for position: SIMD3<Float>) -> CityRect {
+        var best = CityMap.boulevard
+        var bestDist = abs(position.z - best.centreZ)
+        for road in CityMap.eastWestRoads {
+            guard road.width >= 400,
+                  position.x >= road.minX - 180 && position.x <= road.maxX + 180 else { continue }
+            let d = abs(position.z - road.centreZ)
+            if d < bestDist {
+                bestDist = d
+                best = road
+            }
+        }
+        return best
     }
 
     /// Stereo pan from the listener to a world point,

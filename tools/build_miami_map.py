@@ -414,15 +414,16 @@ def build_curated_miami() -> dict:
 
 
 def fetch_osm_miami(bbox: tuple[float, float, float, float]) -> dict:
-    """Download real OpenStreetMap roads & buildings for Miami via Overpass API.
+    """Download real OpenStreetMap buildings and heights for Miami via Overpass API.
 
-    Merges live OSM building footprints (with real heights/levels) into the
-    miami-world.json manifest so the iOS app streams real Miami buildings
-    with zero Swift code changes.
+    Tries multiple public Overpass mirrors, filters out any footprint overlapping
+    playable roads, parks, or water, extracts the tallest real Brickell/Downtown/
+    South Beach towers for the far-horizon skyline, and caps lots to keep
+    miami-world.json fast on iPhone.
     """
     south, west, north, east = bbox
     query = f"""
-    [out:json][timeout:60];
+    [out:json][timeout:90];
     (
       way["building"]({south},{west},{north},{east});
     );
@@ -430,18 +431,38 @@ def fetch_osm_miami(bbox: tuple[float, float, float, float]) -> dict:
     >;
     out skel qt;
     """
-    url = "https://overpass-api.de/api/interpreter"
+    mirrors = [
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    ]
     data = urllib.parse.urlencode({"data": query}).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": "VelvetCityMiamiBuilder/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        osm = json.loads(resp.read().decode("utf-8"))
+    osm = None
+    last_err: Exception | None = None
+    for url in mirrors:
+        try:
+            req = urllib.request.Request(
+                url, data=data,
+                headers={"User-Agent": "VelvetCityMiamiBuilder/2.0"})
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                osm = json.loads(resp.read().decode("utf-8"))
+                break
+        except Exception as exc:
+            last_err = exc
+    if osm is None:
+        raise RuntimeError(f"All Overpass mirrors failed: {last_err}")
 
     nodes = {el["id"]: (el["lat"], el["lon"])
              for el in osm.get("elements", []) if el.get("type") == "node"}
 
     base = build_curated_miami()
-    osm_lots = [base["lots"][0]]  # keep Velvet Club hero lot at (0, 0)
     road_boxes = base["eastWestRoads"]
+    ns_roads = base["northSouthRoads"]
+    water_boxes = base["waterRects"]
+    park_boxes = base["parks"]
+    islands = [a for a in base["landAreas"] if a.get("kind") == "island"]
+
+    candidates: list[tuple[float, dict]] = []
 
     for el in osm.get("elements", []):
         if el.get("type") != "way":
@@ -457,18 +478,30 @@ def fetch_osm_miami(bbox: tuple[float, float, float, float]) -> dict:
         lx1, lx2 = min(xs), max(xs)
         lz1, lz2 = min(zs), max(zs)
         w, d = lx2 - lx1, lz2 - lz1
-        if w < 6.0 or d < 6.0 or w > 180.0 or d > 180.0:
+        if w < 10.0 or d < 10.0 or w > 160.0 or d > 160.0:
             continue
-        if lx1 < WORLD_MIN_X + 20 or lx2 > WORLD_MAX_X - 20:
+        if lx1 < WORLD_MIN_X + 24 or lx2 > WORLD_MAX_X - 24:
             continue
-        if lz1 < WORLD_MIN_Z + 20 or lz2 > WORLD_MAX_Z - 20:
+        if lz1 < WORLD_MIN_Z + 24 or lz2 > WORLD_MAX_Z - 24:
             continue
-        # Keep Velvet Club spawn & major road corridors clear
-        if lx2 > -35 and lx1 < 35 and lz2 > -40 and lz1 < 30:
+        # Keep Velvet Club spawn & forecourt clear
+        if lx2 > -36 and lx1 < 36 and lz2 > -42 and lz1 < 32:
             continue
-        if any(lx2 > r["minX"] - 2 and lx1 < r["maxX"] + 2
-               and lz2 > r["minZ"] - 2 and lz1 < r["maxZ"] + 2 for r in road_boxes):
+        # Keep all EW & NS roads and parks clear
+        if any(lx2 > r["minX"] - 3 and lx1 < r["maxX"] + 3
+               and lz2 > r["minZ"] - 3 and lz1 < r["maxZ"] + 3 for r in road_boxes):
             continue
+        if any(lx2 > r["x"] - r["halfWidth"] - 3 and lx1 < r["x"] + r["halfWidth"] + 3
+               and lz2 > r["minZ"] - 3 and lz1 < r["maxZ"] + 3 for r in ns_roads):
+            continue
+        if any(lx2 > p["minX"] and lx1 < p["maxX"]
+               and lz2 > p["minZ"] and lz1 < p["maxZ"] for p in park_boxes):
+            continue
+        cx, cz = 0.5 * (lx1 + lx2), 0.5 * (lz1 + lz2)
+        on_island = any(i["minX"] <= cx <= i["maxX"] and i["minZ"] <= cz <= i["maxZ"] for i in islands)
+        if not on_island and any(wb["minX"] <= cx <= wb["maxX"] and wb["minZ"] <= cz <= wb["maxZ"] for wb in water_boxes):
+            continue
+
         # Parse real OSM height or building:levels
         raw_h = tags.get("height", "").replace("m", "").strip()
         try:
@@ -476,11 +509,11 @@ def fetch_osm_miami(bbox: tuple[float, float, float, float]) -> dict:
         except Exception:
             try:
                 levels = float(tags.get("building:levels", "3"))
-                height = max(9.0, levels * 3.6)
+                height = max(10.0, levels * 3.6)
             except Exception:
-                height = 18.0
-        cx = 0.5 * (lx1 + lx2)
-        cz = 0.5 * (lz1 + lz2)
+                height = 20.0
+        height = max(10.0, min(220.0, height))
+
         if cx > 1460:
             style, dist = ("deco" if height < 32 else "downtown"), "southBeach"
         elif cz > 336:
@@ -489,7 +522,31 @@ def fetch_osm_miami(bbox: tuple[float, float, float, float]) -> dict:
             style, dist = "brick", "wynwood"
         else:
             style, dist = ("downtown" if height >= 28 else "deco"), "downtown"
-        osm_lots.append(lot(lx1, lx2, lz1, lz2, min(220.0, height), style, dist))
+        score = height * 10.0 + w * d * 0.05
+        candidates.append((score, lot(lx1, lx2, lz1, lz2, height, style, dist)))
+
+    # Keep Velvet Club hero lot + top 1,000 real OSM buildings by prominence/footprint
+    candidates.sort(key=lambda pair: pair[0], reverse=True)
+    osm_lots = [base["lots"][0]] + [item for _, item in candidates[:1000]]
+
+    # Build far-horizon skyline from the tallest 28 real Miami OSM towers
+    tall = sorted(
+        [l for l in osm_lots if l["height"] >= 55.0],
+        key=lambda l: l["height"],
+        reverse=True,
+    )[:28]
+    if len(tall) >= 12:
+        base["skylineTowers"] = [
+            {
+                "x": round(0.5 * (t["minX"] + t["maxX"]), 1),
+                "z": round(0.5 * (t["minZ"] + t["maxZ"]), 1),
+                "w": round(min(54.0, max(22.0, t["maxX"] - t["minX"])), 1),
+                "d": round(min(54.0, max(22.0, t["maxZ"] - t["minZ"])), 1),
+                "h": round(t["height"], 1),
+                "tint": "warm" if t["minX"] > 1460 else ("aqua" if i % 2 == 0 else "glass"),
+            }
+            for i, t in enumerate(tall)
+        ]
 
     base["source"] = "openstreetmap-overpass-miami"
     base["lots"] = osm_lots

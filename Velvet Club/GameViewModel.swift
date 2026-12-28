@@ -3871,6 +3871,36 @@ extension GameViewModel {
         updateCamera()
     }
 
+    /// Instant GPS jump to any Miami district from the expanded City Map.
+    /// Brings the player's car along when driving and streams the target chunk immediately.
+    func fastTravelOnStreet(
+        to destination: SIMD3<Float>,
+        yaw: Float = 0,
+        label: String
+    ) {
+        guard currentVenue == .street else {
+            showCityToast("Step outside to Velvet Street to travel Miami")
+            return
+        }
+        showCityMap = false
+        if isDriving {
+            playerCar.teleport(to: destination, heading: yaw)
+            playerPosition = destination
+            playerYaw = yaw
+            cameraYaw = yaw + .pi
+            cameraPitch = CityCamera.defaultPitch
+            cameraSnapNext = true
+            updateCamera()
+        } else {
+            teleportPlayer(to: destination, yaw: yaw)
+        }
+        cityChunks.update(
+            playerPosition: playerPosition,
+            dt: 0,
+            footprintMB: physFootprintMB())
+        showCityToast("Arrived: \(label)")
+    }
+
     func toggleDebugHUD() {
         showDebugHUD.toggle()
         UserDefaults.standard.set(

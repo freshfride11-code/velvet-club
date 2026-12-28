@@ -33,6 +33,7 @@ enum VenueBuilder {
         addMiamiDressing(to: holder, origin: origin,
                          bank: bank, full: full)
         addCanalMarina(to: holder, origin: origin, bank: bank, full: full)
+        MiamiLandmarks.buildChunk(holder: holder, origin: origin, bank: bank, full: full)
         if full {
             if VelvetPackStore.flag(
                 "venue.furnitureEnabled", true) {
@@ -567,20 +568,25 @@ enum VenueBuilder {
                 }
                 return Float(VelvetPackStore.number("district.street.propDensity", 1))
             }()
+            let isBayIsland = CityMap.isIsland(x: worldCX, z: worldCZ) && worldCX < 1450
+            let isBrickell = worldCX < 250 && worldCZ >= 336
             switch lot.style {
             case .downtown:
                 pool = catalog.miamiSkyscrapers.isEmpty ? catalog.buildings : catalog.miamiSkyscrapers
-                heightBoost = Float(VelvetPackStore.number("venue.heightBoostDowntown", 1.32)) * districtLight
+                let realHeightScale = max(1.15, min(2.65, lot.height / 44.0))
+                let brickellLift: Float = isBrickell ? 1.18 : 1.0
+                heightBoost = Float(VelvetPackStore.number("venue.heightBoostDowntown", 1.25))
+                    * realHeightScale * brickellLift * districtLight
             case .brick, .venue:
                 pool = catalog.miamiArtDeco.isEmpty ? catalog.buildings : catalog.miamiArtDeco
-                heightBoost = Float(VelvetPackStore.number("venue.heightBoostBrick", 1.10)) * districtLight
+                heightBoost = Float(VelvetPackStore.number("venue.heightBoostBrick", 1.08)) * districtLight
             default:
-                if worldCZ > 118 && !catalog.miamiVillas.isEmpty {
+                if isBayIsland && !catalog.miamiVillas.isEmpty {
                     pool = catalog.miamiVillas
                     heightBoost = Float(VelvetPackStore.number("venue.heightBoostVilla", 1.05)) * districtLight
                 } else {
                     pool = catalog.miamiArtDeco.isEmpty ? catalog.buildings : catalog.miamiArtDeco
-                    heightBoost = Float(VelvetPackStore.number("venue.heightBoostDefault", 1.12)) * districtLight
+                    heightBoost = Float(VelvetPackStore.number("venue.heightBoostDefault", 1.05)) * districtLight
                 }
             }
 
