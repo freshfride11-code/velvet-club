@@ -243,55 +243,107 @@ enum NPCData {
         ])
 
     private static let baseStreetWalkerC = NPC(
-        id: "camille", name: "Camille", role: "Shopping Velvet Mall",
+        id: "camille", name: "Camille", role: "Bayfront Park Amphitheater",
         bodyColor: UIColor(red: 0.85, green: 0.65, blue: 0.25, alpha: 1),
         skinColor: UIColor(red: 0.56, green: 0.36, blue: 0.22, alpha: 1),
         hairColor: UIColor(red: 0.08, green: 0.06, blue: 0.05, alpha: 1),
-        homePosition: SIMD3<Float>(52, 0, 0.2), facingYaw: -Float.pi / 2,
+        homePosition: SIMD3<Float>(152, 0, 128), facingYaw: Float.pi / 2,
         model: .f1, dancesOnFloor: false, carriesSign: false,
         replies: [
-            "Velvet Mall just opened its golden-hour atrium. Worth stepping inside.",
-            "Love this sunset glow down the strip.",
-            "Grab a coffee at Sunset Cafe if you head north."
+            "Bayfront Park catches the best breeze off Biscayne Bay after sunset.",
+            "Soundcheck at the amphitheater starts soon. Stick around by the seawall.",
+            "You can see the cruise ships gliding under MacArthur I-395 from here."
         ])
 
     private static let baseStreetWalkerD = NPC(
-        id: "devon", name: "Devon", role: "Checking out Auto Luxe",
+        id: "devon", name: "Devon", role: "Brickell Financial District",
         bodyColor: UIColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1),
         skinColor: UIColor(red: 0.44, green: 0.28, blue: 0.18, alpha: 1),
         hairColor: UIColor(red: 0.06, green: 0.05, blue: 0.05, alpha: 1),
-        homePosition: SIMD3<Float>(-96, 0, 0.2), facingYaw: Float.pi / 2,
+        homePosition: SIMD3<Float>(-129.5, 0, 560), facingYaw: 0,
         model: .m1, dancesOnFloor: false, carriesSign: false,
         replies: [
-            "Royal Hotel lobby is clean. Valet out front never sleeps.",
-            "Have you driven down to Sunset Beach yet? The Ferris wheel lights up at dusk.",
-            "Auto Luxe has the best exotics on this side of town."
+            "Welcome to Brickell. Every glass tower down this avenue lights up after dark.",
+            "Supercars love rolling south across the Miami River bridge on Friday nights.",
+            "If you want rooftop views over Biscayne Bay, Brickell never misses."
         ])
 
     private static let baseStreetWalkerE = NPC(
-        id: "chloe", name: "Chloe", role: "Walking South Promenade",
+        id: "chloe", name: "Chloe", role: "Ocean Drive Art Deco",
         bodyColor: UIColor(red: 0.78, green: 0.28, blue: 0.52, alpha: 1),
         skinColor: UIColor(red: 0.90, green: 0.74, blue: 0.62, alpha: 1),
         hairColor: UIColor(red: 0.42, green: 0.24, blue: 0.12, alpha: 1),
-        homePosition: SIMD3<Float>(58, 0, 21.2), facingYaw: -Float.pi / 2,
+        homePosition: SIMD3<Float>(2100.5, 0, -75), facingYaw: 0,
         model: .f2, dancesOnFloor: false, carriesSign: false,
         replies: [
-            "Palms Plaza is right down the block. The fountain sounds amazing in the evening.",
-            "Catching a late movie at Velvet Cinema tonight.",
-            "Watch the supercars cruising down Velvet Strip."
+            "Ocean Drive at dusk hits different when all the Art Deco hotel neon comes on.",
+            "Cross Lummus Park right here and your feet are in the Atlantic sand.",
+            "That drive over MacArthur Causeway never gets old."
         ])
 
     private static let baseStreetWalkerF = NPC(
-        id: "darius", name: "Darius", role: "Heading to Palms Plaza",
+        id: "darius", name: "Darius", role: "Wynwood Walls Arts District",
         bodyColor: UIColor(red: 0.22, green: 0.48, blue: 0.44, alpha: 1),
         skinColor: UIColor(red: 0.68, green: 0.48, blue: 0.34, alpha: 1),
         hairColor: UIColor(red: 0.10, green: 0.08, blue: 0.07, alpha: 1),
-        homePosition: SIMD3<Float>(-18, 0, 21.2), facingYaw: Float.pi / 2,
+        homePosition: SIMD3<Float>(-700, 0, -565), facingYaw: Float.pi / 2,
         model: .m2, dancesOnFloor: false, carriesSign: false,
         replies: [
-            "Best sunset in the city right here on the boulevard.",
-            "Velvet Casino down the strip is packed tonight.",
-            "See you at the beach pier later."
+            "Fresh murals go up in Wynwood every season. Check the plaza walls behind me.",
+            "Start with street art in Wynwood, then cruise straight down to Velvet Club.",
+            "NW 2nd Ave turns into one big block party once the galleries open."
+        ])
+
+    private static let baseStreetSouthBeach = NPC(
+        id: "mateo", name: "Mateo", role: "South Beach & Lummus Park",
+        bodyColor: UIColor(red: 0.15, green: 0.70, blue: 0.75, alpha: 1),
+        skinColor: UIColor(red: 0.76, green: 0.54, blue: 0.38, alpha: 1),
+        hairColor: UIColor(red: 0.14, green: 0.10, blue: 0.07, alpha: 1),
+        homePosition: SIMD3<Float>(2128, 0, -35), facingYaw: 0,
+        model: .m2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Warm water, pink sky, palms leaning into the breeze. Classic South Beach.",
+            "Take a jog down Lummus Park to South Pointe if you want the best ocean view.",
+            "Half the crowd from the beach ends up at Velvet Club past midnight."
+        ])
+
+    private static let baseStreetWynwood = NPC(
+        id: "elena", name: "Elena", role: "Wynwood Muralist",
+        bodyColor: UIColor(red: 0.92, green: 0.44, blue: 0.18, alpha: 1),
+        skinColor: UIColor(red: 0.84, green: 0.64, blue: 0.50, alpha: 1),
+        hairColor: UIColor(red: 0.12, green: 0.08, blue: 0.12, alpha: 1),
+        homePosition: SIMD3<Float>(-685, 0, -575), facingYaw: Float.pi,
+        model: .f1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "I still have spray paint on my cuffs from the Flamingo Pop mural.",
+            "Every block in Wynwood tells a different story if you slow down and look.",
+            "Catch me at the rooftop lounge after I finish this wall."
+        ])
+
+    private static let baseStreetStarIsland = NPC(
+        id: "valentina", name: "Valentina", role: "Star Island Waterfront",
+        bodyColor: UIColor(red: 0.94, green: 0.86, blue: 0.76, alpha: 1),
+        skinColor: UIColor(red: 0.80, green: 0.58, blue: 0.44, alpha: 1),
+        hairColor: UIColor(red: 0.22, green: 0.14, blue: 0.08, alpha: 1),
+        homePosition: SIMD3<Float>(1049.5, 0, -58), facingYaw: 0,
+        model: .f2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Star Island is quiet compared to Ocean Drive, just yachts and bay reflections.",
+            "Look west across Biscayne Bay. The whole Downtown and Brickell skyline glows.",
+            "Venetian Causeway north of here is the best scenic drive in Miami."
+        ])
+
+    private static let baseStreetCollins = NPC(
+        id: "rafi", name: "Rafi", role: "Collins Ave Nightlife",
+        bodyColor: UIColor(red: 0.28, green: 0.22, blue: 0.46, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.07, green: 0.06, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(1931, 0, -85), facingYaw: 0,
+        model: .m1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Collins Ave is where the beach clubs and luxury hotels stay awake all night.",
+            "One block east is Ocean Drive, one bridge west is Velvet Club.",
+            "Keep your ride clean if you are cruising Miami Beach tonight."
         ])
 
     private static let baseRooftopLoungerA = NPC(
@@ -424,6 +476,22 @@ enum NPCData {
         applyingOverride(baseStreetWalkerF)
     }
 
+    static var streetSouthBeach: NPC {
+        applyingOverride(baseStreetSouthBeach)
+    }
+
+    static var streetWynwood: NPC {
+        applyingOverride(baseStreetWynwood)
+    }
+
+    static var streetStarIsland: NPC {
+        applyingOverride(baseStreetStarIsland)
+    }
+
+    static var streetCollins: NPC {
+        applyingOverride(baseStreetCollins)
+    }
+
     static var rooftopLoungerA: NPC {
         applyingOverride(baseRooftopLoungerA)
     }
@@ -461,6 +529,8 @@ enum NPCData {
         [
             streetWalkerA, streetWalkerB, streetWalkerC,
             streetWalkerD, streetWalkerE, streetWalkerF,
+            streetSouthBeach, streetWynwood,
+            streetStarIsland, streetCollins,
             rooftopLoungerA, rooftopLoungerB,
             boutiqueShopper, boutiqueStaff,
             apartmentResident,

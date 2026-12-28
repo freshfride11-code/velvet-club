@@ -589,8 +589,23 @@ enum VenueLayout {
             Door(id: "street-to-chapel", position: SIMD3<Float>(19, 0, -3.0), destination: .chapel, spawn: SIMD3<Float>(0, 0, 13.3), spawnYaw: Float.pi),
         ],
         npcPlacements: [
-            NPCPlacement(npc: NPCData.streetWalkerA, behaviour: .wander, waypoints: [SIMD3<Float>(-76, 0, -1.2), SIMD3<Float>(88, 0, -1.2)], scale: 1),
-            NPCPlacement(npc: NPCData.streetWalkerB, behaviour: .wander, waypoints: [SIMD3<Float>(84, 0, 0.8), SIMD3<Float>(-72, 0, 0.8)], scale: 1.03),
+            // Downtown / Velvet Club Strip
+            NPCPlacement(npc: NPCData.streetWalkerA, behaviour: .wander, waypoints: [SIMD3<Float>(-76, 0, -1.2), SIMD3<Float>(46, 0, -1.2)], scale: 1),
+            NPCPlacement(npc: NPCData.streetWalkerB, behaviour: .wander, waypoints: [SIMD3<Float>(46, 0, 0.8), SIMD3<Float>(-72, 0, 0.8)], scale: 1.03),
+            // Bayfront Park & Amphitheater
+            NPCPlacement(npc: NPCData.streetWalkerC, behaviour: .wander, waypoints: [SIMD3<Float>(118, 0, 128), SIMD3<Float>(204, 0, 128)], scale: 0.99),
+            // Brickell Avenue Financial District
+            NPCPlacement(npc: NPCData.streetWalkerD, behaviour: .wander, waypoints: [SIMD3<Float>(-129.5, 0, 515), SIMD3<Float>(-129.5, 0, 650)], scale: 1.02),
+            // South Beach: Ocean Drive Art Deco Boardwalk & Lummus Park
+            NPCPlacement(npc: NPCData.streetWalkerE, behaviour: .wander, waypoints: [SIMD3<Float>(2100.5, 0, -160), SIMD3<Float>(2100.5, 0, -25)], scale: 0.98),
+            NPCPlacement(npc: NPCData.streetSouthBeach, behaviour: .wander, waypoints: [SIMD3<Float>(2128, 0, -95), SIMD3<Float>(2128, 0, 55)], scale: 1.04),
+            // Wynwood Walls Arts District
+            NPCPlacement(npc: NPCData.streetWalkerF, behaviour: .wander, waypoints: [SIMD3<Float>(-755, 0, -565), SIMD3<Float>(-625, 0, -565)], scale: 1.01),
+            NPCPlacement(npc: NPCData.streetWynwood, behaviour: .wander, waypoints: [SIMD3<Float>(-685, 0, -635), SIMD3<Float>(-685, 0, -515)], scale: 0.97),
+            // Star Island Waterfront
+            NPCPlacement(npc: NPCData.streetStarIsland, behaviour: .wander, waypoints: [SIMD3<Float>(1049.5, 0, -98), SIMD3<Float>(1049.5, 0, -18)], scale: 1.0),
+            // Collins Avenue Nightlife Strip
+            NPCPlacement(npc: NPCData.streetCollins, behaviour: .wander, waypoints: [SIMD3<Float>(1931, 0, -155), SIMD3<Float>(1931, 0, -15)], scale: 1.02),
         ])
 
     // MARK: - Rooftop, 36 by 24

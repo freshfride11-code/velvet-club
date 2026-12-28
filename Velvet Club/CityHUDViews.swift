@@ -320,6 +320,22 @@ struct CityMinimapView: View {
                            with: .color(HUDTheme.uiColor("map.deliveryMarker", fallback: .yellow)),
                            lineWidth: CGFloat(VelvetPackStore.number("map.deliveryMarkerWidth", 1.5)))
         }
+        if !expanded && viewModel.currentVenue == .street {
+            let win = mapWindow()
+            let dotSize: CGFloat = 4.2
+            let dotColor = HUDTheme.uiColor("map.localNPCDot", [0.35, 0.95, 0.85], opacity: 0.9)
+            for pos in viewModel.streetLocalMapPositions {
+                guard pos.x >= win.minX && pos.x <= win.maxX
+                        && pos.z >= win.minZ && pos.z <= win.maxZ else { continue }
+                let pt = mapPoint(pos, size: size)
+                let rect = CGRect(
+                    x: pt.x - dotSize / 2,
+                    y: pt.y - dotSize / 2,
+                    width: dotSize,
+                    height: dotSize)
+                context.fill(Path(ellipseIn: rect), with: .color(dotColor))
+            }
+        }
         let player = mapPoint(viewModel.playerMapPosition, size: size)
         let yaw = viewModel.cameraMapYaw
         var cone = Path()

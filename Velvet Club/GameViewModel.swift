@@ -826,6 +826,7 @@ final class GameViewModel: NSObject, ObservableObject {
     }
 
     private let traffic = TrafficSystem()
+    private let streetCrowd = StreetCrowdSystem()
     private let playerCar = PlayerCarSystem()
     private let cityAudio = CityAudio()
     private let cityChunks = CityChunkStreamer()
@@ -837,6 +838,13 @@ final class GameViewModel: NSObject, ObservableObject {
     private var plazaTipCooldownUntil: Float = 0
     private var arenaCheerCooldownUntil: Float = 0
     var activeVenueSpot: CityVenueSpot? { nearbyVenue }
+
+    /// World positions of named Miami street locals for radar dots.
+    var streetLocalMapPositions: [SIMD3<Float>] {
+        venueNPCBrains.compactMap { (npcID, brain) in
+            venueNPCVenue[npcID] == .street ? brain.position : nil
+        }
+    }
 
     @MainActor
     private struct VenueNPCBrain {
@@ -854,6 +862,7 @@ final class GameViewModel: NSObject, ObservableObject {
     private var venueNPCVenue: [String: Venue] = [:]
     private var loadedVenueNPCIDs: Set<String> = []
     private var loadingVenueNPCIDs: Set<String> = []
+    private var nextStreetNPCStreamCheckAt: Float = 0
 
     // Animated effects collected by name after scene build
     private var tiles: [ModelEntity] = []
@@ -1072,12 +1081,14 @@ final class GameViewModel: NSObject, ObservableObject {
             streetLoadGeneration += 1
             traffic.unload()
             playerCar.unload()
+            streetCrowd.unload()
             cityChunks.unload()
             AssetLoader.purgeCarCache()
         } else {
             // Stop further street streaming; already
             // visible cars stay so the road is not empty.
             streetLoadGeneration += 1
+            streetCrowd.shedForMemoryWarning()
         }
         assetStatus = "Memory trimmed to stay alive"
     }
@@ -1198,6 +1209,7 @@ final class GameViewModel: NSObject, ObservableObject {
         root.addChild(cityEnvironment.root)
         cityEnvironment.bindSceneRoot(root)
         root.addChild(traffic.root)
+        root.addChild(streetCrowd.root)
         root.addChild(playerCar.root)
         root.addChild(cityChunks.root)
         ownedCarName = playerCar.activeKind?.title ?? ""
@@ -2165,9 +2177,18 @@ final class GameViewModel: NSObject, ObservableObject {
         } else {
             for (npcID, brain) in venueNPCBrains
             where npcID != id
-                && venueNPCVenue[npcID] == currentVenue {
+                && venueNPCVenue[npcID] == currentVenue
+                && (currentVenue != .street || brain.rig.root.isEnabled) {
                 people.append(SIMD2<Float>(brain.position.x,
                                            brain.position.z))
+            }
+            if currentVenue == .street {
+                for pos in streetCrowd.activePositions {
+                    if hypot(pos.x - playerPosition.x,
+                             pos.z - playerPosition.z) <= 28 {
+                        people.append(SIMD2<Float>(pos.x, pos.z))
+                    }
+                }
             }
         }
         return people
@@ -2502,6 +2523,22 @@ final class GameViewModel: NSObject, ObservableObject {
             dt: dt, venue: currentVenue,
             playerPosition: playerPosition)
         publishCityClock(force: false)
+        let activeCarPosition: SIMD3<Float>? = playerCar.activeKind != nil
+            ? playerCar.position : nil
+        streetCrowd.update(
+            dt: dt,
+            venue: currentVenue,
+            playerPosition: playerPosition,
+            playerCarPosition: activeCarPosition)
+        var streetPedestrians: [SIMD3<Float>] = []
+        if currentVenue == .street {
+            for (npcID, brain) in venueNPCBrains
+            where venueNPCVenue[npcID] == .street && brain.rig.root.isEnabled {
+                streetPedestrians.append(brain.position)
+            }
+            streetPedestrians.append(contentsOf: streetCrowd.activePositions)
+            refreshStreetNPCVisualsIfNeeded(force: false)
+        }
         traffic.update(
             dt: dt, venue: currentVenue,
             playerPosition: playerPosition,
@@ -2509,10 +2546,8 @@ final class GameViewModel: NSObject, ObservableObject {
             trafficGreen: cityEnvironment.trafficGreenForEastWest
                 && !cityEnvironment.trafficYellowForEastWest,
             audio: cityAudio,
-            playerCarPosition: playerCar.activeKind != nil
-                ? playerCar.position : nil,
-            npcPositions: currentVenue == .street
-                ? venueNPCBrains.values.map { $0.position } : [],
+            playerCarPosition: activeCarPosition,
+            npcPositions: streetPedestrians,
             cameraYaw: cameraYaw)
         let walkSpeed: Float
         if isDriving || isSeated || !isPlayerMoving {
@@ -3431,6 +3466,7 @@ extension GameViewModel {
                 streetLoadGeneration += 1
                 traffic.unload()
                 playerCar.unload()
+                streetCrowd.unload()
                 cityChunks.unload()
                 let avail = availableMemoryMB()
                 if avail > 0 && avail < Double(MemoryBudget.availableFloorMB + 180) {
@@ -3735,6 +3771,20 @@ extension GameViewModel {
                     shouldContinue: shouldContinue)
             }
             guard shouldContinue() else { return }
+            if !memoryPressureActive,
+               hasMemoryHeadroom(for: .castIdle) {
+                persistVenueBreadcrumb(
+                    "Street crowd: Miami district walkers")
+                await streetCrowd.loadWave(
+                    staggerMs: 140,
+                    hasHeadroom: { [weak self] in
+                        guard let self else { return false }
+                        return !self.memoryPressureActive
+                            && self.hasMemoryHeadroom(for: .castIdle)
+                    },
+                    shouldContinue: shouldContinue)
+            }
+            guard shouldContinue() else { return }
             persistVenueBreadcrumb(
                 "Street traffic: complete")
             clearVenueBreadcrumb()
@@ -3902,8 +3952,11 @@ extension GameViewModel {
         }
         cityChunks.update(
             playerPosition: playerPosition,
-            dt: 0,
-            footprintMB: physFootprintMB())
+            venue: currentVenue,
+            footprintMB: physFootprintMB(),
+            dt: 0)
+        streetCrowd.markForRelocation()
+        refreshStreetNPCVisualsIfNeeded(force: true)
         showCityToast("Arrived: \(label)")
     }
 
@@ -3990,8 +4043,9 @@ extension GameViewModel {
     }
 
     /// Loads idle and walk clips for a venue cast on first
-    /// entry. Capsules show until files land. Each NPC
-    /// loads its own instances, same rule as the club cast.
+    /// entry. Capsules show until files land. On the extended
+    /// Miami street, prioritizes the nearest heroCap locals
+    /// around the player and streams new districts as you move.
     private func loadVenueNPCVisuals(for venue: Venue) {
         let layout = VenueLayout.layout(for: venue)
         // Only the current venue cast is resident.
@@ -4003,10 +4057,43 @@ extension GameViewModel {
             brain.rig.unloadClips()
             loadedVenueNPCIDs.remove(npcID)
         }
+        let heroCap = DeviceProfile.budget.maxHeroNPCs
+        let orderedPlacements: [VenueLayout.NPCPlacement]
+        if venue == .street {
+            orderedPlacements = layout.npcPlacements.sorted { a, b in
+                let aPos = venueNPCBrains[a.npc.id]?.position ?? a.npc.homePosition
+                let bPos = venueNPCBrains[b.npc.id]?.position ?? b.npc.homePosition
+                let da = hypot(aPos.x - playerPosition.x, aPos.z - playerPosition.z)
+                let db = hypot(bPos.x - playerPosition.x, bPos.z - playerPosition.z)
+                return da < db
+            }
+            for placement in orderedPlacements {
+                let npc = placement.npc
+                let pos = venueNPCBrains[npc.id]?.position ?? npc.homePosition
+                let dist = hypot(pos.x - playerPosition.x, pos.z - playerPosition.z)
+                if dist > 360, loadedVenueNPCIDs.contains(npc.id),
+                   let brain = venueNPCBrains[npc.id] {
+                    brain.rig.unloadClips()
+                    loadedVenueNPCIDs.remove(npc.id)
+                }
+            }
+        } else {
+            orderedPlacements = layout.npcPlacements
+        }
+
+        let candidates: [VenueLayout.NPCPlacement]
+        if venue == .street {
+            candidates = Array(orderedPlacements.filter { placement in
+                let pos = venueNPCBrains[placement.npc.id]?.position ?? placement.npc.homePosition
+                return hypot(pos.x - playerPosition.x, pos.z - playerPosition.z) <= 280
+            }.prefix(heroCap))
+        } else {
+            candidates = Array(orderedPlacements.prefix(heroCap))
+        }
+
         let generation = venueNPCLoadGeneration
         Task { @MainActor in
-            let heroCap = DeviceProfile.budget.maxHeroNPCs
-            for placement in layout.npcPlacements.prefix(heroCap) {
+            for placement in candidates {
                 let npc = placement.npc
                 guard generation == venueNPCLoadGeneration,
                       currentVenue == venue,
@@ -4029,12 +4116,13 @@ extension GameViewModel {
                 loadingVenueNPCIDs.remove(npc.id)
                 try? await Task.sleep(nanoseconds: 150_000_000)
             }
-            try? await Task.sleep(nanoseconds: 400_000_000)
-            for placement in layout.npcPlacements.prefix(heroCap) {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            for placement in candidates {
                 let npc = placement.npc
                 guard generation == venueNPCLoadGeneration,
                       currentVenue == venue,
-                      let brain = venueNPCBrains[npc.id]
+                      let brain = venueNPCBrains[npc.id],
+                      !brain.rig.hasClip(.walk)
                 else { continue }
                 if memoryPressureActive { continue }
                 if !hasMemoryHeadroom(for: .secondaryAnimation) {
@@ -4055,6 +4143,35 @@ extension GameViewModel {
         }
     }
 
+    /// Periodically refreshes which Miami district named NPCs hold
+    /// resident USDZ rigs as the player drives across the 3.6 km map.
+    private func refreshStreetNPCVisualsIfNeeded(force: Bool) {
+        guard currentVenue == .street, !memoryPressureActive else { return }
+        if !force && elapsed < nextStreetNPCStreamCheckAt { return }
+        nextStreetNPCStreamCheckAt = elapsed + 1.5
+
+        let layout = VenueLayout.layout(for: .street)
+        var needsLoad = false
+        for placement in layout.npcPlacements {
+            let npc = placement.npc
+            guard let brain = venueNPCBrains[npc.id] else { continue }
+            let dist = hypot(
+                brain.position.x - playerPosition.x,
+                brain.position.z - playerPosition.z)
+            if dist > 360 && loadedVenueNPCIDs.contains(npc.id) {
+                brain.rig.unloadClips()
+                loadedVenueNPCIDs.remove(npc.id)
+            } else if dist <= 260
+                        && (!loadedVenueNPCIDs.contains(npc.id) || !brain.rig.hasClip(.walk))
+                        && !loadingVenueNPCIDs.contains(npc.id) {
+                needsLoad = true
+            }
+        }
+        if needsLoad {
+            loadVenueNPCVisuals(for: .street)
+        }
+    }
+
     /// Simple per venue NPC state: wander placements loop
     /// their waypoints with idle pauses, idle placements
     /// stand at their spot, the chat NPC stops and faces
@@ -4064,10 +4181,25 @@ extension GameViewModel {
     private func updateVenueNPCs(dt: Float) {
         let layout = currentLayout
         let playerDancing = elapsed < danceEndsAt
+        let isStreet = currentVenue == .street
         for placement in layout.npcPlacements {
             let npc = placement.npc
             guard var brain = venueNPCBrains[npc.id] else { continue }
             let inChat = showChat && chatNPC.id == npc.id
+
+            if isStreet && !inChat {
+                let distToPlayer = hypot(
+                    brain.position.x - playerPosition.x,
+                    brain.position.z - playerPosition.z)
+                if distToPlayer > 220 {
+                    if brain.rig.root.isEnabled {
+                        brain.rig.root.isEnabled = false
+                    }
+                    continue
+                } else if !brain.rig.root.isEnabled {
+                    brain.rig.root.isEnabled = true
+                }
+            }
 
             if inChat {
                 brain.walking = false
@@ -4129,7 +4261,7 @@ extension GameViewModel {
                             delta: direction * npcSpeed * dt,
                             people: people,
                             extraColliders:
-                                currentVenue == .street
+                                isStreet
                                 ? streetExtraColliders() : [])
                         brain.yaw = atan2(direction.x, direction.z)
                         brain.rig.show(.walk)
