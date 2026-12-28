@@ -184,6 +184,11 @@ final class Google3DTilesStreamer {
     private var sessionToken: String?
     private var sessionStartedAt: Date?
     private var activeAPIKey: String = ""
+    /// Key sent on tile requests. Equals the entered Google key, or the
+    /// key Cesium ion embeds in its endpoint root URL.
+    private var tileKey: String = ""
+    private var cesiumRefreshInFlight = false
+    private var lastCesiumRefreshAt: Date?
     private var streamGeneration = 0
 
     private var activeDownloads = 0
@@ -202,6 +207,9 @@ final class Google3DTilesStreamer {
     private static let rootTilesetURL = "https://tile.googleapis.com/v1/3dtiles/root.json"
     private static let baseHost = "https://tile.googleapis.com"
     private static let sessionRefreshSeconds: TimeInterval = 2.5 * 3600
+    /// Cesium ion asset: Google Photorealistic 3D Tiles.
+    private static let cesiumEndpointURL =
+        "https://api.cesium.com/v1/assets/2275207/endpoint"
 
     init() {
         root.name = "google3DTilesRoot"
@@ -253,7 +261,7 @@ final class Google3DTilesStreamer {
             startRootSession()
         } else {
             statusMessage = Google3DTilesConfig.resolvedAPIKey.isEmpty
-                ? "Enter Google Maps API key"
+                ? "Enter Google key or Cesium token"
                 : "Off"
         }
     }
@@ -263,6 +271,7 @@ final class Google3DTilesStreamer {
         rootNode = nil
         sessionToken = nil
         sessionStartedAt = nil
+        tileKey = ""
         activeDownloads = 0
         for node in loadedGLBNodes {
             node.entity?.removeFromParent()
@@ -351,7 +360,7 @@ final class Google3DTilesStreamer {
     private func startRootSession() {
         let key = Google3DTilesConfig.resolvedAPIKey
         guard !key.isEmpty else {
-            statusMessage = "Enter Google Maps API key"
+            statusMessage = "Enter Google key or Cesium token"
             return
         }
         activeAPIKey = key
@@ -359,16 +368,31 @@ final class Google3DTilesStreamer {
         activeDownloads += 1
         statusMessage = "Loading Google 3D Miami..."
 
-        guard let url = URL(string: "\(Self.rootTilesetURL)?key=\(key)") else {
-            activeDownloads = max(0, activeDownloads - 1)
-            statusMessage = "Error: invalid API key characters"
-            return
-        }
-
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.activeDownloads = max(0, self.activeDownloads - 1) }
             do {
+                // Cesium ion token (JWT) or direct Google key (AIza...).
+                let url: URL
+                if key.hasPrefix("eyJ") {
+                    guard let resolved = await self.resolveCesiumRootURL(token: key),
+                          gen == self.streamGeneration else {
+                        if gen == self.streamGeneration {
+                            self.statusMessage =
+                                "Error: Cesium token rejected or asset not added"
+                        }
+                        return
+                    }
+                    url = resolved
+                } else {
+                    self.tileKey = key
+                    guard let direct = URL(
+                        string: "\(Self.rootTilesetURL)?key=\(key)") else {
+                        self.statusMessage = "Error: invalid API key characters"
+                        return
+                    }
+                    url = direct
+                }
                 let (data, response) = try await self.urlSession.data(from: url)
                 guard gen == self.streamGeneration else { return }
                 if let http = response as? HTTPURLResponse, http.statusCode != 200 {
@@ -387,6 +411,51 @@ final class Google3DTilesStreamer {
                 guard gen == self.streamGeneration else { return }
                 self.statusMessage = "Error: network unreachable"
             }
+        }
+    }
+
+    /// Exchanges a Cesium ion token for the Google root tileset URL.
+    /// External-asset response nests the URL under options.url and the
+    /// URL already carries key=..., which tile requests must repeat
+    /// alongside their session=... parameter.
+    private func resolveCesiumRootURL(token: String) async -> URL? {
+        guard let endpoint = URL(string: Self.cesiumEndpointURL) else {
+            return nil
+        }
+        var request = URLRequest(url: endpoint)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let (data, response) = try? await urlSession.data(for: request),
+              let http = response as? HTTPURLResponse,
+              http.statusCode == 200,
+              let obj = (try? JSONSerialization.jsonObject(with: data))
+                  as? [String: Any] else { return nil }
+        let options = obj["options"] as? [String: Any]
+        let urlString = (options?["url"] as? String) ?? (obj["url"] as? String)
+        guard let urlString, let url = URL(string: urlString) else {
+            return nil
+        }
+        if let embedded = URLComponents(string: urlString)?
+            .queryItems?.first(where: { $0.name == "key" })?.value,
+           !embedded.isEmpty {
+            tileKey = embedded
+        }
+        return url
+    }
+
+    /// Cesium-issued Google key/session expired: re-resolve once.
+    private func refreshCesiumSessionIfNeeded(statusCode: Int) {
+        guard statusCode == 401 || statusCode == 403,
+              activeAPIKey.hasPrefix("eyJ"),
+              !cesiumRefreshInFlight,
+              lastCesiumRefreshAt.map({
+                  Date().timeIntervalSince($0) > 600
+              }) ?? true else { return }
+        cesiumRefreshInFlight = true
+        lastCesiumRefreshAt = Date()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.cesiumRefreshInFlight = false }
+            self.restart()
         }
     }
 
@@ -414,7 +483,9 @@ final class Google3DTilesStreamer {
             items.append(URLQueryItem(name: "session", value: token))
         }
         if !items.contains(where: { $0.name == "key" }) {
-            items.append(URLQueryItem(name: "key", value: activeAPIKey))
+            items.append(URLQueryItem(
+                name: "key",
+                value: tileKey.isEmpty ? activeAPIKey : tileKey))
         }
         components.queryItems = items
         return components.url
@@ -645,6 +716,8 @@ final class Google3DTilesStreamer {
                 guard gen == self.streamGeneration else { return }
                 if let http = response as? HTTPURLResponse, http.statusCode != 200 {
                     node.state = .failed
+                    self.refreshCesiumSessionIfNeeded(
+                        statusCode: http.statusCode)
                     return
                 }
                 if let subRoot = self.parseTilesetJSON(data: data, parentTransform: parentXform) {
@@ -678,6 +751,8 @@ final class Google3DTilesStreamer {
                 guard gen == self.streamGeneration else { return }
                 if let http = response as? HTTPURLResponse, http.statusCode != 200 {
                     node.state = .failed
+                    self.refreshCesiumSessionIfNeeded(
+                        statusCode: http.statusCode)
                     return
                 }
                 // Decode binary GLB + Double-precision ECEF projection off MainActor
