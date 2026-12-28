@@ -331,6 +331,20 @@ enum AssetLoader {
             loaded.scale = loaded.scale
                 * SIMD3<Float>(repeating: Float(def.scale ?? 1))
         }
+        let lowerName = loadName.lowercased()
+        let isLargeVehicle = lowerName.contains("bus")
+            || lowerName.contains("truck")
+            || lowerName.contains("streetcar")
+            || lowerName.contains("limo")
+        if !isLargeVehicle {
+            let bounds = loaded.visualBounds(relativeTo: nil)
+            let longest = max(bounds.extents.x, bounds.extents.z)
+            if longest.isFinite && (longest > 6.2 || (longest > 0.2 && longest < 2.5)) {
+                let targetLength: Float = 4.95
+                let fix = targetLength / longest
+                loaded.scale = loaded.scale * SIMD3<Float>(repeating: fix)
+            }
+        }
         groundCar(loaded, assetName: loadName)
         guard generation == VelvetPackStore.generation else {
             return loaded.clone(recursive: true)

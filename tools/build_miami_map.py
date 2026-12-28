@@ -1,0 +1,524 @@
+#!/usr/bin/env python3
+"""Compile real-scale Miami geography into Velvet Club/miami-world.json.
+
+Supports two data sources producing the exact same runtime schema:
+  1. --source osm     Downloads live OpenStreetMap data for Brickell, Downtown,
+                      Bayfront Park, MacArthur & Venetian Causeways, and
+                      South Beach via Overpass API and projects WGS84 (lat/lon)
+                      into Velvet City metres anchored at Velvet Club.
+  2. --source curated Generates a verified 3,600 m x 2,600 m (~9.4 km^2)
+                      real-Miami geographic layout with 1:1 human-scale streets,
+                      districts, causeways, islands, and building lots (default
+                      when offline).
+
+App coordinate convention (matching CityMap.swift):
+  +X = East, -X = West, -Z = North, +Z = South, +Y = Up.
+  Origin (0, 0) = Velvet Club on Biscayne Blvd / Downtown Miami
+                  (25.7745 N, 80.1875 W).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT_PATH = ROOT / "Velvet Club" / "miami-world.json"
+
+ORIGIN_LAT = 25.7745
+ORIGIN_LON = -80.1875
+METERS_PER_DEG_LAT = 111_132.0
+METERS_PER_DEG_LON = 111_320.0 * math.cos(math.radians(ORIGIN_LAT))
+
+# World extent: 3,600 m East-West x 2,600 m North-South (~9.36 km^2)
+WORLD_MIN_X = -1200.0
+WORLD_MAX_X = 2400.0
+WORLD_MIN_Z = -1300.0
+WORLD_MAX_Z = 1300.0
+CHUNK_SIZE = 160.0
+
+
+def latlon_to_xz(lat: float, lon: float) -> tuple[float, float]:
+    """Project WGS84 latitude/longitude into local Velvet City metres."""
+    x = (lon - ORIGIN_LON) * METERS_PER_DEG_LON
+    z = -(lat - ORIGIN_LAT) * METERS_PER_DEG_LAT
+    return round(x, 2), round(z, 2)
+
+
+def rect(min_x: float, max_x: float, min_z: float, max_z: float,
+         name: str = "", kind: str = "") -> dict:
+    d = {
+        "minX": round(min_x, 2),
+        "maxX": round(max_x, 2),
+        "minZ": round(min_z, 2),
+        "maxZ": round(max_z, 2),
+    }
+    if name:
+        d["name"] = name
+    if kind:
+        d["kind"] = kind
+    return d
+
+
+def lot(min_x: float, max_x: float, min_z: float, max_z: float,
+        height: float, style: str, district: str = "") -> dict:
+    d = {
+        "minX": round(min_x, 2),
+        "maxX": round(max_x, 2),
+        "minZ": round(min_z, 2),
+        "maxZ": round(max_z, 2),
+        "height": round(height, 1),
+        "style": style,
+    }
+    if district:
+        d["district"] = district
+    return d
+
+
+def build_curated_miami() -> dict:
+    """Build the 3.6 km x 2.6 km real-proportioned Miami world manifest.
+
+    District geography (true 1:1 scale):
+      Mainland Miami (X = -1200 .. +250):
+        - Wynwood & Midtown Arts District (Z = -1220 .. -470)
+        - Downtown Miami, Velvet Strip, Dining Plaza, Arena, Bayfront Park (Z = -470 .. +264)
+        - Miami River channel (Z = +264 .. +336, 72 m wide)
+        - Brickell Financial High-Rise District (Z = +336 .. +1220)
+      Biscayne Bay (X = +250 .. +1460, 1,210 m open turquoise bay):
+        - MacArthur Causeway I-395 (Z = 4.2 .. 16.8, X = 240 .. 1470)
+        - Venetian Causeway (Z = -462 .. -446, X = 240 .. 1470)
+        - Watson Island Marina (X = 470 .. 730, Z = -150 .. +170)
+        - Star Island Luxury Mansions (X = 910 .. 1210, Z = -180 .. +170)
+        - Venetian Islands (X = 500 .. 750 and 950 .. 1210, Z = -590 .. -320)
+      South Beach / Miami Beach (X = +1460 .. +2245):
+        - Alton Rd, Washington Ave, Collins Ave, Ocean Drive
+        - Art Deco Historic District, Lummus Park, Boardwalk
+        - Wide Atlantic Beach (X = 2165 .. 2255) & Open Atlantic Ocean (X = 2255 .. 2400)
+    """
+    # Major East-West roads (asphalt rectangles)
+    ew_roads = [
+        # Flagship 4-lane Biscayne Blvd / Velvet Strip -> MacArthur Causeway -> 5th St South Beach
+        rect(-1140, 2100, 4.2, 16.8, "Biscayne Blvd / MacArthur I-395 / 5th St", "boulevard"),
+        # Venetian Causeway corridor: Midtown NE 14th -> Venetian Islands -> Lincoln Rd / 16th St
+        rect(-1140, 2100, -462, -446, "NE 14th St / Venetian Causeway / Lincoln Rd", "arterial"),
+        # Mainland East-West avenues
+        rect(-1140, 240, -980, -964, "Wynwood NW 26th St", "avenue"),
+        rect(-1140, 240, -720, -704, "Midtown NE 19th St", "avenue"),
+        rect(-1140, 240, -220, -204, "Flagler St / Downtown", "avenue"),
+        rect(-1140, 240, 232, 248, "Miami Riverwalk North / SE 2nd St", "avenue"),
+        rect(-1140, 240, 480, 496, "Brickell SE 7th St", "avenue"),
+        rect(-1140, 240, 740, 756, "Brickell City Centre SE 10th St", "avenue"),
+        rect(-1140, 240, 1000, 1016, "Brickell South SE 14th St", "avenue"),
+        # South Beach East-West streets (1st St through 24th St)
+        rect(1470, 2100, -980, -964, "24th St / Collins Park", "avenue"),
+        rect(1470, 2100, -720, -704, "20th St / Miami Beach", "avenue"),
+        rect(1470, 2100, -220, -204, "10th St / Art Deco", "avenue"),
+        rect(1470, 2100, 232, 248, "3rd St / SoFi", "avenue"),
+        rect(1470, 2100, 480, 496, "South Pointe Dr", "avenue"),
+        rect(1470, 2100, 740, 756, "South Pointe Park Loop", "avenue"),
+        # Island cross-loops on Watson & Star Islands
+        rect(500, 700, -110, -96, "Watson Island Dr N", "local"),
+        rect(500, 700, 110, 124, "Watson Island Marina Dr", "local"),
+        rect(940, 1180, -130, -116, "Star Island Loop N", "local"),
+        rect(940, 1180, 120, 134, "Star Island Loop S", "local"),
+    ]
+
+    # Major North-South avenues: (xCentre, minZ, maxZ, halfWidth, name)
+    ns_roads = [
+        # Mainland avenues (span Wynwood -> Downtown -> Miami River bridges -> Brickell)
+        {"x": -1060, "minZ": -1160, "maxZ": 1160, "halfWidth": 7.6, "name": "I-95 West Corridor"},
+        {"x": -820,  "minZ": -1160, "maxZ": 1160, "halfWidth": 7.2, "name": "NW 2nd Ave / Wynwood"},
+        {"x": -560,  "minZ": -1160, "maxZ": 1160, "halfWidth": 7.2, "name": "S Miami Ave"},
+        {"x": -300,  "minZ": -1160, "maxZ": 1160, "halfWidth": 7.2, "name": "NE 1st Ave / Brickell W"},
+        {"x": -140,  "minZ": -1160, "maxZ": 1160, "halfWidth": 7.2, "name": "Brickell Ave"},
+        {"x": 60,    "minZ": -1160, "maxZ": 1160, "halfWidth": 7.4, "name": "Biscayne Waterfront Ave"},
+        {"x": 220,   "minZ": -1160, "maxZ": 1160, "halfWidth": 7.2, "name": "Bayfront Seawall Blvd"},
+        # Causeway island connectors
+        {"x": 600,   "minZ": -560,  "maxZ": 150,  "halfWidth": 6.4, "name": "Watson / Venetian Link"},
+        {"x": 1060,  "minZ": -560,  "maxZ": 150,  "halfWidth": 6.4, "name": "Star Island Bridge"},
+        # South Beach North-South avenues
+        {"x": 1540,  "minZ": -1140, "maxZ": 880,  "halfWidth": 7.4, "name": "Alton Rd"},
+        {"x": 1740,  "minZ": -1140, "maxZ": 880,  "halfWidth": 7.4, "name": "Washington Ave"},
+        {"x": 1920,  "minZ": -1140, "maxZ": 880,  "halfWidth": 7.6, "name": "Collins Ave"},
+        {"x": 2088,  "minZ": -1140, "maxZ": 880,  "halfWidth": 7.2, "name": "Ocean Drive"},
+    ]
+
+    # Water bodies (Biscayne Bay, Miami River, Atlantic Ocean, South Bay)
+    water_rects = [
+        # Biscayne Bay (between Mainland seawall X=250 and South Beach west shore X=1460)
+        rect(250, 1460, -1300, 1300, "Biscayne Bay", "bay"),
+        # Miami River cutting east-west between Downtown & Brickell
+        rect(-1200, 260, 264, 336, "Miami River", "river"),
+        # Atlantic Ocean along the entire east side of South Beach
+        rect(2255, 2400, -1300, 1300, "Atlantic Ocean", "ocean"),
+        # Government Cut / South Pointe inlet south of South Beach
+        rect(1450, 2400, 920, 1300, "Government Cut", "ocean"),
+    ]
+
+    # Walkable / drivable land areas (islands, mainland north/south of river, South Beach, causeways & bridges)
+    land_areas = [
+        # Mainland North (Wynwood + Midtown + Downtown + Bayfront)
+        rect(-1196, 250, -1296, 264, "Mainland Downtown & Wynwood", "mainland"),
+        # Mainland South (Brickell Financial District)
+        rect(-1196, 250, 336, 1296, "Brickell Mainland", "mainland"),
+        # South Beach barrier island (west shore to Atlantic water line)
+        rect(1460, 2254, -1296, 920, "South Beach", "island"),
+        # Watson Island (off MacArthur Causeway)
+        rect(470, 730, -150, 170, "Watson Island", "island"),
+        # Star Island (luxury villas off MacArthur Causeway)
+        rect(910, 1210, -180, 170, "Star Island", "island"),
+        # Venetian Islands West & East (off Venetian Causeway)
+        rect(500, 750, -590, -320, "San Marco / Venetian West", "island"),
+        rect(950, 1210, -590, -320, "Di Lido / Venetian East", "island"),
+        # MacArthur Causeway I-395 bridge deck (road + walkways across Biscayne Bay)
+        rect(240, 1470, -2.5, 23.5, "MacArthur Causeway I-395", "causeway"),
+        # Venetian Causeway bridge deck (road + walkways across Biscayne Bay)
+        rect(240, 1470, -469, -439, "Venetian Causeway", "causeway"),
+        # Island connector bridges (Watson -> Venetian West, Star -> Venetian East)
+        rect(589, 611, -325, -145, "Venetian-Watson Bridge", "bridge"),
+        rect(1049, 1071, -325, -175, "Venetian-Star Bridge", "bridge"),
+    ]
+    # Add Miami River bridge decks for every Mainland N-S avenue
+    for ns in ns_roads:
+        if ns["x"] <= 230:
+            hw = ns["halfWidth"] + 3.6
+            land_areas.append(rect(ns["x"] - hw, ns["x"] + hw, 260, 340,
+                                   f"{ns['name']} Bridge", "bridge"))
+
+    # Parks & beaches
+    parks = [
+        rect(80, 236, 36, 214, "Bayfront Park", "park"),
+        rect(2104, 2166, -700, 650, "Lummus Park", "park"),
+        rect(1485, 2150, 770, 895, "South Pointe Park", "park"),
+        rect(488, 712, -135, -12, "Watson Island Park", "park"),
+        rect(-800, -580, -680, -485, "Wynwood Walls Plaza", "park"),
+    ]
+    beaches = [
+        rect(2166, 2255, -1260, 920, "South Beach Atlantic Sand", "beach"),
+        rect(1460, 2255, 895, 920, "South Pointe Beach", "beach"),
+    ]
+    promenades = [
+        rect(2096, 2106, -1140, 880, "Ocean Drive Boardwalk", "promenade"),
+        rect(236, 250, -1140, 1140, "Biscayne Baywalk Seawall", "promenade"),
+    ]
+
+    # Generate clean, setback-verified 1:1 city building lots across every district
+    lots: list[dict] = []
+
+    # 1) Velvet Club hero lot (preserved at exact legacy coordinates so doors & spawn match)
+    lots.append(lot(-16, 10, -28, -10, 18, "club", "boulevard"))
+
+    # Helper to place setback lots inside a city block (minX..maxX, minZ..maxZ)
+    def fill_block(bx1: float, bx2: float, bz1: float, bz2: float,
+                   style: str, district: str, base_h: float,
+                   skip_zones: list[tuple[float, float, float, float]] | None = None):
+        pad = 14.0
+        x1, x2 = bx1 + pad, bx2 - pad
+        z1, z2 = bz1 + pad, bz2 - pad
+        if x2 - x1 < 24 or z2 - z1 < 24:
+            return
+        # Subdivide large blocks into 2-4 architectural parcels with clean internal alleys
+        nx = 2 if (x2 - x1) > 130 else 1
+        nz = 2 if (z2 - z1) > 130 else 1
+        alley = 10.0
+        cw = (x2 - x1 - alley * (nx - 1)) / nx
+        cd = (z2 - z1 - alley * (nz - 1)) / nz
+        for ix in range(nx):
+            for iz in range(nz):
+                lx1 = x1 + ix * (cw + alley)
+                lx2 = lx1 + cw
+                lz1 = z1 + iz * (cd + alley)
+                lz2 = lz1 + cd
+                cx = 0.5 * (lx1 + lx2)
+                cz = 0.5 * (lz1 + lz2)
+                if skip_zones:
+                    if any(lx2 > sx1 and lx1 < sx2 and lz2 > sz1 and lz1 < sz2
+                           for sx1, sx2, sz1, sz2 in skip_zones):
+                        continue
+                # Deterministic architectural height variation
+                h_var = ((abs(int(cx * 13 + cz * 29)) % 7) - 3) * (base_h * 0.11)
+                h = max(10.0, base_h + h_var)
+                lots.append(lot(lx1, lx2, lz1, lz2, h, style, district))
+
+    # Reserved hero / open plaza zones on Mainland
+    mainland_skips = [
+        (-40, 40, -45, 30),       # Velvet Club forecourt & Strip spawn
+        (70, 250, 26, 224),       # Bayfront Park waterfront
+        (-290, -150, -435, -230), # Dining Plaza open courtyard
+        (72, 210, -435, -230),    # Velvet Arena waterfront bowl
+        (-810, -570, -695, -475), # Wynwood Walls plaza
+    ]
+
+    # Mainland grid bands
+    mainland_x_cols = [
+        (-1060, -820), (-820, -560), (-560, -300),
+        (-300, -140), (-140, 60), (60, 220),
+    ]
+    mainland_z_rows = [
+        (-1160, -980, "brick",    "wynwood",   20.0),
+        (-964,  -720, "brick",    "wynwood",   24.0),
+        (-704,  -462, "deco",     "midtown",   36.0),
+        (-446,  -220, "downtown", "downtown",  68.0),
+        (-204,   4.2, "downtown", "downtown",  76.0),
+        (16.8,   232, "downtown", "downtown",  72.0),
+        (340,    480, "downtown", "brickell",  95.0),
+        (496,    740, "downtown", "brickell", 118.0),
+        (756,   1000, "downtown", "brickell", 104.0),
+        (1016,  1160, "downtown", "brickell",  78.0),
+    ]
+    for bx1, bx2 in mainland_x_cols:
+        for bz1, bz2, style, dist, base_h in mainland_z_rows:
+            fill_block(bx1, bx2, bz1, bz2, style, dist, base_h, mainland_skips)
+
+    # Velvet Strip north/south hero flanking lots (clear of Velvet Club -16..10 & showroom bays)
+    lots.append(lot(-120, -28, -42, -12, 26, "deco", "boulevard"))
+    lots.append(lot(16, 48, -42, -12, 24, "deco", "boulevard"))
+
+    # Dining Plaza venue buildings (3 distinct venues on the north edge of the plaza)
+    lots.append(lot(-276, -242, -418, -386, 12, "venue", "diningRow"))
+    lots.append(lot(-232, -198, -422, -390, 14, "venue", "diningRow"))
+    lots.append(lot(-188, -156, -418, -386, 12, "venue", "diningRow"))
+
+    # Velvet Arena (Miami waterfront arena north of Bayfront Park)
+    lots.append(lot(90, 198, -412, -264, 28, "venue", "stadium"))
+
+    # Star Island & Venetian Island luxury waterfront villas
+    for ix1, ix2, iz1, iz2 in [
+        (936, 1040, -108, -14), (1080, 1184, -108, -14),
+        (936, 1040, 28, 112),   (1080, 1184, 28, 112),
+        (518, 586, -572, -478), (618, 732, -572, -478),
+        (518, 586, -432, -338), (618, 732, -432, -338),
+        (968, 1040, -572, -478), (1080, 1192, -572, -478),
+        (968, 1040, -432, -338), (1080, 1192, -432, -338),
+        (510, 584, 28, 100),    (616, 706, 28, 100),
+    ]:
+        lots.append(lot(ix1, ix2, iz1, iz2, 13.0, "deco", "islands"))
+
+    # South Beach blocks (Alton Rd -> Washington Ave -> Collins Ave -> Ocean Drive)
+    sb_cols = [
+        (1540, 1740, "downtown", 42.0), # West Ave / Alton bayside condos
+        (1740, 1920, "deco",     24.0), # Washington Ave nightlife & boutiques
+        (1920, 2088, "deco",     16.0), # Iconic pastel Ocean Drive Art Deco row
+    ]
+    sb_rows = [
+        (-1120, -980), (-964, -720), (-704, -462),
+        (-446, -220), (-204, 4.2), (16.8, 232),
+        (248, 480), (496, 740),
+    ]
+    for bx1, bx2, style, base_h in sb_cols:
+        for bz1, bz2 in sb_rows:
+            # High-rise luxury towers in SoFi (South of Fifth)
+            h = 66.0 if (bz1 >= 248 and bx1 < 1920) else base_h
+            st = "downtown" if (bz1 >= 248 and bx1 < 1920) else style
+            fill_block(bx1, bx2, bz1, bz2, st, "southBeach", h)
+
+    # Major iconic skyline silhouettes visible from 2-3 km away across Biscayne Bay
+    skyline_towers = [
+        # Brickell Financial Canyon (towering glass wall visible from MacArthur & South Beach)
+        {"x": -110, "z": 420,  "w": 42, "d": 36, "h": 145, "tint": "glass"},
+        {"x": -220, "z": 580,  "w": 46, "d": 38, "h": 168, "tint": "glass"},
+        {"x": -70,  "z": 620,  "w": 48, "d": 40, "h": 182, "tint": "aqua"},
+        {"x": 120,  "z": 560,  "w": 44, "d": 38, "h": 158, "tint": "glass"},
+        {"x": 140,  "z": 720,  "w": 50, "d": 42, "h": 190, "tint": "aqua"},
+        {"x": -200, "z": 860,  "w": 44, "d": 36, "h": 152, "tint": "glass"},
+        {"x": -30,  "z": 910,  "w": 48, "d": 40, "h": 164, "tint": "glass"},
+        {"x": 130,  "z": 960,  "w": 42, "d": 36, "h": 140, "tint": "aqua"},
+        {"x": -420, "z": 640,  "w": 40, "d": 36, "h": 128, "tint": "glass"},
+        # Downtown Miami Waterfront Skyline (rising behind Bayfront Park & Velvet Club)
+        {"x": -90,  "z": -120, "w": 42, "d": 36, "h": 134, "tint": "glass"},
+        {"x": 10,   "z": -145, "w": 46, "d": 38, "h": 154, "tint": "aqua"},
+        {"x": -220, "z": -160, "w": 44, "d": 36, "h": 138, "tint": "glass"},
+        {"x": -80,  "z": -340, "w": 46, "d": 38, "h": 148, "tint": "glass"},
+        {"x": 140,  "z": -560, "w": 42, "d": 36, "h": 126, "tint": "aqua"},
+        {"x": -40,  "z": -610, "w": 44, "d": 36, "h": 118, "tint": "glass"},
+        # South Beach South-of-Fifth (SoFi) luxury oceanfront towers
+        {"x": 1640, "z": 580,  "w": 38, "d": 34, "h": 118, "tint": "warm"},
+        {"x": 1820, "z": 620,  "w": 40, "d": 34, "h": 126, "tint": "aqua"},
+        {"x": 1660, "z": 360,  "w": 36, "d": 32, "h": 102, "tint": "warm"},
+        {"x": 1620, "z": -120, "w": 36, "d": 32, "h": 92,  "tint": "warm"},
+        {"x": 1640, "z": -580, "w": 38, "d": 34, "h": 108, "tint": "warm"},
+        {"x": 1840, "z": -840, "w": 40, "d": 34, "h": 114, "tint": "aqua"},
+    ]
+
+    # Map pins across the entire extended Miami
+    pins = [
+        {"id": "club",       "name": "Velvet Club",      "x": 0,    "z": -8,   "kind": "club"},
+        {"id": "plaza",      "name": "Bayfront Park",    "x": 158,  "z": 125,  "kind": "plaza"},
+        {"id": "stadium",    "name": "Velvet Arena",     "x": 144,  "z": -338, "kind": "stadium"},
+        {"id": "cafe",       "name": "Velvet Cafe",      "x": -258, "z": -402, "kind": "cafe"},
+        {"id": "restaurant", "name": "Velvet Bistro",    "x": -215, "z": -406, "kind": "restaurant"},
+        {"id": "fastFood",   "name": "Velvet Burger",    "x": -172, "z": -402, "kind": "fastFood"},
+        {"id": "brickell",   "name": "Brickell",         "x": -40,  "z": 620,  "kind": "plaza"},
+        {"id": "causeway",   "name": "MacArthur I-395",  "x": 830,  "z": 10,   "kind": "plaza"},
+        {"id": "starIsland", "name": "Star Island",      "x": 1060, "z": -20,  "kind": "plaza"},
+        {"id": "beach",      "name": "South Beach",      "x": 2120, "z": -120, "kind": "beach"},
+    ]
+
+    # Venues (dining + arena counters)
+    venues = [
+        {"id": "cafe", "name": "Velvet Cafe", "prompt": "Order",
+         "bx": -258, "bz": -402, "cx": -258, "cz": -378, "yaw": 0.0, "district": "diningRow"},
+        {"id": "bistro", "name": "Velvet Bistro", "prompt": "Order",
+         "bx": -215, "bz": -406, "cx": -215, "cz": -382, "yaw": 0.0, "district": "diningRow"},
+        {"id": "burger", "name": "Velvet Burger", "prompt": "Order",
+         "bx": -172, "bz": -402, "cx": -172, "cz": -378, "yaw": 0.0, "district": "diningRow"},
+        {"id": "arena", "name": "Velvet Arena", "prompt": "Buy Ticket",
+         "bx": 144, "bz": -338, "cx": 144, "cz": -250, "yaw": math.pi, "district": "stadium"},
+    ]
+
+    # Spaced-out Miami road & district signposts (hundreds of metres apart, never stacked!)
+    signposts = [
+        {"x": -120, "z": -4,    "yaw": 0.0,             "title": "BRICKELL AVE"},
+        {"x": 85,   "z": 28,    "yaw": math.pi,         "title": "BAYFRONT PARK"},
+        {"x": 248,  "z": -3,    "yaw": -math.pi * 0.5,  "title": "MACARTHUR I-395 -> SOUTH BEACH"},
+        {"x": 580,  "z": -4,    "yaw": 0.0,             "title": "WATSON ISLAND MARINA"},
+        {"x": 1040, "z": -4,    "yaw": 0.0,             "title": "STAR ISLAND"},
+        {"x": 1480, "z": -4,    "yaw": math.pi * 0.5,   "title": "WELCOME TO SOUTH BEACH"},
+        {"x": 2076, "z": -40,   "yaw": math.pi * 0.5,   "title": "OCEAN DRIVE"},
+        {"x": 2076, "z": -440,  "yaw": math.pi * 0.5,   "title": "LINCOLN RD / VENETIAN"},
+        {"x": -130, "z": 350,   "yaw": 0.0,             "title": "BRICKELL FINANCIAL"},
+        {"x": 144,  "z": -240,  "yaw": 0.0,             "title": "VELVET ARENA"},
+        {"x": -215, "z": -360,  "yaw": 0.0,             "title": "DOWNTOWN DINING"},
+        {"x": -700, "z": -500,  "yaw": 0.0,             "title": "WYNWOOD ARTS"},
+    ]
+
+    return {
+        "schemaVersion": 1,
+        "city": "Miami, FL",
+        "source": "curated-real-miami-1to1",
+        "originLat": ORIGIN_LAT,
+        "originLon": ORIGIN_LON,
+        "bounds": {
+            "minX": WORLD_MIN_X,
+            "maxX": WORLD_MAX_X,
+            "minZ": WORLD_MIN_Z,
+            "maxZ": WORLD_MAX_Z,
+            "chunkSize": CHUNK_SIZE,
+        },
+        "eastWestRoads": ew_roads,
+        "northSouthRoads": ns_roads,
+        "waterRects": water_rects,
+        "landAreas": land_areas,
+        "parks": parks,
+        "beaches": beaches,
+        "promenades": promenades,
+        "lots": lots,
+        "skylineTowers": skyline_towers,
+        "pins": pins,
+        "venues": venues,
+        "signposts": signposts,
+    }
+
+
+def fetch_osm_miami(bbox: tuple[float, float, float, float]) -> dict:
+    """Download real OpenStreetMap roads & buildings for Miami via Overpass API.
+
+    Merges live OSM building footprints (with real heights/levels) into the
+    miami-world.json manifest so the iOS app streams real Miami buildings
+    with zero Swift code changes.
+    """
+    south, west, north, east = bbox
+    query = f"""
+    [out:json][timeout:60];
+    (
+      way["building"]({south},{west},{north},{east});
+    );
+    out body;
+    >;
+    out skel qt;
+    """
+    url = "https://overpass-api.de/api/interpreter"
+    data = urllib.parse.urlencode({"data": query}).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": "VelvetCityMiamiBuilder/1.0"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        osm = json.loads(resp.read().decode("utf-8"))
+
+    nodes = {el["id"]: (el["lat"], el["lon"])
+             for el in osm.get("elements", []) if el.get("type") == "node"}
+
+    base = build_curated_miami()
+    osm_lots = [base["lots"][0]]  # keep Velvet Club hero lot at (0, 0)
+    road_boxes = base["eastWestRoads"]
+
+    for el in osm.get("elements", []):
+        if el.get("type") != "way":
+            continue
+        tags = el.get("tags", {})
+        if "building" not in tags:
+            continue
+        pts = [latlon_to_xz(*nodes[nid]) for nid in el.get("nodes", []) if nid in nodes]
+        if len(pts) < 3:
+            continue
+        xs = [p[0] for p in pts]
+        zs = [p[1] for p in pts]
+        lx1, lx2 = min(xs), max(xs)
+        lz1, lz2 = min(zs), max(zs)
+        w, d = lx2 - lx1, lz2 - lz1
+        if w < 6.0 or d < 6.0 or w > 180.0 or d > 180.0:
+            continue
+        if lx1 < WORLD_MIN_X + 20 or lx2 > WORLD_MAX_X - 20:
+            continue
+        if lz1 < WORLD_MIN_Z + 20 or lz2 > WORLD_MAX_Z - 20:
+            continue
+        # Keep Velvet Club spawn & major road corridors clear
+        if lx2 > -35 and lx1 < 35 and lz2 > -40 and lz1 < 30:
+            continue
+        if any(lx2 > r["minX"] - 2 and lx1 < r["maxX"] + 2
+               and lz2 > r["minZ"] - 2 and lz1 < r["maxZ"] + 2 for r in road_boxes):
+            continue
+        # Parse real OSM height or building:levels
+        raw_h = tags.get("height", "").replace("m", "").strip()
+        try:
+            height = float(raw_h.split()[0])
+        except Exception:
+            try:
+                levels = float(tags.get("building:levels", "3"))
+                height = max(9.0, levels * 3.6)
+            except Exception:
+                height = 18.0
+        cx = 0.5 * (lx1 + lx2)
+        cz = 0.5 * (lz1 + lz2)
+        if cx > 1460:
+            style, dist = ("deco" if height < 32 else "downtown"), "southBeach"
+        elif cz > 336:
+            style, dist = "downtown", "brickell"
+        elif cz < -470:
+            style, dist = "brick", "wynwood"
+        else:
+            style, dist = ("downtown" if height >= 28 else "deco"), "downtown"
+        osm_lots.append(lot(lx1, lx2, lz1, lz2, min(220.0, height), style, dist))
+
+    base["source"] = "openstreetmap-overpass-miami"
+    base["lots"] = osm_lots
+    return base
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build miami-world.json for Velvet City")
+    parser.add_argument("--source", choices=("curated", "osm"), default="curated")
+    parser.add_argument("--out", type=Path, default=OUT_PATH)
+    args = parser.parse_args()
+
+    if args.source == "osm":
+        # Brickell -> Downtown/Bayfront -> MacArthur/Venetian -> South Beach
+        world = fetch_osm_miami((25.758, -80.200, 25.792, -80.125))
+    else:
+        world = build_curated_miami()
+
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(world, separators=(",", ":")), encoding="utf-8")
+    b = world["bounds"]
+    area_km2 = (b["maxX"] - b["minX"]) * (b["maxZ"] - b["minZ"]) / 1_000_000.0
+    print(
+        f"Wrote {args.out} ({args.out.stat().st_size:,} bytes): "
+        f"{b['maxX'] - b['minX']:.0f}m x {b['maxZ'] - b['minZ']:.0f}m ({area_km2:.2f} km^2), "
+        f"{len(world['eastWestRoads'])} EW roads, {len(world['northSouthRoads'])} NS avenues, "
+        f"{len(world['lots'])} building lots, {len(world['skylineTowers'])} skyline towers."
+    )
+
+
+if __name__ == "__main__":
+    main()

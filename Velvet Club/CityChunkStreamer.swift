@@ -749,6 +749,9 @@ final class CityChunkStreamer {
 
         let coord = CityMap.chunkCoord(for: playerPosition)
         let playerKey = pack(coord.ix, coord.iz)
+        if let hazeRoot {
+            hazeRoot.position = SIMD3<Float>(playerPosition.x, 0, playerPosition.z)
+        }
         if records[playerKey]?.entity == nil {
             // Always build the player's own chunk immediately
             // so the street never opens into an empty sky void.
@@ -812,17 +815,19 @@ final class CityChunkStreamer {
         // the device budget radii when positive.
         let radiusOverride = Float(VelvetPackStore.number("stream.radius", 0))
         let shellOverride = Float(VelvetPackStore.number("stream.shellRadius", 0))
-        let fullR = radiusOverride > 0 ? radiusOverride
-            : DeviceProfile.budget.chunkFullRadius
-                * Float(VelvetPackStore.number("stream.radiusScale", 1))
-        let shellR = shellOverride > 0 ? shellOverride
-            : DeviceProfile.budget.chunkShellRadius
-                * Float(VelvetPackStore.number("stream.shellRadiusScale", 1))
+        let baseFullR = radiusOverride > 0 ? radiusOverride
+            : max(CityMap.chunkSize * 1.45,
+                  DeviceProfile.budget.chunkFullRadius
+                      * Float(VelvetPackStore.number("stream.radiusScale", 1)))
+        let baseShellR = shellOverride > 0 ? shellOverride
+            : max(CityMap.chunkSize * 2.75,
+                  DeviceProfile.budget.chunkShellRadius
+                      * Float(VelvetPackStore.number("stream.shellRadiusScale", 1)))
         let thermal = PerformanceGovernor.shared.appliedThermal
         let fullLimit = thermal == .serious || thermal == .critical
-            ? CityMap.chunkSize * Float(VelvetPackStore.number("stream.thermalFullRadiusScale", 0.6)) : fullR
+            ? CityMap.chunkSize * Float(VelvetPackStore.number("stream.thermalFullRadiusScale", 0.9)) : baseFullR
         let shellLimit = thermal == .critical
-            ? fullLimit : shellR
+            ? fullLimit : baseShellR
 
         for iz in 0..<CityMap.chunkCountZ {
             for ix in 0..<CityMap.chunkCountX {
@@ -1395,106 +1400,84 @@ final class CityChunkStreamer {
         let holder = Entity()
         holder.name = "citySkyline"
         let catalog = CityAssetCatalog.shared
-        // Cap the permanent horizon ring to 8 bright white/aqua-glass Miami skyscraper prototypes
-        // strictly OUTSIDE the playable road grid (|x| >= 274 or z <= -206 or offshore z >= 260)
-        // so the Brickell & South Beach skyline towers gleamingly in every direction.
-        let skylinePool = Array(catalog.miamiSkyscrapers.prefix(max(1, Int(VelvetPackStore.number("stream.skylinePoolSize", 8)))))
-        let towers: [(x: Float, z: Float, yaw: Float, scale: Float, seed: Int, special: String?)] = [
-            // East Brickell & South Beach high-rise wall
-            (276, -42, 0, 1.55, 101, nil),
-            (282, -16, Float.pi * 0.5, 1.75, 102, nil),
-            (292, 12, Float.pi, 1.85, 103, nil),
-            (280, 38, -Float.pi * 0.5, 1.65, 104, nil),
-            (284, 72, 0, 1.60, 105, nil),
-            (310, -28, 0, 1.70, 106, "landmark-observation-tower"),
-            (314, 24, Float.pi, 1.65, 107, nil),
-            // West Brickell high-rise canyon wall
-            (-276, -42, 0, 1.60, 201, nil),
-            (-284, -14, Float.pi * 0.5, 1.80, 202, nil),
-            (-294, 14, Float.pi, 1.75, 203, nil),
-            (-280, 42, -Float.pi * 0.5, 1.62, 204, nil),
-            (-284, 74, 0, 1.58, 205, nil),
-            (-312, -24, 0, 1.72, 206, nil),
-            (-314, 26, Float.pi, 1.60, 207, nil),
-            // North Downtown Miami skyline behind Brickell Avenue
-            (-168, -214, 0, 1.55, 301, nil),
-            (-116, -218, 0, 1.70, 302, nil),
-            (-64, -222, 0, 1.82, 303, nil),
-            (-12, -224, 0, 1.90, 304, nil),
-            (42, -220, 0, 1.74, 305, nil),
-            (96, -216, 0, 1.80, 306, nil),
-            (152, -212, 0, 1.64, 307, nil),
-            // South outer coastal condo wings (outside roads, framing Biscayne Bay)
-            (-276, 134, Float.pi, 1.50, 401, nil),
-            (276, 134, Float.pi, 1.50, 402, nil),
-            // Cruise ship sailing far offshore on the open turquoise Atlantic Ocean
-            (-135, 295, Float.pi * 0.5, 1.0, 501, "sea-cruise-ship"),
-        ]
-        if !skylinePool.isEmpty {
-            for t in towers {
-                let pick: String
-                if let special = t.special, catalog.exists(special) {
-                    pick = special
-                } else {
-                    pick = catalog.pick(from: skylinePool, seed: t.seed) ?? skylinePool[0]
-                }
-                Task { @MainActor in
-                    guard holder.parent != nil,
-                          let clone = await AssetLoader.loadRigidClone(named: pick),
-                          holder.parent != nil else { return }
-                    let bounds = clone.visualBounds(relativeTo: nil)
-                    var pos = SIMD3<Float>(t.x, 0, t.z)
-                    if bounds.min.y.isFinite && abs(bounds.min.y) > 0.02 {
-                        pos.y -= bounds.min.y * t.scale
-                    }
-                    clone.position = pos
-                    clone.orientation = simd_quatf(angle: t.yaw, axis: SIMD3<Float>(0, 1, 0))
-                    clone.scale = clone.scale * SIMD3<Float>(repeating: t.scale * Float(VelvetPackStore.number("stream.skylineScale", 1)))
-                    holder.addChild(clone)
-                }
+        let heightScale = Float(VelvetPackStore.number("stream.skylineScale", 1))
+
+        // Far-horizon iconic Miami skyline silhouettes (Brickell, Downtown,
+        // and South-of-Fifth towers) so the skyline rises dramatically across
+        // Biscayne Bay from up to 2.5 km away at near-zero draw cost.
+        for (index, tower) in CityMap.skylineTowers.enumerated() {
+            let h = max(36, tower.h * heightScale)
+            let material: PhysicallyBasedMaterial
+            switch tower.tint {
+            case "aqua": material = bank.facadeCool
+            case "warm": material = bank.facadeWarm
+            default: material = bank.facadeCool
             }
-            return holder
-        }
-        for t in towers {
-            let h: Float = Float(VelvetPackStore.number("stream.skylineFallbackHeight", 36)) * t.scale * Float(VelvetPackStore.number("stream.skylineScale", 1))
             holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(18, h, 14)),
-                material: bank.facadeCool,
-                at: SIMD3<Float>(t.x, h * 0.5, t.z),
-                name: "skylineBlock"))
+                mesh: bank.box(SIMD3<Float>(tower.w, h, tower.d)),
+                material: material,
+                at: SIMD3<Float>(tower.x, h * 0.5, tower.z),
+                name: "skylineTower_\(index)"))
+            // Iconic Miami neon crown band at skyscraper roof
+            let crownMat = index % 3 == 0 ? bank.neonCyan
+                : (index % 3 == 1 ? bank.neonPink : bank.neonGold)
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(tower.w + 0.6, 1.4, tower.d + 0.6)),
+                material: crownMat,
+                at: SIMD3<Float>(tower.x, h - 1.2, tower.z),
+                name: "districtSign"))
+        }
+
+        // Offshore Atlantic cruise ship & Biscayne Bay superyacht landmarks
+        let seaVessels: [(x: Float, z: Float, yaw: Float, asset: String)] = [
+            (2345, 90, 0, "sea-cruise-ship"),
+            (810, 320, Float.pi * 0.45, "sea-superyacht"),
+            (1320, -280, -Float.pi * 0.35, "landmark-yacht")
+        ]
+        for vessel in seaVessels where catalog.exists(vessel.asset) {
+            Task { @MainActor in
+                guard holder.parent != nil,
+                      let clone = await AssetLoader.loadRigidClone(named: vessel.asset),
+                      holder.parent != nil else { return }
+                let bounds = clone.visualBounds(relativeTo: nil)
+                var pos = SIMD3<Float>(vessel.x, 0, vessel.z)
+                if bounds.min.y.isFinite && abs(bounds.min.y) > 0.02 {
+                    pos.y -= bounds.min.y
+                }
+                clone.position = pos
+                clone.orientation = simd_quatf(angle: vessel.yaw, axis: SIMD3<Float>(0, 1, 0))
+                holder.addChild(clone)
+            }
         }
         return holder
     }
 
-    /// Layered Miami haze, the fog stand-in: a tall
-    /// outer band on the horizon plus a lower, fainter
-    /// inner band, so distance melts into warm peach
-    /// air in two steps instead of one visible wall.
-    /// paintHaze drives both from the clock sample.
+    /// Layered Miami haze following the player across the 3.6 km city:
+    /// an outer horizon ring plus a softer inner band.
     private func makeHaze() -> Entity {
         let holder = Entity()
         holder.name = "duskHorizonHaze"
         var skyHaze = UnlitMaterial(
             color: UIColor(red: 0.98, green: 0.76, blue: 0.58, alpha: 1))
-        skyHaze.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeOpacity", 0.14))))
+        skyHaze.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeOpacity", 0.12))))
         skyHaze.opacityThreshold = 0
         skyHaze.faceCulling = .none
         skyHaze.readsDepth = true
         skyHaze.writesDepth = false
         let band = bank.entity(
-            mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.hazeHeight", 30)), radius: Float(VelvetPackStore.number("stream.hazeRadius", 248))),
+            mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.hazeHeight", 56)), radius: Float(VelvetPackStore.number("stream.hazeRadius", 540))),
             material: skyHaze,
-            at: SIMD3<Float>(0, 11, 0),
+            at: SIMD3<Float>(0, 24, 0),
             name: "hazeBand")
         holder.addChild(band)
         hazeBand = band
         if VelvetPackStore.flag("stream.hazeInnerEnabled", true) {
             var innerHaze = skyHaze
-            innerHaze.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeInnerOpacity", 0.06))))
+            innerHaze.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeInnerOpacity", 0.05))))
             let inner = bank.entity(
-                mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.hazeInnerHeight", 16)), radius: Float(VelvetPackStore.number("stream.hazeInnerRadius", 168))),
+                mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.hazeInnerHeight", 28)), radius: Float(VelvetPackStore.number("stream.hazeInnerRadius", 340))),
                 material: innerHaze,
-                at: SIMD3<Float>(0, 6, 0),
+                at: SIMD3<Float>(0, 12, 0),
                 name: "hazeBandInner")
             holder.addChild(inner)
             hazeBandInner = inner
@@ -1512,23 +1495,23 @@ final class CityChunkStreamer {
         let minX = CityMap.minX + CityMap.railingInset
         let maxX = CityMap.maxX - CityMap.railingInset
         let minZ = CityMap.minZ + CityMap.railingInset
-        let maxZ = CityMap.ocean.minZ - 0.6
+        let maxZ = CityMap.maxZ - CityMap.railingInset
         let height: Float = Float(VelvetPackStore.number("stream.railingHeight", 1.15))
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(maxX - minX, height, 0.18)),
+            mesh: bank.box(SIMD3<Float>(maxX - minX, height, 0.24)),
             material: bank.railing,
-            at: SIMD3<Float>(0, height * 0.5, minZ),
+            at: SIMD3<Float>((minX + maxX) * 0.5, height * 0.5, minZ),
             name: "railNorth"))
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(0.18, height, maxZ - minZ)),
+            mesh: bank.box(SIMD3<Float>(maxX - minX, height, 0.24)),
+            material: bank.railing,
+            at: SIMD3<Float>((minX + maxX) * 0.5, height * 0.5, maxZ),
+            name: "railSouth"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(0.24, height, maxZ - minZ)),
             material: bank.railing,
             at: SIMD3<Float>(minX, height * 0.5, (minZ + maxZ) * 0.5),
             name: "railWest"))
-        holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(0.18, height, maxZ - minZ)),
-            material: bank.railing,
-            at: SIMD3<Float>(maxX, height * 0.5, (minZ + maxZ) * 0.5),
-            name: "railEast"))
         return holder
     }
 

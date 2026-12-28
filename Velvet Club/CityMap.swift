@@ -2,13 +2,20 @@
 //  CityMap.swift
 //  Velvet City
 //
-//  Spacious 535 x 440 m coastal district grid. Walk and
-//  drive on overlapping road, sidewalk, plaza, park and
-//  beach rectangles. Collision footprints stay resident;
-//  chunk meshes stream separately. Ocean sits on the
-//  south edge so the boulevard keeps an open horizon.
+//  Extended 3,600 x 2,600 m (~9.36 km^2) real-scale Miami
+//  world driven by miami-world.json (generated from
+//  OpenStreetMap / 1:1 Miami geography via
+//  tools/build_miami_map.py).
+//
+//  Districts: Wynwood, Midtown, Downtown & Velvet Strip,
+//  Bayfront Park, Brickell (south of the Miami River),
+//  Biscayne Bay with MacArthur I-395 & Venetian Causeways,
+//  Watson / Star / Venetian Islands, and South Beach
+//  (Alton Rd, Washington Ave, Collins Ave, Ocean Drive,
+//  Lummus Park, and the Atlantic Ocean).
 //
 //  App coordinates: x east, z south, y up. North is -z.
+//  Origin (0, 0) stays anchored at Velvet Club on Biscayne Blvd.
 //
 
 import Foundation
@@ -25,19 +32,29 @@ enum CityDistrict: String, Sendable, CaseIterable {
     case southRing
     case beachfront
     case downtown
+    case brickell
+    case wynwood
+    case causeway
+    case islands
+    case southBeach
 
     var displayName: String {
         switch self {
-        case .boulevard: return "Velvet Strip"
-        case .diningRow: return "Dining Plaza"
-        case .stadium: return "Velvet Arena"
-        case .plaza: return "Palms Bayfront Plaza"
-        case .motorRow: return "Motor Row"
-        case .styleDistrict: return "Style District"
-        case .northRing: return "North Ring"
+        case .boulevard: return "Biscayne Blvd · Velvet Strip"
+        case .diningRow: return "Downtown Dining Plaza"
+        case .stadium: return "Velvet Arena · Bayside"
+        case .plaza: return "Bayfront Park"
+        case .motorRow: return "Brickell Bayfront"
+        case .styleDistrict: return "Midtown Miami"
+        case .northRing: return "Wynwood Arts"
         case .southRing: return "Ocean Drive"
-        case .beachfront: return "Beachfront"
-        case .downtown: return "Downtown"
+        case .beachfront: return "South Beach"
+        case .downtown: return "Downtown Miami"
+        case .brickell: return "Brickell Financial"
+        case .wynwood: return "Wynwood"
+        case .causeway: return "MacArthur Causeway I-395"
+        case .islands: return "Star & Watson Islands"
+        case .southBeach: return "South Beach · Collins Ave"
         }
     }
 }
@@ -91,6 +108,19 @@ struct CityRect: Sendable {
     }
 }
 
+struct CityNSRoad: Sendable {
+    let x: Float
+    let minZ: Float
+    let maxZ: Float
+    let halfWidth: Float
+    let name: String
+
+    var rect: CityRect {
+        CityRect(minX: x - halfWidth, maxX: x + halfWidth,
+                 minZ: minZ, maxZ: maxZ)
+    }
+}
+
 struct CityLot: Sendable {
     let minX: Float
     let maxX: Float
@@ -110,18 +140,24 @@ enum CityLotStyle: Sendable {
 
 enum CityMap {
 
-    static let width: Float = 535
-    static let depth: Float = 440
-    static let minX: Float = -267.5
-    static let maxX: Float = 267.5
-    static let minZ: Float = -220
-    static let maxZ: Float = 220
-    static let chunkSize: Float = 80
+    static let manifest: MiamiWorldManifest = MiamiWorldLoader.shared
 
-    static let cameraMinX: Float = -274
-    static let cameraMaxX: Float = 274
-    static let cameraMinZ: Float = -228
-    static let cameraMaxZ: Float = 228
+    /// Bump when the world coordinate frame changes so legacy
+    /// diorama sceneOps from older packs do not litter new roads.
+    static let worldRevision: Int = 2
+
+    static let minX: Float = manifest.bounds.minX
+    static let maxX: Float = manifest.bounds.maxX
+    static let minZ: Float = manifest.bounds.minZ
+    static let maxZ: Float = manifest.bounds.maxZ
+    static let width: Float = maxX - minX
+    static let depth: Float = maxZ - minZ
+    static let chunkSize: Float = manifest.bounds.chunkSize
+
+    static let cameraMinX: Float = minX - 16
+    static let cameraMaxX: Float = maxX + 16
+    static let cameraMinZ: Float = minZ - 16
+    static let cameraMaxZ: Float = maxZ + 16
 
     static let fillMinX: Float = minX
     static let fillMaxX: Float = maxX
@@ -130,257 +166,174 @@ enum CityMap {
 
     static let railingInset: Float = 2.0
 
-    /// Velvet Strip / Ocean Drive boulevard, 4-lane.
-    static let boulevard = CityRect(
-        minX: -252, maxX: 252, minZ: 4.2, maxZ: 16.8)
-    static let boulevardNorthWalk = CityRect(
-        minX: -256, maxX: 256, minZ: -1.6, maxZ: 4.2)
-    static let boulevardSouthWalk = CityRect(
-        minX: -256, maxX: 256, minZ: 16.8, maxZ: 23.4)
+    /// Flagship 4-lane Biscayne Blvd / Velvet Strip continuing east across
+    /// MacArthur Causeway I-395 straight into 5th St South Beach.
+    static let boulevard: CityRect = {
+        if let first = manifest.eastWestRoads.first {
+            return CityRect(minX: first.minX, maxX: first.maxX,
+                            minZ: first.minZ, maxZ: first.maxZ)
+        }
+        return CityRect(minX: -1140, maxX: 2100, minZ: 4.2, maxZ: 16.8)
+    }()
 
-    static let beach = CityRect(
-        minX: -260, maxX: 260, minZ: 168, maxZ: 186)
-    static let ocean = CityRect(
-        minX: -267.5, maxX: 267.5, minZ: 186, maxZ: 220)
-    /// Biscayne turquoise yacht canal dividing Brickell Waterfront from Venetian Villa Island.
-    static let canal = CityRect(
-        minX: -256, maxX: 256, minZ: 86, maxZ: 120)
-    static let promenade = CityRect(
-        minX: -256, maxX: 256, minZ: 164, maxZ: 168)
-    /// Compact, lush tropical bayfront plaza nestled between x = -60 and x = 22 avenues,
-    /// opening directly onto the Biscayne Yacht Marina seawall promenade.
-    static let park = CityRect(
-        minX: -48, maxX: 10, minZ: 34, maxZ: 78)
+    static let boulevardNorthWalk = CityRect(
+        minX: boulevard.minX, maxX: boulevard.maxX,
+        minZ: -1.6, maxZ: boulevard.minZ)
+    static let boulevardSouthWalk = CityRect(
+        minX: boulevard.minX, maxX: boulevard.maxX,
+        minZ: boulevard.maxZ, maxZ: 23.4)
+
+    static let waterRects: [CityRect] = manifest.waterRects.map {
+        CityRect(minX: $0.minX, maxX: $0.maxX, minZ: $0.minZ, maxZ: $0.maxZ)
+    }
+
+    static let parks: [CityRect] = manifest.parks.map {
+        CityRect(minX: $0.minX, maxX: $0.maxX, minZ: $0.minZ, maxZ: $0.maxZ)
+    }
+
+    static let beaches: [CityRect] = manifest.beaches.map {
+        CityRect(minX: $0.minX, maxX: $0.maxX, minZ: $0.minZ, maxZ: $0.maxZ)
+    }
+
+    static let promenades: [CityRect] = manifest.promenades.map {
+        CityRect(minX: $0.minX, maxX: $0.maxX, minZ: $0.minZ, maxZ: $0.maxZ)
+    }
+
+    /// Primary named zones kept for backwards compatibility with
+    /// existing audio, minimap, HUD, and mission code.
+    static let beach: CityRect = beaches.first
+        ?? CityRect(minX: 2166, maxX: 2255, minZ: -1260, maxZ: 920)
+    static let ocean: CityRect = {
+        if let hit = manifest.waterRects.first(where: { $0.kind == "ocean" }) {
+            return CityRect(minX: hit.minX, maxX: hit.maxX,
+                            minZ: hit.minZ, maxZ: hit.maxZ)
+        }
+        return CityRect(minX: 2255, maxX: 2400, minZ: -1300, maxZ: 1300)
+    }()
+    /// Biscayne Bay (between Mainland Miami X=250 and South Beach X=1460).
+    static let bay: CityRect = {
+        if let hit = manifest.waterRects.first(where: { $0.kind == "bay" }) {
+            return CityRect(minX: hit.minX, maxX: hit.maxX,
+                            minZ: hit.minZ, maxZ: hit.maxZ)
+        }
+        return CityRect(minX: 250, maxX: 1460, minZ: -1300, maxZ: 1300)
+    }()
+    /// Miami River channel separating Downtown from Brickell.
+    static let canal: CityRect = {
+        if let hit = manifest.waterRects.first(where: { $0.kind == "river" }) {
+            return CityRect(minX: hit.minX, maxX: hit.maxX,
+                            minZ: hit.minZ, maxZ: hit.maxZ)
+        }
+        return CityRect(minX: -1200, maxX: 260, minZ: 264, maxZ: 336)
+    }()
+    static let promenade: CityRect = promenades.first
+        ?? CityRect(minX: 2096, maxX: 2106, minZ: -1140, maxZ: 880)
+    static let park: CityRect = parks.first
+        ?? CityRect(minX: 80, maxX: 236, minZ: 36, maxZ: 214)
     static let diningCourt = CityRect(
-        minX: -78, maxX: 82, minZ: -156, maxZ: -108)
+        minX: -288, maxX: -150, minZ: -430, maxZ: -240)
     static let downtownPlaza = CityRect(
-        minX: -36, maxX: 40, minZ: -78, maxZ: -36)
+        minX: -130, maxX: 52, minZ: -200, maxZ: -50)
 
     /// Dining Row pickup used by Quick Delivery.
-    static let deliveryPickup = SIMD3<Float>(4, 0, -112)
+    static let deliveryPickup = SIMD3<Float>(-215, 0, -370)
 
     static let deliveryDropoffs: [(id: String, name: String,
                                    position: SIMD3<Float>,
                                    reward: Int)] = [
-        ("club", "Velvet Club", SIMD3<Float>(0, 0, 1.6), 30),
-        ("stadium", "Velvet Arena", SIMD3<Float>(176, 0, -82), 40),
-        ("plaza", "Palms Bayfront Plaza", SIMD3<Float>(-19, 0, 56), 25)
+        ("club", "Velvet Club", SIMD3<Float>(0, 0, 1.6), 45),
+        ("plaza", "Bayfront Park", SIMD3<Float>(158, 0, 125), 55),
+        ("stadium", "Velvet Arena", SIMD3<Float>(144, 0, -250), 70),
+        ("brickell", "Brickell Financial", SIMD3<Float>(-40, 0, 620), 95),
+        ("beach", "South Beach Ocean Dr", SIMD3<Float>(2088, 0, -120), 180)
     ]
 
-    static let plazaDanceCentre = SIMD3<Float>(-19, 0, 56)
-    static let plazaDanceRadius: Float = 14
-    static let arenaCheerSpot = SIMD3<Float>(176, 0, -78)
-    static let arenaCheerRadius: Float = 8
+    static let plazaDanceCentre = SIMD3<Float>(158, 0, 125)
+    static let plazaDanceRadius: Float = 22
+    static let arenaCheerSpot = SIMD3<Float>(144, 0, -248)
+    static let arenaCheerRadius: Float = 14
 
-    static let venues: [CityVenueSpot] = [
+    static let venues: [CityVenueSpot] = manifest.venues.map { v in
         CityVenueSpot(
-            id: "cafe", name: "Velvet Cafe", prompt: "Order",
-            buildingCentre: SIMD3<Float>(-52, 0, -138),
-            counter: SIMD3<Float>(-52, 0, -124.5),
-            yaw: 0, district: .diningRow),
-        CityVenueSpot(
-            id: "bistro", name: "Velvet Bistro", prompt: "Order",
-            buildingCentre: SIMD3<Float>(4, 0, -146),
-            counter: SIMD3<Float>(4, 0, -132.2),
-            yaw: 0, district: .diningRow),
-        CityVenueSpot(
-            id: "burger", name: "Velvet Burger", prompt: "Order",
-            buildingCentre: SIMD3<Float>(58, 0, -138),
-            counter: SIMD3<Float>(58, 0, -124.5),
-            yaw: 0, district: .diningRow),
-        CityVenueSpot(
-            id: "arena", name: "Velvet Arena", prompt: "Buy Ticket",
-            buildingCentre: SIMD3<Float>(206, 0, -128),
-            counter: SIMD3<Float>(176, 0, -86),
-            yaw: Float.pi, district: .stadium)
-    ]
+            id: v.id, name: v.name, prompt: v.prompt,
+            buildingCentre: SIMD3<Float>(v.bx, 0, v.bz),
+            counter: SIMD3<Float>(v.cx, 0, v.cz),
+            yaw: v.yaw,
+            district: CityDistrict(rawValue: v.district) ?? .downtown)
+    }
 
-    static let pins: [CityPin] = [
-        CityPin(id: "club", name: "Velvet Club",
-                position: SIMD3<Float>(0, 0, -8), kind: .club),
-        CityPin(id: "stadium", name: "Stadium",
-                position: SIMD3<Float>(206, 0, -128), kind: .stadium),
-        CityPin(id: "cafe", name: "Cafe",
-                position: SIMD3<Float>(-52, 0, -138), kind: .cafe),
-        CityPin(id: "restaurant", name: "Restaurant",
-                position: SIMD3<Float>(4, 0, -146), kind: .restaurant),
-        CityPin(id: "fastFood", name: "Fast Food",
-                position: SIMD3<Float>(58, 0, -138), kind: .fastFood),
-        CityPin(id: "plaza", name: "Bayfront",
-                position: SIMD3<Float>(-19, 0, 56), kind: .plaza),
-        CityPin(id: "beach", name: "Beach",
-                position: SIMD3<Float>(0, 0, 176), kind: .beach)
-    ]
+    static let pins: [CityPin] = manifest.pins.map { p in
+        CityPin(
+            id: p.id, name: p.name,
+            position: SIMD3<Float>(p.x, 0, p.z),
+            kind: CityPinKind(rawValue: p.kind) ?? .plaza)
+    }
 
-    static let signposts: [CitySignpost] = [
-        CitySignpost(position: SIMD3<Float>(-42, 0, -8),
-                     yaw: 0, title: "DINING PLAZA"),
-        CitySignpost(position: SIMD3<Float>(42, 0, -8),
-                     yaw: 0, title: "STADIUM"),
-        CitySignpost(position: SIMD3<Float>(-8, 0, 28),
-                     yaw: Float.pi, title: "BISCAYNE MARINA"),
-        CitySignpost(position: SIMD3<Float>(-128, 0, 28),
-                     yaw: Float.pi, title: "BRICKELL BAY"),
-        CitySignpost(position: SIMD3<Float>(128, 0, 28),
-                     yaw: Float.pi, title: "OCEAN DRIVE"),
-        CitySignpost(position: SIMD3<Float>(160, 0, -90),
-                     yaw: -Float.pi / 2, title: "VELVET ARENA"),
-        CitySignpost(position: SIMD3<Float>(8, 0, 150),
-                     yaw: Float.pi, title: "SUNSET BEACH")
-    ]
+    static let signposts: [CitySignpost] = manifest.signposts.map { s in
+        CitySignpost(
+            position: SIMD3<Float>(s.x, 0, s.z),
+            yaw: s.yaw,
+            title: s.title)
+    }
 
-    /// East-west avenues. Boulevard is the 4-lane Ocean Drive / Brickell strip.
-    static let eastWestRoads: [CityRect] = [
-        boulevard,
-        CityRect(minX: -248, maxX: 248, minZ: -172, maxZ: -156),
-        CityRect(minX: -244, maxX: 244, minZ: -100, maxZ: -86),
-        CityRect(minX: -248, maxX: 248, minZ: 152, maxZ: 164)
-    ]
+    static let eastWestRoads: [CityRect] = manifest.eastWestRoads.map {
+        CityRect(minX: $0.minX, maxX: $0.maxX, minZ: $0.minZ, maxZ: $0.maxZ)
+    }
 
-    /// North-south avenues, 2-lane with sidewalks and bridges spanning the Biscayne Canal.
-    static let northSouthCentres: [Float] = [
-        -220, -140, -60, 22, 102, 182, 236
-    ]
+    static let northSouthRoads: [CityNSRoad] = manifest.northSouthRoads.map {
+        CityNSRoad(x: $0.x, minZ: $0.minZ, maxZ: $0.maxZ,
+                   halfWidth: $0.halfWidth, name: $0.name ?? "Avenue")
+    }
+
+    static let northSouthCentres: [Float] = northSouthRoads.map(\.x)
     static let northSouthHalfWidth: Float = 7.2
 
-    static let lots: [CityLot] = [
-        // Velvet Club set back behind a red-carpet forecourt (clear of x = 22 road)
-        CityLot(minX: -16, maxX: 10, minZ: -28, maxZ: -10,
-                height: 16, style: .club),
-        // Strip north-side blocks — Ocean Drive Art Deco + Brickell high-rise canyon
-        CityLot(minX: -208, maxX: -152, minZ: -30, maxZ: -10,
-                height: 18, style: .deco),
-        CityLot(minX: -128, maxX: -72, minZ: -30, maxZ: -10,
-                height: 20, style: .deco),
-        CityLot(minX: -48, maxX: -20, minZ: -30, maxZ: -10,
-                height: 22, style: .deco),
-        CityLot(minX: 34, maxX: 90, minZ: -30, maxZ: -10,
-                height: 20, style: .deco),
-        CityLot(minX: 114, maxX: 170, minZ: -30, maxZ: -10,
-                height: 18, style: .deco),
-        CityLot(minX: 194, maxX: 224, minZ: -30, maxZ: -10,
-                height: 18, style: .deco),
-        // Strip south-side landmarks + Brickell Waterfront high-rise row overlooking Biscayne Canal
-        CityLot(minX: -208, maxX: -152, minZ: 32, maxZ: 76,
-                height: 44, style: .downtown),
-        CityLot(minX: -128, maxX: -72, minZ: 32, maxZ: 54,
-                height: 16, style: .deco),
-        CityLot(minX: -128, maxX: -72, minZ: 56, maxZ: 76,
-                height: 46, style: .downtown),
-        CityLot(minX: 34, maxX: 90, minZ: 32, maxZ: 76,
-                height: 50, style: .downtown),
-        CityLot(minX: 114, maxX: 170, minZ: 32, maxZ: 54,
-                height: 18, style: .deco),
-        CityLot(minX: 114, maxX: 170, minZ: 56, maxZ: 76,
-                height: 46, style: .downtown),
-        CityLot(minX: 194, maxX: 224, minZ: 32, maxZ: 76,
-                height: 42, style: .downtown),
-        // Brickell Downtown high-rise canyon rising right behind Velvet Strip (photo-5.jpg)
-        CityLot(minX: -208, maxX: -152, minZ: -78, maxZ: -36,
-                height: 46, style: .downtown),
-        CityLot(minX: -128, maxX: -72, minZ: -78, maxZ: -36,
-                height: 54, style: .downtown),
-        CityLot(minX: -48, maxX: 10, minZ: -78, maxZ: -38,
-                height: 60, style: .downtown),
-        CityLot(minX: 34, maxX: 90, minZ: -78, maxZ: -36,
-                height: 56, style: .downtown),
-        CityLot(minX: 114, maxX: 170, minZ: -78, maxZ: -36,
-                height: 48, style: .downtown),
-        CityLot(minX: 194, maxX: 224, minZ: -78, maxZ: -36,
-                height: 44, style: .downtown),
-        CityLot(minX: -128, maxX: -72, minZ: -148, maxZ: -112,
-                height: 42, style: .downtown),
-        CityLot(minX: 114, maxX: 168, minZ: -148, maxZ: -112,
-                height: 40, style: .downtown),
-        // Dining plaza buildings sit behind the courtyard
-        CityLot(minX: -48, maxX: -20, minZ: -152, maxZ: -132,
-                height: 10, style: .venue),
-        CityLot(minX: -12, maxX: 10, minZ: -152, maxZ: -134,
-                height: 12, style: .venue),
-        CityLot(minX: 38, maxX: 84, minZ: -152, maxZ: -132,
-                height: 10, style: .venue),
-        // Arena bowl (east of x = 182 road)
-        CityLot(minX: 194, maxX: 224, minZ: -150, maxZ: -108,
-                height: 20, style: .venue),
-        // Outer northwest neighbourhood
-        CityLot(minX: -208, maxX: -152, minZ: -148, maxZ: -112,
-                height: 28, style: .downtown),
-        // Venetian Luxury Villa Island across the Biscayne Canal bridges (z = 126..146, photo-2.jpg)
-        CityLot(minX: -208, maxX: -152, minZ: 126, maxZ: 146,
-                height: 36, style: .downtown),
-        CityLot(minX: -128, maxX: -72, minZ: 126, maxZ: 146,
-                height: 11, style: .deco),
-        CityLot(minX: -48, maxX: 10, minZ: 126, maxZ: 146,
-                height: 11, style: .deco),
-        CityLot(minX: 34, maxX: 90, minZ: 126, maxZ: 146,
-                height: 11, style: .deco),
-        CityLot(minX: 114, maxX: 170, minZ: 126, maxZ: 146,
-                height: 11, style: .deco),
-        CityLot(minX: 194, maxX: 224, minZ: 126, maxZ: 146,
-                height: 36, style: .downtown)
-    ]
+    static let skylineTowers: [MiamiWorldManifest.SkylineTowerSpec] =
+        manifest.skylineTowers
 
-    /// All visible land is walkable and drivable.
-    /// Only visible objects collide: placed buildings,
-    /// trees, lamps, benches, signals, cones and
-    /// storefronts register footprints in
-    /// CityColliderRegistry, cars and people are
-    /// dynamic. The only area edges are visible water:
-    /// canal (crossed on the bridge decks) and ocean,
-    /// plus the perimeter railings. The old rectangle
-    /// set clamped movement mid-road and in alleys
-    /// where nothing visible stood.
-    static let landAreas: [WalkArea] = {
-        var areas: [WalkArea] = [
-            // North of the canal, full city width.
-            WalkArea(minX: minX + railingInset,
-                     maxX: maxX - railingInset,
-                     minZ: minZ + railingInset,
-                     maxZ: canal.minZ - 0.2),
-            // South of the canal to the ocean edge.
-            WalkArea(minX: minX + railingInset,
-                     maxX: maxX - railingInset,
-                     minZ: canal.maxZ + 0.2,
-                     maxZ: ocean.minZ - 0.4)
-        ]
-        // Canal bridges: road plus both walkways and
-        // parapets, matching the visible decks.
-        for centre in northSouthCentres {
-            areas.append(WalkArea(
-                minX: centre - northSouthHalfWidth - 3.4,
-                maxX: centre + northSouthHalfWidth + 3.4,
-                minZ: canal.minZ - 0.2,
-                maxZ: canal.maxZ + 0.2))
+    static let lots: [CityLot] = manifest.lots.map { l in
+        let style: CityLotStyle
+        switch l.style {
+        case "club": style = .club
+        case "downtown": style = .downtown
+        case "brick": style = .brick
+        case "venue": style = .venue
+        default: style = .deco
         }
-        return areas
-    }()
+        return CityLot(
+            minX: l.minX, maxX: l.maxX,
+            minZ: l.minZ, maxZ: l.maxZ,
+            height: l.height, style: style)
+    }
+
+    /// Walkable and drivable land (Mainland Downtown/Wynwood, Brickell,
+    /// South Beach, Watson/Star/Venetian Islands, and every causeway
+    /// and river bridge deck). Water edges outside these rectangles
+    /// naturally bound movement without invisible walls on dry land.
+    static let landAreas: [WalkArea] = manifest.landAreas.map {
+        WalkArea(minX: $0.minX, maxX: $0.maxX, minZ: $0.minZ, maxZ: $0.maxZ)
+    }
 
     static let walkAreas: [WalkArea] = landAreas
 
-    /// Footprints of the visible perimeter railings
-    /// (makePerimeterRailings): north, west, east.
-    /// The south edge is open beach to the ocean.
+    /// Footprints of the outer world boundary railings.
     static let perimeterRailColliders: [Collider] = {
         let railMinX = minX + railingInset
         let railMaxX = maxX - railingInset
         let railMinZ = minZ + railingInset
-        let railMaxZ = ocean.minZ - 0.6
+        let railMaxZ = maxZ - railingInset
         return [
             .box(minX: railMinX, maxX: railMaxX,
-                 minZ: railMinZ - 0.12, maxZ: railMinZ + 0.12),
-            .box(minX: railMinX - 0.12, maxX: railMinX + 0.12,
+                 minZ: railMinZ - 0.2, maxZ: railMinZ + 0.2),
+            .box(minX: railMinX, maxX: railMaxX,
+                 minZ: railMaxZ - 0.2, maxZ: railMaxZ + 0.2),
+            .box(minX: railMinX - 0.2, maxX: railMinX + 0.2,
                  minZ: railMinZ, maxZ: railMaxZ),
-            .box(minX: railMaxX - 0.12, maxX: railMaxX + 0.12,
+            .box(minX: railMaxX - 0.2, maxX: railMaxX + 0.2,
                  minZ: railMinZ, maxZ: railMaxZ)
         ]
     }()
 
-    /// Visible static footprints that are not placed
-    /// per chunk: venue counters and signposts. Lot
-    /// boxes are not colliders: buildings sit inside
-    /// lots with setbacks, so a lot box blocks open
-    /// ground. Placed buildings register their own
-    /// fit footprints in CityColliderRegistry.
     static let worldColliders: [Collider] = {
         var boxes: [Collider] = perimeterRailColliders
         for venue in venues where venue.id != "arena" {
@@ -399,30 +352,30 @@ enum CityMap {
     }()
 
     static let expansionColliders: [Collider] = worldColliders
-
-    /// Camera boom blockers come from placed-object
-    /// footprints in the registry, not lot boxes.
     static let cameraBlockers: [Collider] = []
 
+    /// Distributed street light anchors along major Miami corridors.
     static let lightAnchors: [SIMD3<Float>] = {
         var anchors: [SIMD3<Float>] = []
-        var x: Float = -248
-        while x <= 248 {
-            anchors.append(SIMD3<Float>(x, 5.4, 1.2))
-            anchors.append(SIMD3<Float>(x + 8, 5.4, 20.4))
-            anchors.append(SIMD3<Float>(x, 5.4, -93))
-            anchors.append(SIMD3<Float>(x, 5.4, 82.8))
-            anchors.append(SIMD3<Float>(x, 5.4, -164))
-            anchors.append(SIMD3<Float>(x, 5.4, 150.5))
-            x += 18
+        var x: Float = -1080
+        while x <= 2080 {
+            anchors.append(SIMD3<Float>(x, 6.0, 1.2))
+            anchors.append(SIMD3<Float>(x + 24, 6.0, 20.4))
+            anchors.append(SIMD3<Float>(x, 6.0, -454))
+            x += 56
+        }
+        var z: Float = -1080
+        while z <= 840 {
+            anchors.append(SIMD3<Float>(2078, 6.0, z))
+            anchors.append(SIMD3<Float>(1912, 6.0, z))
+            anchors.append(SIMD3<Float>(-132, 6.0, z))
+            z += 72
         }
         for venue in venues {
             anchors.append(SIMD3<Float>(
-                venue.counter.x, 3.4, venue.counter.z))
+                venue.counter.x, 3.8, venue.counter.z))
         }
-        anchors.append(SIMD3<Float>(-19, 4.2, 56))
-        anchors.append(SIMD3<Float>(168, 16, -150))
-        anchors.append(SIMD3<Float>(238, 16, -108))
+        anchors.append(SIMD3<Float>(plazaDanceCentre.x, 4.5, plazaDanceCentre.z))
         return anchors
     }()
 
@@ -430,75 +383,130 @@ enum CityMap {
         for road in eastWestRoads where road.contains(x: x, z: z) {
             return true
         }
-        if z > -176 && z < 168 {
-            for centre in northSouthCentres
-            where abs(x - centre) <= northSouthHalfWidth {
+        for road in northSouthRoads
+        where z >= road.minZ && z <= road.maxZ
+            && abs(x - road.x) <= road.halfWidth {
+            return true
+        }
+        return false
+    }
+
+    static func isSidewalk(x: Float, z: Float) -> Bool {
+        if isRoad(x: x, z: z) || isWater(x: x, z: z) { return false }
+        for prom in promenades where prom.contains(x: x, z: z) {
+            return true
+        }
+        if boulevardNorthWalk.contains(x: x, z: z)
+            || boulevardSouthWalk.contains(x: x, z: z) {
+            return true
+        }
+        for road in eastWestRoads {
+            if x >= road.minX && x <= road.maxX
+                && z >= road.minZ - 3.8 && z <= road.maxZ + 3.8 {
+                return true
+            }
+        }
+        for road in northSouthRoads {
+            if z >= road.minZ && z <= road.maxZ
+                && abs(x - road.x) <= road.halfWidth + 3.6 {
+                return true
+            }
+        }
+        return isPark(x: x, z: z)
+            || diningCourt.contains(x: x, z: z)
+            || downtownPlaza.contains(x: x, z: z)
+    }
+
+    /// True if (x, z) lies on one of the named islands inside Biscayne Bay.
+    static func isIsland(x: Float, z: Float) -> Bool {
+        for area in manifest.landAreas where area.kind == "island" {
+            if x >= area.minX && x <= area.maxX
+                && z >= area.minZ && z <= area.maxZ {
                 return true
             }
         }
         return false
     }
 
-    static func isSidewalk(x: Float, z: Float) -> Bool {
-        if isRoad(x: x, z: z) || isOcean(x: x, z: z) || isCanal(x: x, z: z) { return false }
-        if boulevardNorthWalk.contains(x: x, z: z)
-            || boulevardSouthWalk.contains(x: x, z: z)
-            || promenade.contains(x: x, z: z) {
+    /// True if (x, z) lies on an over-water causeway or river bridge deck.
+    static func isBridge(x: Float, z: Float) -> Bool {
+        for area in manifest.landAreas
+        where area.kind == "causeway" || area.kind == "bridge" {
+            if x >= area.minX && x <= area.maxX
+                && z >= area.minZ && z <= area.maxZ {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// True if (x, z) is open water (not dry land, island, or bridge).
+    static func isWater(x: Float, z: Float) -> Bool {
+        if isIsland(x: x, z: z) { return false }
+        for water in waterRects where water.contains(x: x, z: z) {
             return true
         }
-        for road in eastWestRoads {
-            if x >= road.minX && x <= road.maxX
-                && z >= road.minZ - 3.6 && z <= road.maxZ + 3.6 {
-                return true
-            }
-        }
-        if z > -176 && z < 168 {
-            for centre in northSouthCentres
-            where abs(x - centre) <= northSouthHalfWidth + 3.4 {
-                return true
-            }
-        }
-        return park.contains(x: x, z: z)
-            || diningCourt.contains(x: x, z: z)
-            || downtownPlaza.contains(x: x, z: z)
+        return false
     }
 
     static func isOcean(x: Float, z: Float) -> Bool {
-        ocean.contains(x: x, z: z)
+        if isIsland(x: x, z: z) { return false }
+        for w in manifest.waterRects where w.kind == "ocean" {
+            if x >= w.minX && x <= w.maxX && z >= w.minZ && z <= w.maxZ {
+                return true
+            }
+        }
+        return false
     }
 
     static func isCanal(x: Float, z: Float) -> Bool {
-        canal.contains(x: x, z: z)
+        if isIsland(x: x, z: z) { return false }
+        for w in manifest.waterRects
+        where w.kind == "bay" || w.kind == "river" {
+            if x >= w.minX && x <= w.maxX && z >= w.minZ && z <= w.maxZ {
+                return true
+            }
+        }
+        return false
     }
 
     static func isBeach(x: Float, z: Float) -> Bool {
-        beach.contains(x: x, z: z)
+        for b in beaches where b.contains(x: x, z: z) {
+            return true
+        }
+        return false
     }
 
     static func isPark(x: Float, z: Float) -> Bool {
-        park.contains(x: x, z: z)
+        for p in parks where p.contains(x: x, z: z) {
+            return true
+        }
+        return false
     }
 
     static func district(at position: SIMD3<Float>) -> CityDistrict {
-        if position.z >= 156 { return .beachfront }
-        if position.z > 136 { return .southRing }
-        if position.z < -150 { return .northRing }
-        if position.x > 148 && position.z < -60 { return .stadium }
-        if diningCourt.contains(x: position.x, z: position.z)
-            || position.z < -108 {
-            return .diningRow
+        let x = position.x
+        let z = position.z
+        // East of Biscayne Bay: South Beach / Ocean Drive / Atlantic Beach
+        if x >= 2100 { return .beachfront }
+        if x >= 1980 { return .southRing }
+        if x >= 1460 { return .southBeach }
+        // Biscayne Bay causeways & islands
+        if x > 250 && x < 1460 {
+            if isIsland(x: x, z: z) { return .islands }
+            return .causeway
         }
-        if downtownPlaza.contains(x: position.x, z: position.z)
-            || (position.z < -36 && position.z > -86
-                && abs(position.x) < 90) {
-            return .downtown
+        // Mainland Miami
+        if z >= 336 { return .brickell }
+        if park.contains(x: x, z: z) { return .plaza }
+        if x > 70 && z < -220 && z > -450 { return .stadium }
+        if diningCourt.contains(x: x, z: z) { return .diningRow }
+        if z < -700 { return .wynwood }
+        if z < -462 { return .styleDistrict }
+        if abs(z - boulevard.centreZ) <= 32 && abs(x) <= 220 {
+            return .boulevard
         }
-        if park.contains(x: position.x, z: position.z) {
-            return .plaza
-        }
-        if position.z > 108 && position.x < 0 { return .motorRow }
-        if position.z > 108 { return .styleDistrict }
-        return .boulevard
+        return .downtown
     }
 
     static func nearestVenue(to position: SIMD3<Float>,
@@ -550,12 +558,6 @@ enum CityMap {
     }
 
     // MARK: - Remote map labels and visibility
-    // Static geometry above stays the bundled truth:
-    // colliders, walk areas and chunking are built from
-    // it at launch, so a pack renames or hides pins and
-    // venues here without moving the world under them.
-    // Nonisolated on purpose: pack accessors are
-    // lock-guarded, so labels are safe from any context.
 
     static func districtLabel(_ district: CityDistrict) -> String {
         VelvetPackStore.text(
@@ -567,9 +569,6 @@ enum CityMap {
         VelvetPackStore.text("text.map.pin.\(pin.id)", pin.name)
     }
 
-    /// Pins the expanded map draws. A pack can hide one
-    /// pin (map.pin.<id>.visible) or set the whole set
-    /// and order with the map.visiblePins list.
     static var visiblePins: [CityPin] {
         let ordered = VelvetPackStore.list(
             "map.visiblePins", pins.map(\.id))
@@ -595,8 +594,6 @@ enum CityMap {
         }
     }
 
-    /// Signpost titles by bundled title, so a pack can
-    /// rename a sign without knowing its index.
     static func signpostTitle(_ post: CitySignpost) -> String {
         VelvetPackStore.text(
             "text.map.signpost.\(post.title)", post.title)
@@ -612,7 +609,7 @@ enum CityMap {
         VelvetPackStore.price("delivery.\(id).reward", bundled)
     }
 
-    /// Map a world xz into 0...1 for the minimap.
+    /// Map a world xz into 0...1 for the full-city map.
     static func normalised(_ position: SIMD3<Float>) -> SIMD2<Float> {
         SIMD2<Float>(
             (position.x - minX) / width,

@@ -86,17 +86,17 @@ final class TrafficSystem {
                 + Float(VelvetPackStore.number("traffic.stopLineOffset", 3.4))
         }
     }
-    // Boulevard traffic wraps just past both city ends.
-    private var minX: Float { Float(VelvetPackStore.number("traffic.minX", -258)) }
-    private var maxX: Float { Float(VelvetPackStore.number("traffic.maxX", 262)) }
-    private var minZ: Float { Float(VelvetPackStore.number("traffic.minZ", -176)) }
-    private var maxZ: Float { Float(VelvetPackStore.number("traffic.maxZ", 172)) }
-    // Right-hand north-south lanes on x = -60 and x = 22 avenues.
+    // Boulevard traffic runs across Mainland Biscayne Blvd, MacArthur Causeway I-395, and South Beach 5th St.
+    private var minX: Float { Float(VelvetPackStore.number("traffic.minX", -1120)) }
+    private var maxX: Float { Float(VelvetPackStore.number("traffic.maxX", 2080)) }
+    private var minZ: Float { Float(VelvetPackStore.number("traffic.minZ", -1140)) }
+    private var maxZ: Float { Float(VelvetPackStore.number("traffic.maxZ", 1140)) }
+    // Right-hand north-south lanes on Brickell Ave (x = -140) and Biscayne Waterfront Ave (x = 60).
     // Heading north (-z) rides east side (+2.6); heading south (+z) rides west side (-2.6).
-    static var northboundLaneX: Float { Float(VelvetPackStore.number("traffic.northboundLaneX", -57.4)) }
-    static var southboundLaneX: Float { Float(VelvetPackStore.number("traffic.southboundLaneX", -62.6)) }
-    static var stadiumNorthLaneX: Float { Float(VelvetPackStore.number("traffic.stadiumNorthLaneX", 24.6)) }
-    static var stadiumSouthLaneX: Float { Float(VelvetPackStore.number("traffic.stadiumSouthLaneX", 19.4)) }
+    static var northboundLaneX: Float { Float(VelvetPackStore.number("traffic.northboundLaneX", -137.4)) }
+    static var southboundLaneX: Float { Float(VelvetPackStore.number("traffic.southboundLaneX", -142.6)) }
+    static var stadiumNorthLaneX: Float { Float(VelvetPackStore.number("traffic.stadiumNorthLaneX", 62.6)) }
+    static var stadiumSouthLaneX: Float { Float(VelvetPackStore.number("traffic.stadiumSouthLaneX", 57.4)) }
 
     init() {
         root.name = "trafficSystem"

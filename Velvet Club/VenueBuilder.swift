@@ -66,8 +66,10 @@ enum VenueBuilder {
         let chunkMinZ = origin.z
         let chunkMaxZ = origin.z + CityMap.chunkSize
 
-        // 1. Base terrain tiles (turquoise ocean/canal, warm Miami sand, vibrant emerald park turf, bright limestone urban base)
-        let tile: Float = Float(VelvetPackStore.number("venue.groundTileSize", 8))
+        // 1. Base terrain tiles (16 m grid keeps 160 m chunks light in RAM and draw calls).
+        // Islands, sand, parks, and urban ground sit at y = 0.024..0.028 cleanly above
+        // Gerstner water at y = 0.016 so Biscayne Bay islands stay dry and crisp.
+        let tile: Float = Float(VelvetPackStore.number("venue.groundTileSize", 16))
         var z: Float = 0
         while z < CityMap.chunkSize {
             var x: Float = 0
@@ -75,7 +77,7 @@ enum VenueBuilder {
                 let wx = origin.x + x + tile * 0.5
                 let wz = origin.z + z + tile * 0.5
                 let local = SIMD3<Float>(x + tile * 0.5, 0, z + tile * 0.5)
-                if CityMap.isOcean(x: wx, z: wz) || CityMap.isCanal(x: wx, z: wz) {
+                if CityMap.isWater(x: wx, z: wz) {
                     holder.addChild(bank.entity(
                         mesh: bank.plane(width: tile, depth: tile),
                         material: bank.water,
@@ -85,19 +87,19 @@ enum VenueBuilder {
                     holder.addChild(bank.entity(
                         mesh: bank.plane(width: tile, depth: tile),
                         material: bank.sand,
-                        at: SIMD3<Float>(local.x, 0.010, local.z),
+                        at: SIMD3<Float>(local.x, 0.026, local.z),
                         name: "sandTile"))
                 } else if CityMap.isPark(x: wx, z: wz) {
                     holder.addChild(bank.entity(
                         mesh: bank.plane(width: tile, depth: tile),
                         material: bank.grass,
-                        at: SIMD3<Float>(local.x, 0.012, local.z),
+                        at: SIMD3<Float>(local.x, 0.028, local.z),
                         name: "parkTile"))
                 } else {
                     holder.addChild(bank.entity(
                         mesh: bank.plane(width: tile, depth: tile),
                         material: bank.sidewalk,
-                        at: SIMD3<Float>(local.x, 0.006, local.z),
+                        at: SIMD3<Float>(local.x, 0.024, local.z),
                         name: "urbanBaseTile"))
                 }
                 x += tile
@@ -105,73 +107,72 @@ enum VenueBuilder {
             z += tile
         }
 
-        // 1b. Exact shimmering turquoise Biscayne Canal water strip (z = 86..120, crisp seawall edges)
-        let canal = CityMap.canal
-        let cx1 = max(chunkMinX, canal.minX)
-        let cx2 = min(chunkMaxX, canal.maxX)
-        let cz1 = max(chunkMinZ, canal.minZ)
-        let cz2 = min(chunkMaxZ, canal.maxZ)
-        if cx2 - cx1 > 0.2 && cz2 - cz1 > 0.2 {
-            // Gerstner waves + refractive clearcoat PBR +
-            // caustics layer (reels 6, 7, 11). One animated
-            // surface per chunk, updated from the game loop.
-            holder.addChild(GerstnerWater.makeSurface(
-                centre: SIMD3<Float>(
-                    (cx1 + cx2) * 0.5 - origin.x, 0.02,
-                    (cz1 + cz2) * 0.5 - origin.z),
-                width: cx2 - cx1, depth: cz2 - cz1,
-                name: "biscayneCanalWater"))
+        // 1b. Shimmering turquoise Gerstner water across Biscayne Bay, Miami River, and Atlantic Ocean
+        for (wIdx, water) in CityMap.waterRects.enumerated() {
+            let wx1 = max(chunkMinX, water.minX)
+            let wx2 = min(chunkMaxX, water.maxX)
+            let wz1 = max(chunkMinZ, water.minZ)
+            let wz2 = min(chunkMaxZ, water.maxZ)
+            if wx2 - wx1 > 0.5 && wz2 - wz1 > 0.5 {
+                holder.addChild(GerstnerWater.makeSurface(
+                    centre: SIMD3<Float>(
+                        (wx1 + wx2) * 0.5 - origin.x, 0.016,
+                        (wz1 + wz2) * 0.5 - origin.z),
+                    width: wx2 - wx1, depth: wz2 - wz1,
+                    name: "biscayneWater_\(wIdx)"))
+            }
         }
 
-        // 2. Exact North-South cross-street asphalt avenues + causeway bridges over Biscayne Canal
-        let nsMinZ: Float = -172
-        let nsMaxZ: Float = 164
-        let nsHalf = CityMap.northSouthHalfWidth
-        for centre in CityMap.northSouthCentres {
+        // 2. North-South avenues + Miami River & island connector bridges
+        let segStep = Float(VelvetPackStore.number("venue.roadSegmentLength", 16.0))
+        for road in CityMap.northSouthRoads {
+            let centre = road.x
+            let nsHalf = road.halfWidth
             let rx1 = max(chunkMinX, centre - nsHalf)
             let rx2 = min(chunkMaxX, centre + nsHalf)
-            let rz1 = max(chunkMinZ, nsMinZ)
-            let rz2 = min(chunkMaxZ, nsMaxZ)
+            let rz1 = max(chunkMinZ, road.minZ)
+            let rz2 = min(chunkMaxZ, road.maxZ)
             guard rx2 - rx1 > 0.2, rz2 - rz1 > 0.2 else { continue }
             var segZ = rz1
             while segZ < rz2 {
-                let nextZ = min(rz2, segZ + Float(VelvetPackStore.number("venue.roadSegmentLength", 8.0)))
+                let nextZ = min(rz2, segZ + segStep)
                 let segDepth = nextZ - segZ
                 let segWidth = rx2 - rx1
                 let lx = (rx1 + rx2) * 0.5 - origin.x
                 let lz = (segZ + nextZ) * 0.5 - origin.z
                 let midZ = (segZ + nextZ) * 0.5
-                let onBridge = midZ >= canal.minZ - 0.5 && midZ <= canal.maxZ + 0.5
-                let deckY: Float = onBridge ? 0.032 : 0.016
+                let onBridge = CityMap.isBridge(x: centre, z: midZ)
+                    && CityMap.isWater(x: centre, z: midZ)
+                let deckY: Float = onBridge ? 0.048 : 0.032
                 holder.addChild(bank.entity(
                     mesh: bank.plane(width: segWidth, depth: segDepth),
                     material: bank.asphalt,
                     at: SIMD3<Float>(lx, deckY, lz),
                     name: onBridge ? "canalBridgeDeck" : "nsAsphalt"))
-                // Elevated white limestone sidewalks + parapets on canal bridges
                 if onBridge && segDepth > 0.25 {
                     for side: Float in [-1, 1] {
                         let walkX = centre + side * (nsHalf + 1.7)
                         if walkX >= chunkMinX && walkX < chunkMaxX {
                             holder.addChild(bank.entity(
-                                mesh: bank.box(SIMD3<Float>(3.4, 0.10, segDepth)),
+                                mesh: bank.box(SIMD3<Float>(3.4, 0.14, segDepth)),
                                 material: bank.sidewalk,
-                                at: SIMD3<Float>(walkX - origin.x, 0.05, lz),
+                                at: SIMD3<Float>(walkX - origin.x, 0.07, lz),
                                 name: "bridgeWalkway"))
                         }
                         let railX = centre + side * (nsHalf + 3.25)
                         if railX >= chunkMinX && railX < chunkMaxX {
                             holder.addChild(bank.entity(
-                                mesh: bank.box(SIMD3<Float>(0.32, 0.88, segDepth)),
+                                mesh: bank.box(SIMD3<Float>(0.34, 0.92, segDepth)),
                                 material: bank.curb,
-                                at: SIMD3<Float>(railX - origin.x, 0.44, lz),
+                                at: SIMD3<Float>(railX - origin.x, 0.46, lz),
                                 name: "bridgeParapet"))
                         }
                     }
                 }
                 if detailed && segDepth > 0.25 {
                     let inEW = CityMap.eastWestRoads.contains {
-                        midZ >= $0.minZ - 0.5 && midZ <= $0.maxZ + 0.5
+                        centre >= $0.minX - 0.5 && centre <= $0.maxX + 0.5
+                            && midZ >= $0.minZ - 0.5 && midZ <= $0.maxZ + 0.5
                     }
                     if !inEW && centre >= rx1 + 0.5 && centre <= rx2 - 0.5 {
                         for dx: Float in [-0.14, 0.14] {
@@ -187,7 +188,7 @@ enum VenueBuilder {
             }
         }
 
-        // 3. Exact East-West asphalt avenues (y = 0.018 — flush with curbs!)
+        // 3. East-West avenues + MacArthur I-395 & Venetian Causeways across Biscayne Bay
         for road in CityMap.eastWestRoads {
             let rx1 = max(chunkMinX, road.minX)
             let rx2 = min(chunkMaxX, road.maxX)
@@ -196,48 +197,70 @@ enum VenueBuilder {
             guard rx2 - rx1 > 0.2, rz2 - rz1 > 0.2 else { continue }
             let segDepth = rz2 - rz1
             let lz = (rz1 + rz2) * 0.5 - origin.z
+            let midZ = (rz1 + rz2) * 0.5
             var segX = rx1
             while segX < rx2 {
-                let nextX = min(rx2, segX + Float(VelvetPackStore.number("venue.roadSegmentLength", 8.0)))
+                let nextX = min(rx2, segX + segStep)
                 let segWidth = nextX - segX
                 let lx = (segX + nextX) * 0.5 - origin.x
+                let midX = (segX + nextX) * 0.5
+                let onCauseway = CityMap.isBridge(x: midX, z: midZ)
+                    && CityMap.isWater(x: midX, z: midZ)
+                let deckY: Float = onCauseway ? 0.052 : 0.036
                 holder.addChild(bank.entity(
                     mesh: bank.plane(width: segWidth, depth: segDepth),
                     material: bank.asphalt,
-                    at: SIMD3<Float>(lx, 0.018, lz),
-                    name: "ewAsphalt"))
+                    at: SIMD3<Float>(lx, deckY, lz),
+                    name: onCauseway ? "causewayDeck" : "ewAsphalt"))
+                // Elevated white limestone walkways & coastal railings on MacArthur & Venetian Causeways
+                if onCauseway && segWidth > 0.25 {
+                    let halfD = road.depth * 0.5
+                    let roadCZ = road.centreZ
+                    for side: Float in [-1, 1] {
+                        let walkZ = roadCZ + side * (halfD + 2.2)
+                        if walkZ >= chunkMinZ && walkZ < chunkMaxZ {
+                            holder.addChild(bank.entity(
+                                mesh: bank.box(SIMD3<Float>(segWidth, 0.16, 4.4)),
+                                material: bank.sidewalk,
+                                at: SIMD3<Float>(lx, 0.08, walkZ - origin.z),
+                                name: "causewayWalkway"))
+                        }
+                        let railZ = roadCZ + side * (halfD + 4.35)
+                        if railZ >= chunkMinZ && railZ < chunkMaxZ {
+                            holder.addChild(bank.entity(
+                                mesh: bank.box(SIMD3<Float>(segWidth, 0.96, 0.36)),
+                                material: bank.curb,
+                                at: SIMD3<Float>(lx, 0.48, railZ - origin.z),
+                                name: "causewayParapet"))
+                        }
+                    }
+                    // Double-yellow highway median along causeway spans
+                    if detailed && roadCZ >= chunkMinZ && roadCZ < chunkMaxZ {
+                        for dz: Float in [-0.16, 0.16] {
+                            holder.addChild(bank.entity(
+                                mesh: bank.box(SIMD3<Float>(segWidth - 0.1, 0.014, 0.12)),
+                                material: bank.yellowPaint,
+                                at: SIMD3<Float>(lx, deckY + 0.01, roadCZ + dz - origin.z),
+                                name: "causewayCenterLine"))
+                        }
+                    }
+                }
                 segX = nextX
             }
         }
 
-        // 4. Crisp 4m-slab bright Miami limestone sidewalks along Velvet Strip & Canal Waterfront Promenade
-        let sidewalkBands: [(minZ: Float, maxZ: Float)] = [
-            (-10.0, CityMap.boulevard.minZ),
-            (CityMap.boulevard.maxZ, 34.0),
-            (78.0, canal.minZ),
-            (canal.maxZ, 126.0)
-        ]
-        for band in sidewalkBands {
-            let bz1 = max(chunkMinZ, band.minZ)
-            let bz2 = min(chunkMaxZ, band.maxZ)
-            guard bz2 - bz1 > 0.2 else { continue }
-            let spans = clearSpans(from: max(chunkMinX, -256), to: min(chunkMaxX, 256), margin: nsHalf)
-            for (sx1, sx2) in spans {
-                var cx = sx1
-                while cx < sx2 {
-                    let nx = min(sx2, cx + Float(VelvetPackStore.number("venue.sidewalkTileSize", 4.0)))
-                    var cz = bz1
-                    while cz < bz2 {
-                        let nz = min(bz2, cz + Float(VelvetPackStore.number("venue.sidewalkTileSize", 4.0)))
-                        holder.addChild(bank.entity(
-                            mesh: bank.plane(width: nx - cx, depth: nz - cz),
-                            material: bank.sidewalk,
-                            at: SIMD3<Float>((cx + nx) * 0.5 - origin.x, 0.036, (cz + nz) * 0.5 - origin.z),
-                            name: "boulevardSidewalk"))
-                        cz = nz
-                    }
-                    cx = nx
-                }
+        // 4. Crisp limestone promenades (Ocean Drive boardwalk & Biscayne Baywalk seawall)
+        for prom in CityMap.promenades {
+            let px1 = max(chunkMinX, prom.minX)
+            let px2 = min(chunkMaxX, prom.maxX)
+            let pz1 = max(chunkMinZ, prom.minZ)
+            let pz2 = min(chunkMaxZ, prom.maxZ)
+            if px2 - px1 > 0.25 && pz2 - pz1 > 0.25 {
+                holder.addChild(bank.entity(
+                    mesh: bank.plane(width: px2 - px1, depth: pz2 - pz1),
+                    material: bank.plazaStone,
+                    at: SIMD3<Float>((px1 + px2) * 0.5 - origin.x, 0.042, (pz1 + pz2) * 0.5 - origin.z),
+                    name: "miamiPromenade"))
             }
         }
 
@@ -904,32 +927,28 @@ enum VenueBuilder {
             }
         }
 
-        // Packed lush tropical park landmarks strictly inside x = -45..7, z = 37..75 (clear of x = -60 and x = 22 roads)
+        // Tropical Bayfront Park landmarks anchored around CityMap.plazaDanceCentre
         let parkFeatures: [(String, Float, Float, Float)] = [
-            ("landmark-gazebo", -36, 67, 0.4),
-            ("landmark-statue", -19, 41, 0),
-            ("park-pergola", -2, 44, Float.pi * 0.5),
-            ("park-koi-pond", -36, 45, 0),
-            ("park-pond-bridge", -36, 45, Float.pi * 0.5),
-            ("park-bandstand", -2, 67, -0.5),
-            ("park-flowerbed-plaza", -29, 41, 0),
-            ("park-flowerbed-plaza", -9, 41, 0),
-            ("park-flowerbed-plaza", -29, 71, 0),
-            ("park-flowerbed-plaza", -9, 71, 0),
-            ("park-palm-cluster", -43, 39, 0.5),
-            ("park-palm-cluster", 5, 39, 1.4),
-            ("park-palm-cluster", -43, 73, 2.2),
-            ("park-palm-cluster", 5, 73, 3.0),
-            ("park-tree-banyan", -42, 56, 0.7),
-            ("park-tree-jacaranda", 4, 56, 1.2),
-            ("park-bush-birdofparadise", -30, 51, 0),
-            ("park-bush-birdofparadise", -8, 51, 0),
-            ("park-bush-hibiscus-hedge", -30, 61, 0),
-            ("park-bush-hibiscus-hedge", -8, 61, 0),
-            ("prop-umbrella-table", -28, 47, 0.3),
-            ("prop-umbrella-table", -10, 47, -0.3),
-            ("prop-umbrella-table", -28, 65, 0.6),
-            ("prop-umbrella-table", -10, 65, -0.6),
+            ("landmark-gazebo", centre.x - 32, centre.z + 28, 0.4),
+            ("landmark-statue", centre.x, centre.z - 24, 0),
+            ("park-pergola", centre.x + 28, centre.z - 22, Float.pi * 0.5),
+            ("park-koi-pond", centre.x - 32, centre.z - 20, 0),
+            ("park-pond-bridge", centre.x - 32, centre.z - 20, Float.pi * 0.5),
+            ("park-bandstand", centre.x + 28, centre.z + 28, -0.5),
+            ("park-flowerbed-plaza", centre.x - 18, centre.z - 18, 0),
+            ("park-flowerbed-plaza", centre.x + 18, centre.z - 18, 0),
+            ("park-flowerbed-plaza", centre.x - 18, centre.z + 18, 0),
+            ("park-flowerbed-plaza", centre.x + 18, centre.z + 18, 0),
+            ("park-palm-cluster", centre.x - 52, centre.z - 46, 0.5),
+            ("park-palm-cluster", centre.x + 52, centre.z - 46, 1.4),
+            ("park-palm-cluster", centre.x - 52, centre.z + 46, 2.2),
+            ("park-palm-cluster", centre.x + 52, centre.z + 46, 3.0),
+            ("park-tree-banyan", centre.x - 46, centre.z, 0.7),
+            ("park-tree-jacaranda", centre.x + 46, centre.z, 1.2),
+            ("prop-umbrella-table", centre.x - 16, centre.z - 12, 0.3),
+            ("prop-umbrella-table", centre.x + 16, centre.z - 12, -0.3),
+            ("prop-umbrella-table", centre.x - 16, centre.z + 12, 0.6),
+            ("prop-umbrella-table", centre.x + 16, centre.z + 12, -0.6),
         ]
         for (asset, wx, wz, yaw) in parkFeatures {
             guard catalog.exists(asset), contains(origin: origin, x: wx, z: wz) else { continue }
@@ -941,24 +960,26 @@ enum VenueBuilder {
                 replacing: [])
         }
 
-        // Lush ring of 14 tall tropical palms framing Palms Bayfront Plaza toward the Biscayne Yacht Canal
-        let palmCoords: [SIMD2<Float>] = [
-            SIMD2<Float>(-45, 37), SIMD2<Float>(-30, 37), SIMD2<Float>(-19, 37),
-            SIMD2<Float>(-8, 37), SIMD2<Float>(7, 37),
-            SIMD2<Float>(-45, 56), SIMD2<Float>(-32, 56), SIMD2<Float>(-6, 56), SIMD2<Float>(7, 56),
-            SIMD2<Float>(-45, 75), SIMD2<Float>(-30, 75), SIMD2<Float>(-19, 75),
-            SIMD2<Float>(-8, 75), SIMD2<Float>(7, 75),
+        // Lush ring of tall tropical palms framing Bayfront Park along Biscayne Bay
+        let palmOffsets: [SIMD2<Float>] = [
+            SIMD2<Float>(-58, -58), SIMD2<Float>(-28, -58), SIMD2<Float>(0, -58),
+            SIMD2<Float>(28, -58), SIMD2<Float>(58, -58),
+            SIMD2<Float>(-58, 0), SIMD2<Float>(-36, 0), SIMD2<Float>(36, 0), SIMD2<Float>(58, 0),
+            SIMD2<Float>(-58, 58), SIMD2<Float>(-28, 58), SIMD2<Float>(0, 58),
+            SIMD2<Float>(28, 58), SIMD2<Float>(58, 58),
         ]
-        for p in palmCoords {
-            addPalm(to: holder, origin: origin, world: SIMD3<Float>(p.x, 0, p.y), bank: bank)
+        for off in palmOffsets {
+            addPalm(to: holder, origin: origin,
+                    world: SIMD3<Float>(centre.x + off.x, 0, centre.z + off.y),
+                    bank: bank)
         }
-        for bench: SIMD2<Float> in [
-            SIMD2<Float>(-26, 47), SIMD2<Float>(-12, 47),
-            SIMD2<Float>(-26, 65), SIMD2<Float>(-12, 65)
+        for off: SIMD2<Float> in [
+            SIMD2<Float>(-14, -14), SIMD2<Float>(14, -14),
+            SIMD2<Float>(-14, 14), SIMD2<Float>(14, 14)
         ] {
             addBench(
                 to: holder, origin: origin,
-                world: SIMD3<Float>(bench.x, 0, bench.y),
+                world: SIMD3<Float>(centre.x + off.x, 0, centre.z + off.y),
                 bank: bank)
         }
     }
@@ -1098,7 +1119,8 @@ enum VenueBuilder {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        let centre = SIMD3<Float>(206, 0, -128)
+        let centre = CityMap.venues.first(where: { $0.id == "arena" })?.buildingCentre
+            ?? SIMD3<Float>(144, 0, -338)
         guard contains(origin: origin, x: centre.x, z: centre.z)
         else { return }
         let local = SIMD3<Float>(
@@ -1117,10 +1139,11 @@ enum VenueBuilder {
                 at: SIMD3<Float>(local.x, 18.2, local.z + 22),
                 name: "arenaMarquee"))
         }
+        let cheer = CityMap.arenaCheerSpot
         holder.addChild(bank.entity(
             mesh: bank.plane(width: 72, depth: 38),
             material: bank.plazaStone,
-            at: SIMD3<Float>(176 - origin.x, 0.024, -82 - origin.z),
+            at: SIMD3<Float>(cheer.x - origin.x, 0.032, cheer.z - origin.z),
             name: "concoursePlaza"))
     }
 
@@ -1134,7 +1157,7 @@ enum VenueBuilder {
         holder.addChild(bank.entity(
             mesh: bank.plane(width: 10, depth: 8),
             material: bank.redCarpet,
-            at: SIMD3<Float>(-origin.x, 0.034, -4 - origin.z),
+            at: SIMD3<Float>(-origin.x, 0.038, -4 - origin.z),
             name: "clubRedCarpet"))
         if catalog.exists("prop-valet") {
             upgradeWithUSDZ(
@@ -1163,99 +1186,56 @@ enum VenueBuilder {
         full: Bool
     ) {
         let canal = CityMap.canal
-        guard origin.z + CityMap.chunkSize > 78 && origin.z < 154 else { return }
         let catalog = CityAssetCatalog.shared
 
-        // Crisp white Miami limestone seawall coping framing the north Brickell promenade & Venetian Island
-        let wallSpans = clearSpans(
-            from: max(origin.x, canal.minX),
-            to: min(origin.x + CityMap.chunkSize, canal.maxX),
-            margin: CityMap.northSouthHalfWidth + 3.55)
-        for wallZ: Float in [canal.minZ - 0.25, canal.maxZ + 0.25] {
-            guard wallZ >= origin.z && wallZ < origin.z + CityMap.chunkSize else { continue }
-            for (sx1, sx2) in wallSpans {
-                let len = sx2 - sx1
-                guard len > 0.3 else { continue }
-                holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(len, 0.36, 0.58)),
-                    material: bank.curb,
-                    at: SIMD3<Float>((sx1 + sx2) * 0.5 - origin.x, 0.18, wallZ - origin.z),
-                    name: "canalSeawallCoping"))
-            }
-        }
-
-        // Lush waterfront palm promenades along Brickell Marina (z = 83.2), Venetian Island (z = 122.6), and Ocean Drive (z = 149.8)
-        var px = origin.x + 8
-        while px < origin.x + CityMap.chunkSize {
-            if !isNearCrossStreet(px, margin: 12.0) {
-                for palmZ: Float in [83.2, 122.6, 149.8] {
-                    addPalm(
-                        to: holder, origin: origin,
-                        world: SIMD3<Float>(px, 0, palmZ), bank: bank)
+        // Miami River seawall coping + palm riverwalk (z = canal.minZ..canal.maxZ)
+        if origin.z + CityMap.chunkSize > canal.minZ - 14
+            && origin.z < canal.maxZ + 14
+            && origin.x < canal.maxX {
+            let wallSpans = clearSpans(
+                from: max(origin.x, canal.minX),
+                to: min(origin.x + CityMap.chunkSize, canal.maxX),
+                margin: CityMap.northSouthHalfWidth + 3.8)
+            for wallZ: Float in [canal.minZ - 0.25, canal.maxZ + 0.25] {
+                guard wallZ >= origin.z && wallZ < origin.z + CityMap.chunkSize else { continue }
+                for (sx1, sx2) in wallSpans {
+                    let len = sx2 - sx1
+                    guard len > 0.3 else { continue }
+                    holder.addChild(bank.entity(
+                        mesh: bank.box(SIMD3<Float>(len, 0.36, 0.58)),
+                        material: bank.curb,
+                        at: SIMD3<Float>((sx1 + sx2) * 0.5 - origin.x, 0.18, wallZ - origin.z),
+                        name: "canalSeawallCoping"))
                 }
             }
-            px += 12
-        }
-
-        if full {
-            let hasRail = catalog.exists("transit-seawall-rail")
-            let hasPilings = catalog.exists("harbor-pilings")
-            if hasRail {
-                var rx = origin.x + 8
-                while rx < origin.x + CityMap.chunkSize {
-                    if !isNearCrossStreet(rx, margin: 12.0) {
-                        for (railZ, yaw): (Float, Float) in [(85.2, 0), (120.8, Float.pi)] {
-                            if contains(origin: origin, x: rx, z: railZ) {
-                                upgradeWithUSDZ(
-                                    named: "transit-seawall-rail",
-                                    into: holder,
-                                    at: SIMD3<Float>(rx - origin.x, 0, railZ - origin.z),
-                                    yaw: yaw,
-                                    replacing: [])
-                            }
-                        }
+            var px = origin.x + 12
+            while px < min(origin.x + CityMap.chunkSize, canal.maxX - 8) {
+                if !isNearCrossStreet(px, margin: 14.0) {
+                    for palmZ: Float in [canal.minZ - 4.0, canal.maxZ + 4.0] {
+                        addPalm(
+                            to: holder, origin: origin,
+                            world: SIMD3<Float>(px, 0, palmZ), bank: bank)
                     }
-                    rx += 16
                 }
-            }
-            if hasPilings {
-                var dx = origin.x + 14
-                while dx < origin.x + CityMap.chunkSize {
-                    if !isNearCrossStreet(dx, margin: 14.0) {
-                        for pileZ: Float in [87.2, 118.8] {
-                            if contains(origin: origin, x: dx, z: pileZ) {
-                                upgradeWithUSDZ(
-                                    named: "harbor-pilings",
-                                    into: holder,
-                                    at: SIMD3<Float>(dx - origin.x, 0, pileZ - origin.z),
-                                    yaw: 0,
-                                    replacing: [])
-                            }
-                        }
-                    }
-                    dx += 28
-                }
+                px += 22
             }
         }
 
-        // Docked white superyachts along Brickell Marina & Venetian Island + cruising canal watercraft (all >= 18 m clear of bridges)
+        // Biscayne Bay & Miami River superyachts, sailboats, and jet skis
         let marinaVessels: [(String, Float, Float, Float)] = [
-            ("sea-superyacht", -180, 92.5, 0),
-            ("landmark-yacht", -100, 92.5, Float.pi),
-            ("sea-superyacht", -22, 92.5, 0),
-            ("landmark-yacht", 62, 92.5, Float.pi),
-            ("sea-superyacht", 142, 92.5, 0),
-            ("landmark-yacht", 208, 92.5, Float.pi),
-            ("landmark-yacht", -96, 114.0, 0),
-            ("sea-superyacht", -16, 114.0, Float.pi),
-            ("landmark-yacht", 64, 114.0, 0),
-            ("sea-catamaran", 144, 114.0, Float.pi),
-            ("sea-sailboat", -178, 103.0, 0.3),
-            ("sea-catamaran", -104, 103.0, -0.2),
-            ("sea-fishing-boat", -28, 103.0, 0.15),
-            ("sea-jetski", -6, 102.5, -0.4),
-            ("sea-sailboat", 58, 103.0, 0.25),
-            ("sea-jetski", 138, 102.5, 0.5),
+            ("sea-superyacht", 285, 95, 0.2),
+            ("landmark-yacht", 295, -60, -0.15),
+            ("sea-superyacht", 440, 140, Float.pi * 0.5),
+            ("landmark-yacht", 760, 110, 0.4),
+            ("sea-catamaran", 860, -140, -0.3),
+            ("sea-sailboat", 640, -240, 0.25),
+            ("sea-superyacht", 1250, 120, Float.pi * 0.4),
+            ("landmark-yacht", 1420, -180, -0.2),
+            ("sea-jetski", 360, -90, 0.6),
+            ("sea-jetski", 1360, 210, -0.5),
+            ("sea-sailboat", -40, 300, 0.05),
+            ("sea-catamaran", -220, 300, -0.05),
+            ("landmark-yacht", 140, 300, 0.1)
         ]
         for (asset, wx, wz, yaw) in marinaVessels {
             guard catalog.exists(asset), contains(origin: origin, x: wx, z: wz) else { continue }
@@ -1273,43 +1253,45 @@ enum VenueBuilder {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        let promenade = CityMap.promenade
-        guard origin.z + CityMap.chunkSize > promenade.minZ
-                && origin.z < CityMap.ocean.maxZ else { return }
+        // Real Miami South Beach runs North-South along the eastern Atlantic shoreline
+        // (Ocean Drive at x = 2088, Lummus Park x = 2104..2166, Sand x = 2166..2255).
+        guard origin.x + CityMap.chunkSize > 2096
+                && origin.x < CityMap.ocean.maxX else { return }
         let catalog = CityAssetCatalog.shared
-        var x = origin.x + 12
-        while x < origin.x + CityMap.chunkSize {
-            if !isNearCrossStreet(x, margin: 11.0) {
-                addPalm(
-                    to: holder, origin: origin,
-                    world: SIMD3<Float>(x, 0, 166.0), bank: bank)
-            }
-            // Beach cabanas & umbrella sets along the sand
-            if catalog.exists("beach-umbrella-set") && contains(origin: origin, x: x, z: 175) {
+        var wz = max(origin.z + 14, -1120)
+        let maxZ = min(origin.z + CityMap.chunkSize, 880)
+        while wz < maxZ {
+            // Iconic Lummus Park double palm rows along Ocean Drive boardwalk
+            addPalm(to: holder, origin: origin,
+                    world: SIMD3<Float>(2110, 0, wz), bank: bank)
+            addPalm(to: holder, origin: origin,
+                    world: SIMD3<Float>(2156, 0, wz + 12), bank: bank)
+            // Beach umbrellas along the golden Atlantic sand
+            if catalog.exists("beach-umbrella-set")
+                && contains(origin: origin, x: 2196, z: wz) {
                 upgradeWithUSDZ(
                     named: "beach-umbrella-set",
                     into: holder,
-                    at: SIMD3<Float>(x - origin.x, 0, 175 - origin.z),
-                    yaw: Float(abs(Int(x)) % 4) * 0.4,
+                    at: SIMD3<Float>(2196 - origin.x, 0, wz - origin.z),
+                    yaw: Float(abs(Int(wz)) % 4) * 0.4,
                     replacing: [])
             }
-            x += 18
+            wz += 28
         }
 
-        // Signature beachfront, boardwalk, harbor & coastal ocean landmarks (cruise ship sails far offshore in makeSkyline)
+        // Signature South Beach lifeguard towers, tiki bars, cabanas, and Atlantic pier
         let coastalItems: [(String, Float, Float, Float)] = [
-            ("landmark-pier", 0, 182, 0),
-            ("beach-lifeguard-tower", -36, 174, 0),
-            ("beach-lifeguard-tower", 78, 174, 0),
-            ("beach-tiki-bar", -18, 166, 0),
-            ("beach-cabana", -58, 174, 0),
-            ("beach-volleyball", 58, 176, 0),
-            ("harbor-lighthouse", -148, 184, 0),
-            ("harbor-clubhouse", -118, 166, 0),
-            ("landmark-yacht", -48, 202, Float.pi * 0.5),
-            ("sea-superyacht", 64, 208, -Float.pi * 0.5),
-            ("sea-sailboat", 18, 198, 0.8),
-            ("sea-ferry-boat", -104, 204, Float.pi * 0.4),
+            ("landmark-pier", 2248, 860, Float.pi * 0.5),
+            ("beach-lifeguard-tower", 2212, -320, -Float.pi * 0.5),
+            ("beach-lifeguard-tower", 2212, 40, -Float.pi * 0.5),
+            ("beach-lifeguard-tower", 2212, 420, -Float.pi * 0.5),
+            ("beach-tiki-bar", 2140, -80, Float.pi * 0.5),
+            ("beach-cabana", 2184, -180, -Float.pi * 0.5),
+            ("beach-volleyball", 2188, 180, 0),
+            ("harbor-lighthouse", 2232, 905, 0),
+            ("landmark-yacht", 2295, -240, 0),
+            ("sea-superyacht", 2310, 260, Float.pi),
+            ("sea-sailboat", 2285, 60, 0.4)
         ]
         for (asset, wx, wz, yaw) in coastalItems {
             guard catalog.exists(asset), contains(origin: origin, x: wx, z: wz) else { continue }
@@ -1876,25 +1858,23 @@ enum VenueBuilder {
                                  z - origin.z),
                 yaw: yaw, replacing: [])
         }
-        // Beach: umbrellas, lifeguard chairs, boards.
-        for x in miamiLattice(spacing: 36, offset: 8) {
-            place("prop-miami-beach-umbrella", x, 174,
-                  x * 0.37)
-            place("prop-miami-surfboard", x + 9, 168,
-                  0.4)
+        // Eastern South Beach: umbrellas, surfboards, lifeguard chairs along golden sand
+        if origin.x + CityMap.chunkSize > 2100 && origin.x < 2255 {
+            var z = max(origin.z + 10, -960)
+            let maxZ = min(origin.z + CityMap.chunkSize, 840)
+            while z < maxZ {
+                place("prop-miami-beach-umbrella", 2188, z, z * 0.37)
+                place("prop-miami-surfboard", 2174, z + 10, 0.4)
+                if Int(abs(z)) % 96 < 40 {
+                    place("prop-miami-lifeguard-chair", 2206, z, -Float.pi * 0.5)
+                }
+                place("prop-miami-palm-tree", 2116, z + 16, z)
+                z += 44
+            }
         }
-        for x in miamiLattice(spacing: 72, offset: 20) {
-            place("prop-miami-lifeguard-chair", x, 170,
-                  Float.pi)
-        }
-        // Promenade palms between string lights.
-        for x in miamiLattice(spacing: 48, offset: 16) {
-            place("prop-miami-palm-tree", x, 161, x)
-        }
-        // Strip sidewalks: benches, planters, cafe
-        // sets and lamps clear of cross streets.
+        // Downtown Biscayne Blvd sidewalks: benches, cafe tables, and lamps clear of cross streets
         for x in miamiLattice(spacing: 44, offset: 4)
-        where !isNearCrossStreet(x, margin: 10) {
+        where !isNearCrossStreet(x, margin: 12) {
             place("prop-miami-bench", x, -6.4, 0)
             place("prop-miami-cafe-table-chair",
                   x + 22, -7.2, Float.pi / 2)
@@ -1912,17 +1892,17 @@ enum VenueBuilder {
         [(z: Float, facing: Float,
           skipMin: Float, skipMax: Float)] {
         [(z: -9.6, facing: 1, skipMin: -20, skipMax: 14),
-         (z: 31.6, facing: -1, skipMin: -54, skipMax: 16)]
+         (z: 31.6, facing: -1, skipMin: -54, skipMax: 240)]
     }
 
-    /// World-x lattice across the whole map; callers
+    /// Mainland Downtown boulevard lattice; callers
     /// filter with contains() so chunks seam cleanly.
     private static func miamiLattice(
         spacing: Float, offset: Float
     ) -> [Float] {
         var xs: [Float] = []
-        var x: Float = -256 + offset
-        while x <= 256 {
+        var x: Float = -240 + offset
+        while x <= 50 {
             xs.append(x)
             x += spacing
         }
@@ -2468,46 +2448,10 @@ enum VenueBuilder {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        let heightScale = min(1.6, max(0.6, Float(
-            VelvetPackStore.number(
-                "miami.skylineHeightScale", 1))))
-        let towers: [(x: Float, z: Float, h: Float)] = [
-            (x: 246, z: -52, h: 44),
-            (x: 246, z: 76, h: 34),
-            (x: -246, z: -52, h: 38),
-            (x: -246, z: 76, h: 46)
-        ]
-        for tower in towers {
-            guard contains(origin: origin,
-                           x: tower.x, z: tower.z)
-            else { continue }
-            let h = tower.h * heightScale
-            let lx = tower.x - origin.x
-            let lz = tower.z - origin.z
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(16, h, 16)),
-                material: bank.facadeGlass,
-                at: SIMD3<Float>(lx, h * 0.5, lz),
-                name: "miamiSkylineTower"))
-            for bandY in [h * 0.38, h * 0.72] {
-                holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        16.2, 1.1, 16.2)),
-                    material: bank.windowGlow,
-                    at: SIMD3<Float>(lx, bandY, lz),
-                    name: "miamiSkylineWindowBand"))
-            }
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(10, 2.2, 10)),
-                material: bank.facadeCool,
-                at: SIMD3<Float>(lx, h + 1.1, lz),
-                name: "miamiSkylineCrown"))
-            registerBox(
-                holder: holder,
-                worldCentre: SIMD2<Float>(
-                    tower.x, tower.z),
-                width: 16, depth: 16)
-        }
+        // Real-Miami Brickell, Downtown, and South Beach far-horizon towers
+        // are built persistently by CityChunkStreamer.makeSkyline() from
+        // CityMap.skylineTowers so they never block Bayfront Park or seawalls.
+        _ = (holder, origin, bank)
     }
 
     /// Warm uplight discs at palm bases on the strip

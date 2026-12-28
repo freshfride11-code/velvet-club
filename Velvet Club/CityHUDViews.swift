@@ -236,53 +236,73 @@ struct CityMinimapView: View {
 
     @MainActor
     private func drawMap(context: GraphicsContext, size: CGSize) {
+        // Water base across Biscayne Bay and Atlantic Ocean, then dry land/islands on top
         context.fill(
             Path(CGRect(origin: .zero, size: size)),
-            with: .color(HUDTheme.uiColor("map.land", [0.18, 0.20, 0.18])))
-        fillWorldRect(CityMap.ocean, context: context, size: size,
-                      color: HUDTheme.uiColor("map.ocean", [0.12, 0.48, 0.64]))
-        fillWorldRect(CityMap.canal, context: context, size: size,
-                      color: HUDTheme.uiColor("map.canal", [0.14, 0.66, 0.72]))
-        fillWorldRect(CityMap.beach, context: context, size: size,
-                      color: HUDTheme.uiColor("map.beach", [0.86, 0.78, 0.54]))
-        fillWorldRect(CityMap.park, context: context, size: size,
-                      color: HUDTheme.uiColor("map.park", [0.24, 0.56, 0.28]))
+            with: .color(HUDTheme.uiColor("map.ocean", [0.10, 0.48, 0.66])))
+        for area in CityMap.landAreas {
+            fillWorldRect(
+                CityRect(minX: area.minX, maxX: area.maxX,
+                         minZ: area.minZ, maxZ: area.maxZ),
+                context: context, size: size,
+                color: HUDTheme.uiColor("map.land", [0.18, 0.21, 0.19]))
+        }
+        for water in CityMap.waterRects {
+            fillWorldRect(water, context: context, size: size,
+                          color: HUDTheme.uiColor("map.canal", [0.12, 0.56, 0.72]))
+        }
+        // Re-fill islands and causeways above water so Biscayne Bay islands & I-395 stand out clearly
+        for area in CityMap.manifest.landAreas
+        where area.kind == "island" || area.kind == "causeway" || area.kind == "bridge" {
+            let color = area.kind == "island"
+                ? HUDTheme.uiColor("map.land", [0.22, 0.26, 0.22])
+                : HUDTheme.uiColor("map.roadEastWest", [0.46, 0.46, 0.48])
+            fillWorldRect(
+                CityRect(minX: area.minX, maxX: area.maxX,
+                         minZ: area.minZ, maxZ: area.maxZ),
+                context: context, size: size,
+                color: color)
+        }
+        for beach in CityMap.beaches {
+            fillWorldRect(beach, context: context, size: size,
+                          color: HUDTheme.uiColor("map.beach", [0.88, 0.80, 0.54]))
+        }
+        for park in CityMap.parks {
+            fillWorldRect(park, context: context, size: size,
+                          color: HUDTheme.uiColor("map.park", [0.24, 0.58, 0.30]))
+        }
         fillWorldRect(CityMap.diningCourt, context: context, size: size,
                       color: HUDTheme.uiColor("map.diningCourt", [0.42, 0.36, 0.30]))
         for road in CityMap.eastWestRoads {
             fillWorldRect(road, context: context, size: size,
-                          color: HUDTheme.uiColor("map.roadEastWest", [0.38, 0.38, 0.40]))
+                          color: HUDTheme.uiColor("map.roadEastWest", [0.42, 0.42, 0.45]))
         }
-        for centre in CityMap.northSouthCentres {
-            fillWorldRect(
-                CityRect(
-                    minX: centre - CityMap.northSouthHalfWidth,
-                    maxX: centre + CityMap.northSouthHalfWidth,
-                    minZ: -176, maxZ: 168),
-                context: context, size: size,
-                color: HUDTheme.uiColor("map.roadNorthSouth", [0.36, 0.36, 0.38]))
+        for road in CityMap.northSouthRoads {
+            fillWorldRect(road.rect, context: context, size: size,
+                          color: HUDTheme.uiColor("map.roadNorthSouth", [0.40, 0.40, 0.43]))
         }
         for lot in CityMap.lots {
             fillWorldRect(
                 CityRect(minX: lot.minX, maxX: lot.maxX,
                          minZ: lot.minZ, maxZ: lot.maxZ),
                 context: context, size: size,
-                color: HUDTheme.uiColor("map.lot", [0.55, 0.48, 0.50]))
+                color: HUDTheme.uiColor("map.lot", [0.55, 0.48, 0.52]))
         }
         let pinDiameter = CGFloat(VelvetPackStore.number(
             expanded ? "map.expandedPinSize" : "map.pinSize", 7))
         for pin in CityMap.visiblePins {
             let point = mapPoint(pin.position, size: size)
+            guard point.x >= -12 && point.x <= size.width + 12
+                    && point.y >= -12 && point.y <= size.height + 12 else { continue }
             let rect = CGRect(x: point.x - pinDiameter / 2,
                               y: point.y - pinDiameter / 2,
                               width: pinDiameter, height: pinDiameter)
             context.fill(Path(ellipseIn: rect),
                          with: .color(pinColor(pin.kind)))
-            if expanded,
-               VelvetPackStore.flag("map.showPinLabels", false) {
+            if expanded {
                 context.draw(
                     Text(CityMap.pinLabel(pin))
-                        .font(.system(size: CGFloat(VelvetPackStore.number("map.pinLabelFontSize", 9)), weight: .bold))
+                        .font(.system(size: CGFloat(VelvetPackStore.number("map.pinLabelFontSize", 8)), weight: .bold))
                         .foregroundColor(.white),
                     at: CGPoint(x: point.x,
                                 y: point.y - pinDiameter))
@@ -332,29 +352,46 @@ struct CityMinimapView: View {
     }
 
     @MainActor
+    private func mapWindow() -> (minX: Float, maxX: Float, minZ: Float, maxZ: Float) {
+        if expanded {
+            return (CityMap.minX, CityMap.maxX, CityMap.minZ, CityMap.maxZ)
+        }
+        // GTA-style zoomed local radar centered on the player (640 m window)
+        let halfSpan: Float = Float(VelvetPackStore.number("map.radarHalfSpan", 320))
+        let p = viewModel.playerMapPosition
+        return (p.x - halfSpan, p.x + halfSpan, p.z - halfSpan, p.z + halfSpan)
+    }
+
+    @MainActor
     private func fillWorldRect(
         _ rect: CityRect,
         context: GraphicsContext,
         size: CGSize,
         color: Color
     ) {
-        let a = CityMap.normalised(
-            SIMD3<Float>(rect.minX, 0, rect.minZ))
-        let b = CityMap.normalised(
-            SIMD3<Float>(rect.maxX, 0, rect.maxZ))
+        let win = mapWindow()
+        guard rect.maxX >= win.minX && rect.minX <= win.maxX
+                && rect.maxZ >= win.minZ && rect.minZ <= win.maxZ else { return }
+        let a = mapPoint(SIMD3<Float>(rect.minX, 0, rect.minZ), size: size)
+        let b = mapPoint(SIMD3<Float>(rect.maxX, 0, rect.maxZ), size: size)
         let box = CGRect(
-            x: CGFloat(min(a.x, b.x)) * size.width,
-            y: CGFloat(min(a.y, b.y)) * size.height,
-            width: CGFloat(abs(b.x - a.x)) * size.width,
-            height: CGFloat(abs(b.y - a.y)) * size.height)
+            x: min(a.x, b.x),
+            y: min(a.y, b.y),
+            width: max(1.0, abs(b.x - a.x)),
+            height: max(1.0, abs(b.y - a.y)))
         context.fill(Path(box), with: .color(color))
     }
 
+    @MainActor
     private func mapPoint(_ position: SIMD3<Float>, size: CGSize) -> CGPoint {
-        let n = CityMap.normalised(position)
+        let win = mapWindow()
+        let spanX = max(1, win.maxX - win.minX)
+        let spanZ = max(1, win.maxZ - win.minZ)
+        let nx = (position.x - win.minX) / spanX
+        let nz = (position.z - win.minZ) / spanZ
         return CGPoint(
-            x: CGFloat(n.x) * size.width,
-            y: CGFloat(n.y) * size.height)
+            x: CGFloat(nx) * size.width,
+            y: CGFloat(nz) * size.height)
     }
 
     @MainActor

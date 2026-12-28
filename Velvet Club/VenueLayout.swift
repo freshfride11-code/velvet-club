@@ -485,15 +485,14 @@ enum VenueLayout {
     // MARK: - Street, expanded block, PHASE2-STREET-ROOFTOP.md
 
     private static let street = Layout(
-        venue: .street, width: 196, depth: 68,
+        venue: .street, width: CityMap.width, depth: CityMap.depth,
         wallHeight: 24,
         spawn: SIMD3<Float>(0, 0, 1.5), spawnYaw: Float.pi,
-        // Wide bounds: the old -92..106 / -28..40 box
-        // clamped the boom back onto the character
-        // whenever the player neared its edge.
-        cameraMinX: -262, cameraMaxX: 262,
-        cameraMinZ: -190, cameraMaxZ: 196,
-        cameraMinY: 0.9, cameraMaxY: 22,
+        // Wide bounds covering the entire 3.6 km x 2.6 km Miami city
+        // (Brickell, Downtown, MacArthur & Venetian Causeways, South Beach).
+        cameraMinX: CityMap.cameraMinX, cameraMaxX: CityMap.cameraMaxX,
+        cameraMinZ: CityMap.cameraMinZ, cameraMaxZ: CityMap.cameraMaxZ,
+        cameraMinY: 0.9, cameraMaxY: 28,
         cameraDistance: 9.6,
         areas: CityMap.landAreas,
         // Only visible objects collide on the street:

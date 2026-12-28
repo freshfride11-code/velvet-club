@@ -288,18 +288,16 @@ enum PlayerCarKind: String, Codable, CaseIterable, Identifiable {
         }
     }
     /// Showroom cars sit cleanly in south-curb asphalt bays (z = 15.75),
-    /// strictly between cross streets and completely off the sidewalk.
+    /// spaced 14 m apart along Biscayne Blvd strictly between Brickell Ave (-140)
+    /// and Biscayne Waterfront Ave (60).
     var displayPosition: SIMD3<Float> {
         let authoredXs: [Float] = [
-            -122, -108, -94, -80,
-            -42, -26, -12,
-            40, 56, 70
+            -114, -100, -86, -72,
+            -58, -44, -30,
+            -14, 0, 16
         ]
-        let packXs = VelvetPackStore.list(
-            "car.displayBayXs", []).compactMap { Float($0) }
-        let xs = packXs.isEmpty ? authoredXs : packXs
         let index = Self.allCases.firstIndex(of: self) ?? 0
-        let x = index < xs.count ? xs[index] : 70
+        let x = index < authoredXs.count ? authoredXs[index] : 16
         return SIMD3<Float>(x, 0, Float(VelvetPackStore.number("car.displayBayZ", 15.75)))
     }
     var accentColor: UIColor {

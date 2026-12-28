@@ -79,6 +79,14 @@ enum ServerSceneDSL {
         -> [VelvetPackStore.Config.SceneOp] {
         guard VelvetPackStore.flag("scene.dslEnabled", true)
         else { return [] }
+        // Legacy pre-v2 packs authored thousands of sceneOps inside the old
+        // 535 x 440 m diorama (including double-scaled v29-taxi props and
+        // stacked signs). Keep indoor venues, sky, audio, and car textures
+        // active, and only run street sceneOps from packs built for Miami v2.
+        if venue == "street",
+           !VelvetPackStore.flag("world.miamiV2", false) {
+            return []
+        }
         let cap = max(0, Int(VelvetPackStore.number(
             "scene.maxOps", 600)))
         return Array(VelvetPackStore.config.allSceneOps
@@ -386,6 +394,9 @@ enum ServerSceneDSL {
                 if let loaded {
                     loaded.name = asset
                     holder.addChild(loaded)
+                    normalizeSpawnedVehicleIfNeeded(
+                        loaded, holder: holder,
+                        asset: asset, op: op)
                     if hasMaterialOverride(op) {
                         applyMaterial(op, to: loaded)
                     }
@@ -1007,5 +1018,56 @@ enum ServerSceneDSL {
             green: CGFloat(clamp01(rgb.count > 1 ? rgb[1] : 1)),
             blue: CGFloat(clamp01(rgb.count > 2 ? rgb[2] : 1)),
             alpha: CGFloat(clamp01(alpha)))
+    }
+
+    /// Prevents stale pack scaleXYZ multipliers (like v29-taxi's 2.725x on an
+    /// already 5.3 m car USDZ) from spawning monster-sized cars or taxis.
+    private static func normalizeSpawnedVehicleIfNeeded(
+        _ loaded: Entity,
+        holder: Entity,
+        asset: String,
+        op: VelvetPackStore.Config.SceneOp
+    ) {
+        let lower = asset.lowercased()
+        let excluded = lower.contains("carousel")
+            || lower.contains("cart")
+            || lower.contains("carpet")
+            || lower.contains("card")
+            || lower.contains("cargo")
+            || lower.contains("dealership")
+            || lower.contains("bus")
+            || lower.contains("truck")
+            || lower.contains("boat")
+            || lower.contains("ship")
+            || lower.contains("yacht")
+        guard !excluded else { return }
+        let isCar = lower.contains("taxi")
+            || lower.contains("sports-car")
+            || lower.contains("supercar")
+            || lower.contains("police")
+            || lower.contains("sedan")
+            || lower.contains("suv")
+            || lower.contains("tesla")
+            || lower.contains("traffic-")
+        guard isCar else { return }
+        let localBounds = loaded.visualBounds(relativeTo: holder)
+        let localLength = max(localBounds.extents.x, localBounds.extents.z)
+        guard localLength.isFinite, localLength > 0.2 else { return }
+        let holderScale = max(holder.scale.x, holder.scale.z)
+        let worldLength = localLength * holderScale
+        let targetLength: Float
+        if let col = op.collider, let w = col.width, w >= 3.2 && w <= 6.2 {
+            targetLength = w
+        } else {
+            targetLength = 5.0
+        }
+        if worldLength > targetLength * 1.18 || worldLength < targetLength * 0.65 {
+            let uniform = targetLength / localLength
+            holder.scale = SIMD3<Float>(repeating: uniform)
+        }
+        let grounded = loaded.visualBounds(relativeTo: holder)
+        if grounded.min.y.isFinite && abs(grounded.min.y) > 0.01 {
+            loaded.position.y -= grounded.min.y
+        }
     }
 }
