@@ -593,7 +593,10 @@ final class Google3DTilesStreamer {
                     fetchQueue.append((node, dist * 0.25))
                     return false
                 }
-                if node.state == .loading || node.state == .failed {
+                // Snapshot isolated state first: compound || on a
+                // MainActor property reads as nonisolated to Swift 6.
+                let nodeState = node.state
+                if nodeState == .loading || nodeState == .failed {
                     return false
                 }
             }
@@ -617,7 +620,9 @@ final class Google3DTilesStreamer {
                     }
                 }
 
-                if anyChildInRange && (allRelevantChildrenReady || node.uri == nil || node.isExternalTileset) {
+                let nodeURI = node.uri
+                let nodeIsExternal = node.isExternalTileset
+                if anyChildInRange && (allRelevantChildrenReady || nodeURI == nil || nodeIsExternal) {
                     if node.refine == "ADD", let _ = node.entity {
                         node.lastTouchedTick = tickCounter
                         desiredVisible.insert(ObjectIdentifier(node))
