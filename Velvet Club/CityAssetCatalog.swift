@@ -23,6 +23,9 @@ final class CityAssetCatalog {
     private(set) var miamiSkyscrapers: [String] = []
     private(set) var miamiArtDeco: [String] = []
     private(set) var miamiVillas: [String] = []
+    private(set) var miamiSouthBeachShops: [String] = []
+    private(set) var miamiWynwoodShops: [String] = []
+    private(set) var miamiBrickellRetail: [String] = []
     private(set) var shops: [String] = []
     private(set) var landmarks: [String] = []
     private(set) var villas: [String] = []
@@ -118,7 +121,7 @@ final class CityAssetCatalog {
 
         skyscrapers = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.skyscrapersPrefix", "city-skyscraper-")) }
 
-        // Bright white, aqua-glass, silver-glass, and limestone Brickell towers (lum >= 165)
+        // Bright white, aqua-glass, silver-glass, and limestone Brickell & Downtown towers
         let curatedSkyscrapers: [String] = VelvetPackStore.list(
             "catalog.miamiSkyscrapers", [
             "city-skyscraper-aj", "city-skyscraper-an", "city-skyscraper-ad",
@@ -126,7 +129,11 @@ final class CityAssetCatalog {
             "city-skyscraper-bc", "city-skyscraper-as", "city-skyscraper-k",
             "city-skyscraper-al", "city-skyscraper-o", "city-skyscraper-ao",
             "city-skyscraper-ab", "city-skyscraper-ap", "city-skyscraper-bb",
-            "city-skyscraper-aa"
+            "city-skyscraper-aa", "city-skyscraper-ae", "city-skyscraper-af",
+            "city-skyscraper-ag", "city-skyscraper-ah", "city-skyscraper-ak",
+            "city-skyscraper-am", "city-skyscraper-aq", "city-skyscraper-ar",
+            "city-skyscraper-au", "city-skyscraper-av", "city-skyscraper-aw",
+            "city-skyscraper-ax"
         ]).filter { found.contains($0) }
         miamiSkyscrapers = curatedSkyscrapers.isEmpty ? skyscrapers : curatedSkyscrapers
 
@@ -138,18 +145,43 @@ final class CityAssetCatalog {
             "city-building-ar", "city-building-ax", "city-building-bm",
             "city-building-au", "city-building-aj", "city-building-ap",
             "city-building-aq", "city-building-ak", "city-building-am",
-            "city-building-bl"
+            "city-building-bl", "city-building-ac", "city-building-ad",
+            "city-building-ae", "city-building-af", "city-building-ag",
+            "city-building-ah", "city-building-ai", "city-building-al",
+            "city-building-ao", "city-building-at"
         ]).filter { found.contains($0) }
         miamiArtDeco = curatedArtDeco.isEmpty ? buildings : curatedArtDeco
 
         shops = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.shopsPrefix", "shop-")) }
+        miamiSouthBeachShops = [
+            "shop-surf-shop", "shop-gelateria", "shop-juicebar",
+            "shop-cocktail-bar", "shop-bistro", "shop-icecream",
+            "shop-boutique", "shop-lounge", "shop-rooftop-shisha",
+            "shop-mediterranean", "shop-sushi", "shop-eyewear",
+            "shop-perfume", "shop-bike-shop"
+        ].filter { found.contains($0) }
+        miamiWynwoodShops = [
+            "shop-artgallery", "shop-vinyl-lounge", "shop-print-studio",
+            "shop-vintage-thrift", "shop-tattoo", "shop-skate-shop",
+            "shop-sneakers", "shop-cafe", "shop-boba-tea",
+            "shop-tacos", "shop-ramen-alley", "shop-comedy-club",
+            "shop-jazz-club", "shop-music"
+        ].filter { found.contains($0) }
+        miamiBrickellRetail = [
+            "shop-jewelry", "shop-watches", "shop-handbags",
+            "shop-steakhouse", "shop-winebar", "shop-speakeasy",
+            "shop-bank", "shop-realestate", "shop-coworking",
+            "shop-salon", "shop-tailor", "shop-cosmetics", "shop-cafe"
+        ].filter { found.contains($0) }
+
         landmarks = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.landmarksPrefix", "landmark-")) }
         villas = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.villasPrefix", "villa-")) }
         let curatedVillas: [String] = VelvetPackStore.list(
             "catalog.miamiVillas", [
             "villa-modern-glass", "villa-artdeco-mansion", "villa-mediterranean",
             "villa-tropical-resort", "villa-beach-bungalow", "villa-penthouse-duplex",
-            "villa-minimalist-concrete", "villa-midcentury", "villa-courtyard-hacienda"
+            "villa-minimalist-concrete", "villa-midcentury", "villa-courtyard-hacienda",
+            "villa-french-chateau"
         ]).filter { found.contains($0) }
         miamiVillas = curatedVillas.isEmpty ? villas : curatedVillas
 

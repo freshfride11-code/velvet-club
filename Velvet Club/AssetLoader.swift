@@ -104,12 +104,34 @@ enum AssetLoader {
     private static var maxCachedVenues: Int { max(1, Int(VelvetPackStore.number("asset.maxCachedVenues", 3))) }
 
     /// LRU-bounded rigid building/prop prototypes so streaming
-    /// across 700+ unique USDZ assets stays flat in RAM on iPhone.
+    /// across 300+ Miami lots stays fast and flat in RAM on iPhone.
     private static var rigidCacheOrder: [String] = []
-    private static var maxCachedRigids: Int { max(1, Int(VelvetPackStore.number("asset.maxCachedRigids", 24))) }
+    private static var maxCachedRigids: Int {
+        let tierDefault: Double
+        switch DeviceProfile.detectedTier {
+        case .ultra: tierDefault = 48
+        case .high: tierDefault = 40
+        case .medium: tierDefault = 34
+        case .low: tierDefault = 20
+        case .safe: tierDefault = 14
+        }
+        return max(8, Int(VelvetPackStore.number("asset.maxCachedRigids", tierDefault)))
+    }
     private static var inFlightRigidLoads: [String: Task<Entity?, Never>] = [:]
     private static var activeRigidParses = 0
-    private static var maxConcurrentRigidParses: Int { max(1, Int(VelvetPackStore.number("asset.maxConcurrentParses", 2))) }
+    private static var maxConcurrentRigidParses: Int {
+        let available = MemoryBudget.availableMemoryMB()
+        if available > 0 && available < Double(MemoryBudget.availableFloorMB + 120) {
+            return 1
+        }
+        let tierDefault: Double
+        switch DeviceProfile.detectedTier {
+        case .ultra, .high: tierDefault = 4
+        case .medium: tierDefault = 3
+        case .low, .safe: tierDefault = 2
+        }
+        return max(1, Int(VelvetPackStore.number("asset.maxConcurrentParses", tierDefault)))
+    }
     private static var rigidWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// Rigid car prototypes, parsed once per street visit, LRU-capped.

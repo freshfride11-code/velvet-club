@@ -2570,11 +2570,25 @@ final class GameViewModel: NSObject, ObservableObject {
                 configNumber("rules.tickIntervalSeconds", 1)))
             applyRuleActions(trigger: "tick")
         }
+        let streamForwardXZ: SIMD2<Float>
+        let streamSpeed: Float
+        if isDriving {
+            let sign: Float = playerCar.speed < -0.5 ? -1 : 1
+            streamForwardXZ = SIMD2<Float>(
+                playerCar.forward.x * sign,
+                playerCar.forward.z * sign)
+            streamSpeed = abs(playerCar.speed)
+        } else {
+            streamForwardXZ = SIMD2<Float>(sin(playerYaw), cos(playerYaw))
+            streamSpeed = walkSpeed
+        }
         cityChunks.update(
             playerPosition: playerPosition,
             venue: currentVenue,
             footprintMB: physFootprintMB(),
-            dt: dt)
+            dt: dt,
+            forwardXZ: streamForwardXZ,
+            speed: streamSpeed)
         cityChunks.applyAtmosphere(
             cityEnvironment.atmosphere, force: false)
         playerMapPosition = playerPosition

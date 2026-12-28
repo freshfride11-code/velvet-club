@@ -598,6 +598,7 @@ final class CityChunkStreamer {
     private let skyLife = CitySkyLife()
     private var attached = false
     private var lastPlayerChunk = -1
+    private var lastLookaheadChunk = -1
     private var glowWindows: [ModelEntity] = []
     private var glowLamps: [ModelEntity] = []
     // Neon keeps the hue it was built with (pink,
@@ -663,17 +664,15 @@ final class CityChunkStreamer {
         if baseGround == nil {
             let baseHolder = Entity()
             baseHolder.name = "cityBaseGround"
-            let ground = bank.entity(
-                mesh: bank.plane(width: Float(VelvetPackStore.number("stream.groundWidth", 540)), depth: Float(VelvetPackStore.number("stream.groundDepth", 420))),
-                material: bank.lotPad,
-                at: SIMD3<Float>(0, -0.06, -24),
-                name: "cityLandBase")
-            baseHolder.addChild(ground)
-            // Sparkling turquoise Atlantic Ocean stretching all the way to the horizon
+            // Unbroken Caribbean-blue Biscayne Bay & Atlantic Ocean horizon
+            // plane sitting safely below chunk ground (y = 0) and Gerstner
+            // water (y = -0.05) so distant horizons never show empty sky void.
             let seaHorizon = bank.entity(
-                mesh: bank.plane(width: Float(VelvetPackStore.number("stream.seaWidth", 960)), depth: Float(VelvetPackStore.number("stream.seaDepth", 420))),
+                mesh: bank.plane(
+                    width: max(7200, Float(VelvetPackStore.number("stream.seaWidth", 7200))),
+                    depth: max(5600, Float(VelvetPackStore.number("stream.seaDepth", 5600)))),
                 material: bank.water,
-                at: SIMD3<Float>(0, -0.025, 396),
+                at: SIMD3<Float>(600, -0.45, 0),
                 name: "atlanticHorizonWater")
             baseHolder.addChild(seaHorizon)
             root.addChild(baseHolder)
@@ -719,6 +718,7 @@ final class CityChunkStreamer {
         hazeRoot = nil
         railRoot = nil
         lastPlayerChunk = -1
+        lastLookaheadChunk = -1
         glowWindows.removeAll()
         glowLamps.removeAll()
         glowNeon.removeAll()
@@ -731,13 +731,15 @@ final class CityChunkStreamer {
         AssetLoader.purgeRigidCache()
     }
 
-    /// Call once per frame on the street. Loads or
-    /// upgrades at most one chunk, then culls chunks
-    /// that fell outside the skyline ring.
+    /// Call once per frame on the street. Uses velocity/heading-biased
+    /// predictive lookahead so chunks ahead of your windshield stream in
+    /// before you arrive when driving fast across Miami.
     func update(playerPosition: SIMD3<Float>,
                 venue: Venue,
                 footprintMB: Double,
-                dt: Float) {
+                dt: Float,
+                forwardXZ: SIMD2<Float> = .zero,
+                speed: Float = 0) {
         guard venue == .street, attached else {
             root.isEnabled = false
             skyLife.update(dt: dt, active: false)
@@ -749,6 +751,19 @@ final class CityChunkStreamer {
 
         let coord = CityMap.chunkCoord(for: playerPosition)
         let playerKey = pack(coord.ix, coord.iz)
+        let clampedSpeed = max(0, speed)
+        let fwdLen = hypot(forwardXZ.x, forwardXZ.y)
+        let unitFwd = fwdLen > 0.01
+            ? SIMD2<Float>(forwardXZ.x / fwdLen, forwardXZ.y / fwdLen)
+            : .zero
+        let lookAheadDist = min(220.0, clampedSpeed * 4.5)
+        let lookPos = SIMD3<Float>(
+            playerPosition.x + unitFwd.x * lookAheadDist,
+            0,
+            playerPosition.z + unitFwd.y * lookAheadDist)
+        let lookCoord = CityMap.chunkCoord(for: lookPos)
+        let lookKey = pack(lookCoord.ix, lookCoord.iz)
+
         if let hazeRoot {
             hazeRoot.position = SIMD3<Float>(playerPosition.x, 0, playerPosition.z)
         }
@@ -757,14 +772,26 @@ final class CityChunkStreamer {
             // so the street never opens into an empty sky void.
             apply(key: playerKey, lod: .full)
         }
-        if playerKey != lastPlayerChunk {
+        if playerKey != lastPlayerChunk || lookKey != lastLookaheadChunk {
             lastPlayerChunk = playerKey
-            rebuildPending(around: coord)
+            lastLookaheadChunk = lookKey
+            rebuildPending(
+                around: coord,
+                playerPos: playerPosition,
+                lookPos: lookPos,
+                unitForward: unitFwd,
+                speed: clampedSpeed)
         } else if pending.isEmpty {
-            rebuildPending(around: coord)
+            rebuildPending(
+                around: coord,
+                playerPos: playerPosition,
+                lookPos: lookPos,
+                unitForward: unitFwd,
+                speed: clampedSpeed)
         }
 
-        streamOneChunk(footprintMB: footprintMB)
+        let burst = (dt == 0 || clampedSpeed >= 12.0) ? 2 : 1
+        streamChunks(footprintMB: footprintMB, maxCount: burst)
         atmosphereTimer += dt
         if let lastAtmosphere {
             applyAtmosphere(lastAtmosphere, force: false)
@@ -809,7 +836,11 @@ final class CityChunkStreamer {
 
     // MARK: - Streaming
 
-    private func rebuildPending(around coord: (ix: Int, iz: Int)) {
+    private func rebuildPending(around coord: (ix: Int, iz: Int),
+                                playerPos: SIMD3<Float>,
+                                lookPos: SIMD3<Float>,
+                                unitForward: SIMD2<Float>,
+                                speed: Float) {
         pending.removeAll(keepingCapacity: true)
         // stream.radius / stream.shellRadius override
         // the device budget radii when positive.
@@ -828,19 +859,24 @@ final class CityChunkStreamer {
             ? CityMap.chunkSize * Float(VelvetPackStore.number("stream.thermalFullRadiusScale", 0.9)) : baseFullR
         let shellLimit = thermal == .critical
             ? fullLimit : baseShellR
+        let hasForwardBias = (unitForward.x != 0 || unitForward.y != 0) && speed > 1.5
+        let forwardBonusMax: Float = min(150.0, 55.0 + speed * 4.0)
 
         for iz in 0..<CityMap.chunkCountZ {
             for ix in 0..<CityMap.chunkCountX {
                 let centre = CityMap.chunkCentre(ix: ix, iz: iz)
-                let player = CityMap.chunkCentre(
-                    ix: coord.ix, iz: coord.iz)
-                let dx = centre.x - player.x
-                let dz = centre.z - player.z
-                let distance = sqrt(dx * dx + dz * dz)
+                let dx = centre.x - playerPos.x
+                let dz = centre.z - playerPos.z
+                let distance = hypot(dx, dz)
+                let lookDistance = hasForwardBias
+                    ? hypot(centre.x - lookPos.x, centre.z - lookPos.z)
+                    : distance
+                let effectiveRadius = min(distance, lookDistance)
+
                 let wanted: CityChunkLOD
-                if distance <= fullLimit {
+                if effectiveRadius <= fullLimit {
                     wanted = .full
-                } else if distance <= shellLimit {
+                } else if effectiveRadius <= shellLimit {
                     wanted = .shell
                 } else {
                     wanted = .skyline
@@ -848,7 +884,14 @@ final class CityChunkStreamer {
                 let key = pack(ix, iz)
                 let current = records[key]?.lod ?? .unloaded
                 if current != wanted {
-                    pending.append((key, wanted, distance))
+                    var priorityDist = distance
+                    if hasForwardBias && distance > 1.0 && wanted != .skyline {
+                        let dot = (dx * unitForward.x + dz * unitForward.y) / distance
+                        if dot > 0 {
+                            priorityDist = max(0, distance - dot * forwardBonusMax)
+                        }
+                    }
+                    pending.append((key, wanted, priorityDist))
                 }
             }
         }
@@ -860,24 +903,31 @@ final class CityChunkStreamer {
         }
     }
 
-    private func streamOneChunk(footprintMB: Double) {
-        guard !pending.isEmpty else { return }
-        let next = pending.removeFirst()
-        let immediateNeighbor = next.dist <= CityMap.chunkSize * Float(VelvetPackStore.number("stream.immediateNeighborScale", 1.5))
-        if !immediateNeighbor {
-            if PerformanceGovernor.shared.pauseBackgroundStreaming {
-                return
-            }
-            if next.lod == .full || next.lod == .shell {
-                if !MemoryBudget.allows(.cityChunks, footprintMB: footprintMB) {
-                    if next.lod == .full {
-                        pending.insert((next.key, .shell, next.dist), at: 0)
-                    }
+    private func streamChunks(footprintMB: Double, maxCount: Int) {
+        var remaining = max(1, maxCount)
+        while remaining > 0 && !pending.isEmpty {
+            remaining -= 1
+            let next = pending.removeFirst()
+            let immediateNeighbor = next.dist <= CityMap.chunkSize * Float(VelvetPackStore.number("stream.immediateNeighborScale", 1.5))
+            if !immediateNeighbor {
+                if PerformanceGovernor.shared.pauseBackgroundStreaming {
                     return
                 }
+                if next.lod == .full || next.lod == .shell {
+                    if !MemoryBudget.allows(.cityChunks, footprintMB: footprintMB) {
+                        if next.lod == .full {
+                            pending.insert((next.key, .shell, next.dist), at: 0)
+                        }
+                        return
+                    }
+                }
+            }
+            apply(key: next.key, lod: next.lod)
+            // Only burst on fast upgrades when memory headroom is healthy.
+            if remaining > 0 && !MemoryBudget.allows(.cityChunks, footprintMB: footprintMB) {
+                return
             }
         }
-        apply(key: next.key, lod: next.lod)
     }
 
     private func apply(key: Int, lod: CityChunkLOD) {

@@ -652,7 +652,18 @@ enum VenueBuilder {
                 return Float(VelvetPackStore.number("district.street.propDensity", 1))
             }()
             let isBayIsland = CityMap.isIsland(x: worldCX, z: worldCZ) && worldCX < 1450
+            let isSouthBeach = worldCX >= 1460
+            let isWynwood = worldCX < -260 && worldCZ < -260
             let isBrickell = worldCX < 250 && worldCZ >= 336
+            let retailPool: [String]
+            if isSouthBeach {
+                retailPool = catalog.miamiSouthBeachShops
+            } else if isWynwood {
+                retailPool = catalog.miamiWynwoodShops
+            } else {
+                retailPool = catalog.miamiBrickellRetail
+            }
+
             switch lot.style {
             case .downtown:
                 pool = catalog.miamiSkyscrapers.isEmpty ? catalog.buildings : catalog.miamiSkyscrapers
@@ -661,12 +672,16 @@ enum VenueBuilder {
                 heightBoost = Float(VelvetPackStore.number("venue.heightBoostDowntown", 1.25))
                     * realHeightScale * brickellLift * districtLight
             case .brick, .venue:
-                pool = catalog.miamiArtDeco.isEmpty ? catalog.buildings : catalog.miamiArtDeco
+                let baseDeco = catalog.miamiArtDeco.isEmpty ? catalog.buildings : catalog.miamiArtDeco
+                pool = (isWynwood && !retailPool.isEmpty) ? (retailPool + baseDeco) : baseDeco
                 heightBoost = Float(VelvetPackStore.number("venue.heightBoostBrick", 1.08)) * districtLight
             default:
                 if isBayIsland && !catalog.miamiVillas.isEmpty {
                     pool = catalog.miamiVillas
                     heightBoost = Float(VelvetPackStore.number("venue.heightBoostVilla", 1.05)) * districtLight
+                } else if isWynwood && !retailPool.isEmpty {
+                    pool = retailPool + (catalog.miamiArtDeco.isEmpty ? catalog.buildings : catalog.miamiArtDeco)
+                    heightBoost = Float(VelvetPackStore.number("venue.heightBoostDefault", 1.04)) * districtLight
                 } else {
                     pool = catalog.miamiArtDeco.isEmpty ? catalog.buildings : catalog.miamiArtDeco
                     heightBoost = Float(VelvetPackStore.number("venue.heightBoostDefault", 1.05)) * districtLight
@@ -686,37 +701,70 @@ enum VenueBuilder {
             let slotDepth = isDeepWaterfront ? min(20.0, depth * 0.46) : safeFootprint.y
             let slotBox = SIMD2<Float>(max(10, spacing - 1.0), slotDepth)
 
+            func distinctPick(from list: [String], seed: Int, avoiding previous: String?) -> String? {
+                guard !list.isEmpty else { return nil }
+                var picked = catalog.pick(from: list, seed: seed)
+                if list.count > 1, picked == previous {
+                    picked = catalog.pick(from: list, seed: seed &+ 733)
+                }
+                return picked
+            }
+
+            func slotHeightJitter(seed: Int) -> Float {
+                let bucket = abs(seed) % 9
+                // Deterministic -10%..+14% skyline rhythm so neighboring lots vary organically
+                return 0.90 + Float(bucket) * 0.03
+            }
+
             if isDeepWaterfront {
                 // Two rows of gleaming white Brickell waterfront towers overlooking both the Strip and Biscayne Canal
                 let zRows: [(z: Float, yaw: Float)] = [
                     ((lot.minZ + depth * 0.26) - origin.z, Float.pi),
                     ((lot.maxZ - depth * 0.26) - origin.z, 0)
                 ]
+                var lastPick: String?
                 for (rIdx, row) in zRows.enumerated() {
                     for i in 0..<count {
-                        guard let pick = catalog.pick(from: pool, seed: lotSeed &+ rIdx * 409 &+ i * 977) else { continue }
+                        let seed = lotSeed &+ rIdx * 409 &+ i * 977
+                        guard let pick = distinctPick(from: pool, seed: seed, avoiding: lastPick) else { continue }
+                        lastPick = pick
                         let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, row.z)
+                        let jitter = slotHeightJitter(seed: seed)
                         upgradeWithUSDZ(
                             named: pick,
                             into: holder,
                             at: pos,
                             yaw: row.yaw,
                             fitFootprint: slotBox,
-                            heightBoost: heightBoost + Float((i + rIdx) % 2) * 0.16,
+                            heightBoost: (heightBoost + Float((i + rIdx) % 2) * 0.16) * jitter,
                             replacing: [])
                     }
                 }
             } else {
+                var lastPick: String?
                 for i in 0..<count {
-                    guard let pick = catalog.pick(from: pool, seed: lotSeed &+ i * 977) else { continue }
+                    let seed = lotSeed &+ i * 977
+                    // Sprinkle authentic neighborhood shops onto alternating low-rise retail slots
+                    let useRetail = !isBayIsland && lot.style != .downtown && !retailPool.isEmpty && ((abs(seed) % 3) == 0)
+                    let activePool = useRetail ? retailPool : pool
+                    guard let pick = distinctPick(from: activePool, seed: seed, avoiding: lastPick) else { continue }
+                    lastPick = pick
                     let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
+                    let jitter = slotHeightJitter(seed: seed)
+                    let isSquareSlot = abs(slotBox.x - slotBox.y) < 6.0
+                    let slotYaw: Float = (isBayIsland && isSquareSlot)
+                        ? Float(abs(seed) % 4) * (Float.pi * 0.5)
+                        : yaw
+                    let boost = useRetail
+                        ? max(0.95, 1.05 * jitter)
+                        : (heightBoost + (lot.style == .downtown ? Float(i % 2) * 0.18 : 0)) * jitter
                     upgradeWithUSDZ(
                         named: pick,
                         into: holder,
                         at: pos,
-                        yaw: yaw,
+                        yaw: slotYaw,
                         fitFootprint: slotBox,
-                        heightBoost: heightBoost + (lot.style == .downtown ? Float(i % 2) * 0.18 : 0),
+                        heightBoost: boost,
                         replacing: [])
                 }
             }
