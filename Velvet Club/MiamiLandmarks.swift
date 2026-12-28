@@ -119,10 +119,10 @@ enum MiamiLandmarks {
         bank: CityMeshBank,
         full: Bool
     ) {
-        let minX = origin.x
-        let maxX = origin.x + CityMap.chunkSize
-        let minZ = origin.z
-        let maxZ = origin.z + CityMap.chunkSize
+        let minX: Float = origin.x
+        let maxX: Float = origin.x + CityMap.chunkSize
+        let minZ: Float = origin.z
+        let maxZ: Float = origin.z + CityMap.chunkSize
 
         var steel = PhysicallyBasedMaterial()
         steel.baseColor = .init(tint: UIColor(white: 0.74, alpha: 1))
@@ -178,16 +178,16 @@ enum MiamiLandmarks {
 
         for cz in causewayZs {
             guard cz >= minZ - 14 && cz <= maxZ + 14 else { continue }
-            let startX = max(260, floor(minX / 40) * 40)
-            let endX = min(1450, maxX)
-            var x = startX
+            let startX: Float = max(260, floor(minX / 40) * 40)
+            let endX: Float = min(1450, maxX)
+            var x: Float = startX
             while x <= endX {
                 if contains(origin: origin, x: x, z: cz) {
-                    let lx = x - origin.x
-                    let lz = cz - origin.z
-                    let baseY = CityMap.bridgeHeight(x: x, z: cz)
+                    let lx: Float = x - origin.x
+                    let lz: Float = cz - origin.z
+                    let baseY: Float = CityMap.bridgeHeight(x: x, z: cz)
                     for side: Float in [-1, 1] {
-                        let poleZ = lz + side * 9.8
+                        let poleZ: Float = lz + side * 9.8
                         holder.addChild(bank.entity(
                             mesh: bank.box(SIMD3<Float>(0.22, 6.8, 0.22)),
                             material: poleMat,
@@ -221,12 +221,12 @@ enum MiamiLandmarks {
         steel: PhysicallyBasedMaterial,
         backing: PhysicallyBasedMaterial
     ) {
-        let lx = worldX - origin.x
-        let lz = roadZ - origin.z
-        let baseY = CityMap.bridgeHeight(x: worldX, z: roadZ)
+        let lx: Float = worldX - origin.x
+        let lz: Float = roadZ - origin.z
+        let baseY: Float = CityMap.bridgeHeight(x: worldX, z: roadZ)
         // Twin steel portal columns outside both curbs (span 17.6 m clear of all 4 lanes)
         for side: Float in [-1, 1] {
-            let colZ = lz + side * 8.8
+            let colZ: Float = lz + side * 8.8
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(0.55, 8.4, 0.55)),
                 material: steel,
@@ -245,7 +245,7 @@ enum MiamiLandmarks {
             name: "i395GantryTruss"))
 
         // Eastbound overhead sign board (over eastbound lane z = roadZ + 2.6, facing -X)
-        let eastZ = lz + 2.6
+        let eastZ: Float = lz + 2.6
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(0.22, 2.55, 6.8)),
             material: backing,
@@ -255,12 +255,12 @@ enum MiamiLandmarks {
             textureName: eastTexture,
             width: 6.72, height: 2.52,
             at: SIMD3<Float>(lx - 0.14, baseY + 7.6, eastZ),
-            yaw: -.pi / 2,
+            yaw: -Float.pi / 2,
             emissive: 0.75,
             name: "i395SignFaceEast"))
 
         // Westbound overhead sign board (over westbound lane z = roadZ - 2.6, facing +X)
-        let westZ = lz - 2.6
+        let westZ: Float = lz - 2.6
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(0.22, 2.55, 6.8)),
             material: backing,
@@ -270,7 +270,7 @@ enum MiamiLandmarks {
             textureName: westTexture,
             width: 6.72, height: 2.52,
             at: SIMD3<Float>(lx + 0.14, baseY + 7.6, westZ),
-            yaw: .pi / 2,
+            yaw: Float.pi / 2,
             emissive: 0.75,
             name: "i395SignFaceWest"))
     }
@@ -285,8 +285,8 @@ enum MiamiLandmarks {
         let ax: Float = 1472
         let az: Float = CityMap.boulevard.centreZ
         guard contains(origin: origin, x: ax, z: az) else { return }
-        let lx = ax - origin.x
-        let lz = az - origin.z
+        let lx: Float = ax - origin.x
+        let lz: Float = az - origin.z
 
         var decoCoral = bank.facadePastel
         decoCoral.baseColor = .init(tint: UIColor(red: 0.99, green: 0.56, blue: 0.64, alpha: 1))
@@ -294,7 +294,7 @@ enum MiamiLandmarks {
         decoMint.baseColor = .init(tint: UIColor(red: 0.52, green: 0.92, blue: 0.84, alpha: 1))
 
         for side: Float in [-1, 1] {
-            let pz = lz + side * 9.6
+            let pz: Float = lz + side * 9.6
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(1.6, 10.4, 1.8)),
                 material: decoCoral,
@@ -325,14 +325,14 @@ enum MiamiLandmarks {
             textureName: "miami-sign-sobe-arch",
             width: 12.4, height: 3.1,
             at: SIMD3<Float>(lx - 0.74, 9.6, lz),
-            yaw: -.pi / 2,
+            yaw: -Float.pi / 2,
             emissive: 1.05,
             name: "sobeArchBannerWest"))
         holder.addChild(makeSignFace(
             textureName: "miami-sign-sobe-arch",
             width: 12.4, height: 3.1,
             at: SIMD3<Float>(lx + 0.74, 9.6, lz),
-            yaw: .pi / 2,
+            yaw: Float.pi / 2,
             emissive: 1.05,
             name: "sobeArchBannerEast"))
         holder.addChild(bank.entity(
@@ -358,8 +358,8 @@ enum MiamiLandmarks {
         let bx: Float = -140
         let bz: Float = 348
         guard contains(origin: origin, x: bx, z: bz) else { return }
-        let lx = bx - origin.x
-        let lz = bz - origin.z
+        let lx: Float = bx - origin.x
+        let lz: Float = bz - origin.z
 
         var steel = PhysicallyBasedMaterial()
         steel.baseColor = .init(tint: UIColor(white: 0.78, alpha: 1))
@@ -367,13 +367,14 @@ enum MiamiLandmarks {
         steel.metallic = .init(floatLiteral: 0.88)
 
         for side: Float in [-1, 1] {
-            let px = lx + side * 8.6
+            let px: Float = lx + side * 8.6
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(0.65, 8.6, 0.65)),
                 material: steel,
                 at: SIMD3<Float>(px, 4.3, lz),
                 name: "brickellArchPost"))
-            registerBox(holder: holder, worldCentre: SIMD2<Float>(bx + side * 8.6, bz), width: 0.8, depth: 0.8)
+            let postCentreX: Float = bx + side * 8.6
+            registerBox(holder: holder, worldCentre: SIMD2<Float>(postCentreX, bz), width: 0.8, depth: 0.8)
         }
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(18.0, 2.7, 0.32)),
@@ -385,7 +386,7 @@ enum MiamiLandmarks {
             textureName: "miami-sign-brickell",
             width: 7.4, height: 2.75,
             at: SIMD3<Float>(lx, 7.8, lz - 0.20),
-            yaw: .pi,
+            yaw: Float.pi,
             emissive: 0.85,
             name: "brickellGatewayNorth"))
         holder.addChild(makeSignFace(
@@ -407,8 +408,8 @@ enum MiamiLandmarks {
         let sx: Float = 192
         let sz: Float = 125
         guard contains(origin: origin, x: sx, z: sz) else { return }
-        let lx = sx - origin.x
-        let lz = sz - origin.z
+        let lx: Float = sx - origin.x
+        let lz: Float = sz - origin.z
 
         var stageFloor = PhysicallyBasedMaterial()
         stageFloor.baseColor = .init(tint: UIColor(white: 0.14, alpha: 1))
@@ -423,7 +424,7 @@ enum MiamiLandmarks {
             material: stageFloor,
             at: SIMD3<Float>(lx, 0.7, lz),
             name: "bayfrontStageDeck"))
-        registerBox(holder: holder, worldCentre: SIMD2<Float>(sx, sz), width: 14, depth: 24)
+        registerBox(holder: holder, worldCentre: SIMD2<Float>(sx, sz), width: Float(14), depth: Float(24))
 
         for dz: Float in [-11.2, 11.2] {
             holder.addChild(bank.entity(
@@ -452,7 +453,7 @@ enum MiamiLandmarks {
             textureName: "miami-sign-bayfront-stage",
             width: 17.6, height: 6.2,
             at: SIMD3<Float>(lx + 5.36, 4.7, lz),
-            yaw: -.pi / 2,
+            yaw: -Float.pi / 2,
             emissive: 1.15,
             name: "bayfrontStageLED"))
         holder.addChild(bank.entity(
@@ -470,9 +471,10 @@ enum MiamiLandmarks {
         bank: CityMeshBank
     ) {
         let bladeX: Float = 2074
-        guard bladeX >= origin.x && bladeX < origin.x + CityMap.chunkSize else { return }
-        let lx = bladeX - origin.x
-        let bladeTextures = [
+        let bladeMaxX: Float = origin.x + CityMap.chunkSize
+        guard bladeX >= origin.x && bladeX < bladeMaxX else { return }
+        let lx: Float = bladeX - origin.x
+        let bladeTextures: [String] = [
             "miami-deco-velvet-palms",
             "miami-deco-solana",
             "miami-deco-flamingo",
@@ -485,17 +487,18 @@ enum MiamiLandmarks {
             UIColor(red: 0.56, green: 0.84, blue: 0.98, alpha: 1)
         ]
 
-        var z = max(-1080, floor(origin.z / 36) * 36)
-        let maxZ = min(840, origin.z + CityMap.chunkSize)
+        var z: Float = max(-1080, floor(origin.z / 36) * 36)
+        let maxZ: Float = min(840, origin.z + CityMap.chunkSize)
         while z < maxZ {
-            let inCross = CityMap.eastWestRoads.contains {
-                bladeX >= $0.minX - 10 && bladeX <= $0.maxX + 10
-                    && z >= $0.minZ - 10 && z <= $0.maxZ + 10
+            let inCross: Bool = CityMap.eastWestRoads.contains { (road) -> Bool in
+                let inRoadX: Bool = bladeX >= road.minX - 10 && bladeX <= road.maxX + 10
+                let inRoadZ: Bool = z >= road.minZ - 10 && z <= road.maxZ + 10
+                return inRoadX && inRoadZ
             }
             if !inCross && z >= origin.z {
-                let idx = abs(Int(z / 36))
-                let lz = z - origin.z
-                let texName = bladeTextures[idx % bladeTextures.count]
+                let idx: Int = abs(Int(z / 36))
+                let lz: Float = z - origin.z
+                let texName: String = bladeTextures[idx % bladeTextures.count]
                 var decoMat = bank.facadePastel
                 decoMat.baseColor = .init(tint: pastelTints[idx % pastelTints.count])
                 // Vertical Art Deco hotel blade cabinet projecting out toward Ocean Drive
@@ -516,7 +519,7 @@ enum MiamiLandmarks {
                     textureName: texName,
                     width: 2.34, height: 8.5,
                     at: SIMD3<Float>(lx + 0.8, 6.6, lz - 0.24),
-                    yaw: .pi,
+                    yaw: Float.pi,
                     emissive: 1.15,
                     name: "oceanDriveBladeFaceN"))
                 // Sidewalk pastel Art Deco canopy awning
@@ -538,20 +541,22 @@ enum MiamiLandmarks {
         bank: CityMeshBank
     ) {
         let brickellX: Float = -140
-        guard brickellX >= origin.x - 14 && brickellX < origin.x + CityMap.chunkSize + 14,
-              origin.z + CityMap.chunkSize > 350 else { return }
-        var z = max(360, floor(origin.z / 44) * 44)
-        let maxZ = min(1140, origin.z + CityMap.chunkSize)
+        let brickellMaxX: Float = origin.x + CityMap.chunkSize + 14
+        let brickellMaxZ: Float = origin.z + CityMap.chunkSize
+        guard brickellX >= origin.x - 14 && brickellX < brickellMaxX,
+              brickellMaxZ > 350 else { return }
+        var z: Float = max(360, floor(origin.z / 44) * 44)
+        let maxZ: Float = min(1140, origin.z + CityMap.chunkSize)
         while z < maxZ {
-            let inEW = CityMap.eastWestRoads.contains {
-                z >= $0.minZ - 12 && z <= $0.maxZ + 12
+            let inEW: Bool = CityMap.eastWestRoads.contains { (road) -> Bool in
+                return z >= road.minZ - 12 && z <= road.maxZ + 12
             }
             if !inEW && z >= origin.z {
                 for side: Float in [-1, 1] {
-                    let tx = brickellX + side * 11.2
+                    let tx: Float = brickellX + side * 11.2
                     if contains(origin: origin, x: tx, z: z) {
-                        let lx = tx - origin.x
-                        let lz = z - origin.z
+                        let lx: Float = tx - origin.x
+                        let lz: Float = z - origin.z
                         holder.addChild(bank.entity(
                             mesh: bank.box(SIMD3<Float>(0.32, 7.4, 0.32)),
                             material: bank.facadeCool,
@@ -576,9 +581,11 @@ enum MiamiLandmarks {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        guard origin.x + CityMap.chunkSize > -800 && origin.x < -580
-                && origin.z + CityMap.chunkSize > -680 && origin.z < -485 else { return }
-        let muralTexs = [
+        let wynwoodMaxX: Float = origin.x + CityMap.chunkSize
+        let wynwoodMaxZ: Float = origin.z + CityMap.chunkSize
+        guard wynwoodMaxX > -800 && origin.x < -580
+                && wynwoodMaxZ > -680 && origin.z < -485 else { return }
+        let muralTexs: [String] = [
             "miami-mural-wynwood-1",
             "miami-mural-wynwood-2",
             "miami-mural-wynwood-3"
@@ -597,9 +604,9 @@ enum MiamiLandmarks {
         ]
         for panel in panels {
             guard contains(origin: origin, x: panel.x, z: panel.z) else { continue }
-            let lx = panel.x - origin.x
-            let lz = panel.z - origin.z
-            let tex = muralTexs[panel.idx % muralTexs.count]
+            let lx: Float = panel.x - origin.x
+            let lz: Float = panel.z - origin.z
+            let tex: String = muralTexs[panel.idx % muralTexs.count]
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(panel.w, 6.2, panel.d)),
                 material: wallBase,
@@ -614,22 +621,22 @@ enum MiamiLandmarks {
                 holder.addChild(makeSignFace(
                     textureName: tex, width: panel.w - 0.4, height: 6.0,
                     at: SIMD3<Float>(lx, 3.1, lz - panel.d * 0.5 - 0.04),
-                    yaw: .pi, emissive: 0.38, name: "wynwoodMuralFaceN"))
+                    yaw: Float.pi, emissive: 0.38, name: "wynwoodMuralFaceN"))
             } else {
                 // North-south wall: mount crisp street-art mural on east & west faces
                 holder.addChild(makeSignFace(
                     textureName: tex, width: panel.d - 0.4, height: 6.0,
                     at: SIMD3<Float>(lx - panel.w * 0.5 - 0.04, 3.1, lz),
-                    yaw: -.pi / 2, emissive: 0.38, name: "wynwoodMuralFaceW"))
+                    yaw: -Float.pi / 2, emissive: 0.38, name: "wynwoodMuralFaceW"))
                 holder.addChild(makeSignFace(
                     textureName: tex, width: panel.d - 0.4, height: 6.0,
                     at: SIMD3<Float>(lx + panel.w * 0.5 + 0.04, 3.1, lz),
-                    yaw: .pi / 2, emissive: 0.38, name: "wynwoodMuralFaceE"))
+                    yaw: Float.pi / 2, emissive: 0.38, name: "wynwoodMuralFaceE"))
             }
             registerBox(
                 holder: holder,
                 worldCentre: SIMD2<Float>(panel.x, panel.z),
-                width: max(1.0, panel.w), depth: max(1.0, panel.d))
+                width: max(Float(1.0), panel.w), depth: max(Float(1.0), panel.d))
         }
     }
 
@@ -654,7 +661,7 @@ enum MiamiLandmarks {
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(pier.w, 0.32, pier.d)),
                 material: bank.plazaStone,
-                at: SIMD3<Float>(pier.x - origin.x, 0.16, pier.z - origin.z),
+                at: SIMD3<Float>(pier.x - origin.x, Float(0.16), pier.z - origin.z),
                 name: "islandYachtPier"))
         }
     }
@@ -662,8 +669,12 @@ enum MiamiLandmarks {
     // MARK: - Helpers
 
     private static func contains(origin: SIMD3<Float>, x: Float, z: Float) -> Bool {
-        x >= origin.x && x < origin.x + CityMap.chunkSize
-            && z >= origin.z && z < origin.z + CityMap.chunkSize
+        let chunk: Float = CityMap.chunkSize
+        let maxX: Float = origin.x + chunk
+        let maxZ: Float = origin.z + chunk
+        let inX: Bool = x >= origin.x && x < maxX
+        let inZ: Bool = z >= origin.z && z < maxZ
+        return inX && inZ
     }
 
     private static func registerBox(
@@ -672,12 +683,13 @@ enum MiamiLandmarks {
         width: Float,
         depth: Float
     ) {
-        CityColliderRegistry.add(
-            owner: holder.name,
-            collider: .box(
-                minX: worldCentre.x - width * 0.5,
-                maxX: worldCentre.x + width * 0.5,
-                minZ: worldCentre.y - depth * 0.5,
-                maxZ: worldCentre.y + depth * 0.5))
+        let halfWidth: Float = width * 0.5
+        let halfDepth: Float = depth * 0.5
+        let minX: Float = worldCentre.x - halfWidth
+        let maxX: Float = worldCentre.x + halfWidth
+        let minZ: Float = worldCentre.y - halfDepth
+        let maxZ: Float = worldCentre.y + halfDepth
+        let collider: Collider = .box(minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ)
+        CityColliderRegistry.add(owner: holder.name, collider: collider)
     }
 }
