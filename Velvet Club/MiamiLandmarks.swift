@@ -3,17 +3,17 @@
 //  Velvet City
 //
 //  District-specific real-Miami architectural dressing streamed
-//  per 160 m chunk:
-//    - MacArthur Causeway I-395 overhead green highway gantries
-//      and coastal causeway streetlamps across Biscayne Bay
-//    - South Beach Art Deco Welcome Arch & Ocean Drive neon hotel
-//      blade signs facing Lummus Park and the Atlantic Ocean
-//    - Bayfront Park Waterfront Amphitheater Stage
-//    - Brickell Avenue palm medians & illuminated tower podiums
-//    - Wynwood Walls vibrant street-art mural gallery panels
+//  per 160 m chunk with crisp readable PNG textures (Velvet Club/MiamiSigns/):
+//    - MacArthur Causeway I-395 & Venetian Causeway overhead highway gantries
+//      with real Florida Interstate I-395 shields and directional signs
+//    - South Beach Art Deco Welcome Arch ("WELCOME TO SOUTH BEACH · MIAMI")
+//    - Ocean Drive vertical neon hotel blade signs (VELVET, SOLANA, FLAMINGO, OCEAN)
+//    - Bayfront Park Waterfront Amphitheater Stage with illuminated concert marquee
+//    - Brickell Financial District gateway monument & avenue boulevard lighting
+//    - Wynwood Walls vibrant multi-layer street-art murals
 //    - Star & Watson Island private bayfront yacht piers
 //
-//  Every mesh uses shared CityMeshBank resources and zero force
+//  Every texture and plane mesh is cached once on @MainActor with zero force
 //  unwraps so streaming stays smooth at 60 FPS on iPhone.
 //
 
@@ -25,6 +25,9 @@ import simd
 @MainActor
 enum MiamiLandmarks {
 
+    private static var materialCache: [String: PhysicallyBasedMaterial] = [:]
+    private static var planeCache: [String: MeshResource] = [:]
+
     static func buildChunk(
         holder: Entity,
         origin: SIMD3<Float>,
@@ -34,12 +37,78 @@ enum MiamiLandmarks {
         addCausewayGantriesAndLamps(to: holder, origin: origin, bank: bank, full: full)
         addSouthBeachWelcomeArch(to: holder, origin: origin, bank: bank)
         addBayfrontAmphitheater(to: holder, origin: origin, bank: bank)
+        addBrickellGateway(to: holder, origin: origin, bank: bank)
         if full {
             addOceanDriveDecoStrip(to: holder, origin: origin, bank: bank)
             addBrickellBoulevardDressing(to: holder, origin: origin, bank: bank)
             addWynwoodMurals(to: holder, origin: origin, bank: bank)
             addIslandPiers(to: holder, origin: origin, bank: bank)
         }
+    }
+
+    // MARK: - Cached Textured Sign Planes
+
+    private static func signPlane(width: Float, height: Float) -> MeshResource {
+        let key = String(format: "%.2f_%.2f", width, height)
+        if let cached = planeCache[key] { return cached }
+        let mesh = MeshResource.generatePlane(width: width, height: height, cornerRadius: 0)
+        planeCache[key] = mesh
+        return mesh
+    }
+
+    private static func signMaterial(
+        named name: String,
+        emissive: Float = 0.72,
+        fallbackColor: UIColor = UIColor(red: 0.04, green: 0.42, blue: 0.22, alpha: 1)
+    ) -> PhysicallyBasedMaterial {
+        let cacheKey = "\(name)_\(Int(emissive * 100))"
+        if let cached = materialCache[cacheKey] { return cached }
+
+        var mat = PhysicallyBasedMaterial()
+        mat.roughness = .init(floatLiteral: 0.28)
+        mat.metallic = .init(floatLiteral: 0.04)
+
+        let url = VelvetPackStore.textureURL(named: name)
+            ?? Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "MiamiSigns")
+            ?? Bundle.main.url(forResource: name, withExtension: "png")
+
+        if let url,
+           let tex = try? TextureResource.load(
+               contentsOf: url,
+               withName: name,
+               options: .init(semantic: .color)) {
+            let mt = PhysicallyBasedMaterial.Texture(tex)
+            mat.baseColor = .init(tint: .white, texture: mt)
+            mat.emissiveColor = .init(color: .white, texture: mt)
+            mat.emissiveIntensity = emissive
+        } else {
+            mat.baseColor = .init(tint: fallbackColor)
+            mat.emissiveColor = .init(color: fallbackColor)
+            mat.emissiveIntensity = emissive * 0.6
+        }
+        materialCache[cacheKey] = mat
+        return mat
+    }
+
+    /// Mounts a vertical readable sign face plane facing the given yaw
+    /// (yaw 0 faces +Z south, .pi faces -Z north, -.pi/2 faces -X west for eastbound drivers,
+    ///  +.pi/2 faces +X east for westbound drivers).
+    private static func makeSignFace(
+        textureName: String,
+        width: Float,
+        height: Float,
+        at position: SIMD3<Float>,
+        yaw: Float,
+        emissive: Float = 0.78,
+        name: String = "miamiSignFace"
+    ) -> ModelEntity {
+        let entity = ModelEntity(
+            mesh: signPlane(width: width, height: height),
+            materials: [signMaterial(named: textureName, emissive: emissive)])
+        entity.name = name
+        entity.position = position
+        entity.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+        return entity
     }
 
     // MARK: - MacArthur I-395 & Venetian Causeway Gantries + Lamps
@@ -55,70 +124,53 @@ enum MiamiLandmarks {
         let minZ = origin.z
         let maxZ = origin.z + CityMap.chunkSize
 
+        var steel = PhysicallyBasedMaterial()
+        steel.baseColor = .init(tint: UIColor(white: 0.74, alpha: 1))
+        steel.roughness = .init(floatLiteral: 0.36)
+        steel.metallic = .init(floatLiteral: 0.86)
+
+        var backing = PhysicallyBasedMaterial()
+        backing.baseColor = .init(tint: UIColor(white: 0.22, alpha: 1))
+        backing.roughness = .init(floatLiteral: 0.55)
+        backing.metallic = .init(floatLiteral: 0.72)
+
         // Overhead Florida I-395 green truss gantries spanning MacArthur Causeway (z = 10.5)
-        let gantryXs: [Float] = [252, 760, 1240, 1446]
+        // Each gantry carries readable Eastbound (-X face) and Westbound (+X face) signs.
+        let i395Gantries: [(x: Float, eastTex: String, westTex: String)] = [
+            (252,  "miami-sign-i395-east",    "miami-sign-i395-west"),
+            (760,  "miami-sign-i395-islands", "miami-sign-i395-west"),
+            (1240, "miami-sign-i395-sobe",    "miami-sign-i395-islands"),
+            (1446, "miami-sign-i395-sobe",    "miami-sign-i395-west")
+        ]
         let roadZ: Float = CityMap.boulevard.centreZ
-        if roadZ >= minZ - 12 && roadZ <= maxZ + 12 {
-            var greenSign = PhysicallyBasedMaterial()
-            greenSign.baseColor = .init(tint: UIColor(red: 0.04, green: 0.42, blue: 0.22, alpha: 1))
-            greenSign.roughness = .init(floatLiteral: 0.35)
-            greenSign.metallic = .init(floatLiteral: 0.05)
-            greenSign.emissiveColor = .init(color: UIColor(red: 0.06, green: 0.55, blue: 0.30, alpha: 1))
-            greenSign.emissiveIntensity = 0.65
-
-            var steel = PhysicallyBasedMaterial()
-            steel.baseColor = .init(tint: UIColor(white: 0.72, alpha: 1))
-            steel.roughness = .init(floatLiteral: 0.38)
-            steel.metallic = .init(floatLiteral: 0.85)
-
-            for gx in gantryXs {
-                guard contains(origin: origin, x: gx, z: roadZ) else { continue }
-                let lx = gx - origin.x
-                let lz = roadZ - origin.z
-                // Twin steel portal columns outside both curbs (span 17.6 m clear of all 4 lanes)
-                for side: Float in [-1, 1] {
-                    let colZ = lz + side * 8.8
-                    holder.addChild(bank.entity(
-                        mesh: bank.box(SIMD3<Float>(0.55, 8.2, 0.55)),
-                        material: steel,
-                        at: SIMD3<Float>(lx, 4.1, colZ),
-                        name: "i395GantryPost"))
-                    registerBox(
-                        holder: holder,
-                        worldCentre: SIMD2<Float>(gx, roadZ + side * 8.8),
-                        width: 0.7, depth: 0.7)
-                }
-                // Overhead horizontal truss beam
-                holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(0.48, 0.62, 18.2)),
-                    material: steel,
-                    at: SIMD3<Float>(lx, 7.8, lz),
-                    name: "i395GantryTruss"))
-                // Two highway green directional boards (Eastbound & Westbound faces)
-                for offsetZ: Float in [-3.4, 3.4] {
-                    holder.addChild(bank.entity(
-                        mesh: bank.box(SIMD3<Float>(0.24, 2.2, 5.8)),
-                        material: greenSign,
-                        at: SIMD3<Float>(lx, 7.6, lz + offsetZ),
-                        name: "i395SignBoard"))
-                    // Crisp reflective white border bar
-                    holder.addChild(bank.entity(
-                        mesh: bank.box(SIMD3<Float>(0.28, 0.12, 5.6)),
-                        material: bank.lanePaint,
-                        at: SIMD3<Float>(lx, 8.6, lz + offsetZ),
-                        name: "i395SignTrim"))
-                    holder.addChild(bank.entity(
-                        mesh: bank.box(SIMD3<Float>(0.28, 0.12, 5.6)),
-                        material: bank.lanePaint,
-                        at: SIMD3<Float>(lx, 6.6, lz + offsetZ),
-                        name: "i395SignTrim"))
-                }
+        if roadZ >= minZ - 14 && roadZ <= maxZ + 14 {
+            for g in i395Gantries {
+                guard contains(origin: origin, x: g.x, z: roadZ) else { continue }
+                buildOverheadGantry(
+                    to: holder, origin: origin, bank: bank,
+                    worldX: g.x, roadZ: roadZ,
+                    eastTexture: g.eastTex, westTexture: g.westTex,
+                    steel: steel, backing: backing)
             }
         }
 
-        // Causeway coastal streetlamps along both MacArthur I-395 (z=10.5) & Venetian (z=-454)
+        // Venetian Causeway overhead coastal gantries (z = -454)
+        let venetianZ: Float = -454.0
+        if venetianZ >= minZ - 14 && venetianZ <= maxZ + 14 {
+            for vx: Float in [264, 1436] {
+                guard contains(origin: origin, x: vx, z: venetianZ) else { continue }
+                buildOverheadGantry(
+                    to: holder, origin: origin, bank: bank,
+                    worldX: vx, roadZ: venetianZ,
+                    eastTexture: "miami-sign-venetian",
+                    westTexture: "miami-sign-i395-west",
+                    steel: steel, backing: backing)
+            }
+        }
+
+        // Causeway coastal streetlamps along both MacArthur I-395 & Venetian Causeway
         guard full else { return }
-        let causewayZs: [Float] = [CityMap.boulevard.centreZ, -454.0]
+        let causewayZs: [Float] = [CityMap.boulevard.centreZ, venetianZ]
         var poleMat = PhysicallyBasedMaterial()
         poleMat.baseColor = .init(tint: UIColor(white: 0.84, alpha: 1))
         poleMat.roughness = .init(floatLiteral: 0.34)
@@ -157,6 +209,70 @@ enum MiamiLandmarks {
         }
     }
 
+    private static func buildOverheadGantry(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank,
+        worldX: Float,
+        roadZ: Float,
+        eastTexture: String,
+        westTexture: String,
+        steel: PhysicallyBasedMaterial,
+        backing: PhysicallyBasedMaterial
+    ) {
+        let lx = worldX - origin.x
+        let lz = roadZ - origin.z
+        // Twin steel portal columns outside both curbs (span 17.6 m clear of all 4 lanes)
+        for side: Float in [-1, 1] {
+            let colZ = lz + side * 8.8
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(0.55, 8.4, 0.55)),
+                material: steel,
+                at: SIMD3<Float>(lx, 4.2, colZ),
+                name: "i395GantryPost"))
+            registerBox(
+                holder: holder,
+                worldCentre: SIMD2<Float>(worldX, roadZ + side * 8.8),
+                width: 0.7, depth: 0.7)
+        }
+        // Overhead steel truss beam
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(0.48, 0.62, 18.2)),
+            material: steel,
+            at: SIMD3<Float>(lx, 8.0, lz),
+            name: "i395GantryTruss"))
+
+        // Eastbound overhead sign board (over eastbound lane z = roadZ + 2.6, facing -X)
+        let eastZ = lz + 2.6
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(0.22, 2.55, 6.8)),
+            material: backing,
+            at: SIMD3<Float>(lx, 7.6, eastZ),
+            name: "i395SignBackingEast"))
+        holder.addChild(makeSignFace(
+            textureName: eastTexture,
+            width: 6.72, height: 2.52,
+            at: SIMD3<Float>(lx - 0.14, 7.6, eastZ),
+            yaw: -.pi / 2,
+            emissive: 0.75,
+            name: "i395SignFaceEast"))
+
+        // Westbound overhead sign board (over westbound lane z = roadZ - 2.6, facing +X)
+        let westZ = lz - 2.6
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(0.22, 2.55, 6.8)),
+            material: backing,
+            at: SIMD3<Float>(lx, 7.6, westZ),
+            name: "i395SignBackingWest"))
+        holder.addChild(makeSignFace(
+            textureName: westTexture,
+            width: 6.72, height: 2.52,
+            at: SIMD3<Float>(lx + 0.14, 7.6, westZ),
+            yaw: .pi / 2,
+            emissive: 0.75,
+            name: "i395SignFaceWest"))
+    }
+
     // MARK: - South Beach Art Deco Welcome Arch (5th St Gateway)
 
     private static func addSouthBeachWelcomeArch(
@@ -175,18 +291,17 @@ enum MiamiLandmarks {
         var decoMint = bank.facadePastel
         decoMint.baseColor = .init(tint: UIColor(red: 0.52, green: 0.92, blue: 0.84, alpha: 1))
 
-        // Stepped Art Deco twin pylons flanking 5th St gateway into South Beach
         for side: Float in [-1, 1] {
             let pz = lz + side * 9.6
             holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(1.6, 10.2, 1.8)),
+                mesh: bank.box(SIMD3<Float>(1.6, 10.4, 1.8)),
                 material: decoCoral,
-                at: SIMD3<Float>(lx, 5.1, pz),
+                at: SIMD3<Float>(lx, 5.2, pz),
                 name: "sobeArchPylon"))
             holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(1.1, 12.2, 1.1)),
+                mesh: bank.box(SIMD3<Float>(1.1, 12.6, 1.1)),
                 material: decoMint,
-                at: SIMD3<Float>(lx, 6.1, pz),
+                at: SIMD3<Float>(lx, 6.3, pz),
                 name: "sobeArchSpire"))
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(1.72, 8.8, 0.24)),
@@ -198,22 +313,86 @@ enum MiamiLandmarks {
                 worldCentre: SIMD2<Float>(ax, az + side * 9.6),
                 width: 1.8, depth: 2.0)
         }
-        // Overhead Art Deco span with pink & cyan neon bars
+        // Overhead Art Deco span with crisp double-sided WELCOME TO SOUTH BEACH banner
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(1.4, 1.8, 20.8)),
+            mesh: bank.box(SIMD3<Float>(1.4, 3.2, 20.8)),
             material: decoCoral,
             at: SIMD3<Float>(lx, 9.6, lz),
             name: "sobeArchBeam"))
+        holder.addChild(makeSignFace(
+            textureName: "miami-sign-sobe-arch",
+            width: 12.4, height: 3.1,
+            at: SIMD3<Float>(lx - 0.74, 9.6, lz),
+            yaw: -.pi / 2,
+            emissive: 1.05,
+            name: "sobeArchBannerWest"))
+        holder.addChild(makeSignFace(
+            textureName: "miami-sign-sobe-arch",
+            width: 12.4, height: 3.1,
+            at: SIMD3<Float>(lx + 0.74, 9.6, lz),
+            yaw: .pi / 2,
+            emissive: 1.05,
+            name: "sobeArchBannerEast"))
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(1.55, 0.34, 19.6)),
+            mesh: bank.box(SIMD3<Float>(1.58, 0.32, 19.8)),
             material: bank.neonPink,
-            at: SIMD3<Float>(lx, 10.65, lz),
+            at: SIMD3<Float>(lx, 11.35, lz),
             name: "districtSign"))
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(1.55, 0.28, 19.6)),
+            mesh: bank.box(SIMD3<Float>(1.58, 0.28, 19.8)),
             material: bank.neonCyan,
-            at: SIMD3<Float>(lx, 8.65, lz),
+            at: SIMD3<Float>(lx, 7.9, lz),
             name: "districtSign"))
+    }
+
+    // MARK: - Brickell Financial District Gateway Monument
+
+    private static func addBrickellGateway(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank
+    ) {
+        // Right south of the Brickell Ave Miami River bridge (x = -140, z = 348)
+        let bx: Float = -140
+        let bz: Float = 348
+        guard contains(origin: origin, x: bx, z: bz) else { return }
+        let lx = bx - origin.x
+        let lz = bz - origin.z
+
+        var steel = PhysicallyBasedMaterial()
+        steel.baseColor = .init(tint: UIColor(white: 0.78, alpha: 1))
+        steel.roughness = .init(floatLiteral: 0.30)
+        steel.metallic = .init(floatLiteral: 0.88)
+
+        for side: Float in [-1, 1] {
+            let px = lx + side * 8.6
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(0.65, 8.6, 0.65)),
+                material: steel,
+                at: SIMD3<Float>(px, 4.3, lz),
+                name: "brickellArchPost"))
+            registerBox(holder: holder, worldCentre: SIMD2<Float>(bx + side * 8.6, bz), width: 0.8, depth: 0.8)
+        }
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(18.0, 2.7, 0.32)),
+            material: steel,
+            at: SIMD3<Float>(lx, 7.8, lz),
+            name: "brickellArchBeam"))
+        // Readable facing North (-Z, oncoming from Downtown) and South (+Z)
+        holder.addChild(makeSignFace(
+            textureName: "miami-sign-brickell",
+            width: 7.4, height: 2.75,
+            at: SIMD3<Float>(lx, 7.8, lz - 0.20),
+            yaw: .pi,
+            emissive: 0.85,
+            name: "brickellGatewayNorth"))
+        holder.addChild(makeSignFace(
+            textureName: "miami-sign-brickell",
+            width: 7.4, height: 2.75,
+            at: SIMD3<Float>(lx, 7.8, lz + 0.20),
+            yaw: 0,
+            emissive: 0.85,
+            name: "brickellGatewaySouth"))
     }
 
     // MARK: - Bayfront Park Waterfront Amphitheater Stage
@@ -237,7 +416,6 @@ enum MiamiLandmarks {
         sailWhite.baseColor = .init(tint: UIColor(red: 0.96, green: 0.97, blue: 0.99, alpha: 1))
         sailWhite.roughness = .init(floatLiteral: 0.42)
 
-        // Elevated amphitheater stage deck facing west toward Bayfront Park lawn
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(14, 1.4, 24)),
             material: stageFloor,
@@ -245,7 +423,6 @@ enum MiamiLandmarks {
             name: "bayfrontStageDeck"))
         registerBox(holder: holder, worldCentre: SIMD2<Float>(sx, sz), width: 14, depth: 24)
 
-        // Iconic white architectural tension-canopy roof & twin columns
         for dz: Float in [-11.2, 11.2] {
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(1.1, 10.5, 1.1)),
@@ -263,12 +440,19 @@ enum MiamiLandmarks {
             material: sailWhite,
             at: SIMD3<Float>(lx, 10.4, lz),
             name: "bayfrontStageCanopy"))
-        // Vibrant concert LED backdrop wall & light truss
+        // Illuminated BAYFRONT PARK AMPHITHEATER LED concert backdrop facing west toward lawn
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(0.4, 6.2, 18.0)),
-            material: bank.neonPurple,
-            at: SIMD3<Float>(lx + 5.8, 4.6, lz),
-            name: "districtSign"))
+            mesh: bank.box(SIMD3<Float>(0.36, 6.4, 18.2)),
+            material: stageFloor,
+            at: SIMD3<Float>(lx + 5.6, 4.7, lz),
+            name: "bayfrontStageBack"))
+        holder.addChild(makeSignFace(
+            textureName: "miami-sign-bayfront-stage",
+            width: 17.6, height: 6.2,
+            at: SIMD3<Float>(lx + 5.36, 4.7, lz),
+            yaw: -.pi / 2,
+            emissive: 1.15,
+            name: "bayfrontStageLED"))
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(0.5, 0.35, 22.0)),
             material: bank.neonCyan,
@@ -283,23 +467,25 @@ enum MiamiLandmarks {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        // West frontage of Ocean Drive (x = 2076) overlooking Lummus Park & Atlantic Ocean
         let bladeX: Float = 2074
         guard bladeX >= origin.x && bladeX < origin.x + CityMap.chunkSize else { return }
         let lx = bladeX - origin.x
-        let neonMats = [bank.neonPink, bank.neonCyan, bank.neonGold, bank.neonPurple]
+        let bladeTextures = [
+            "miami-deco-velvet-palms",
+            "miami-deco-solana",
+            "miami-deco-flamingo",
+            "miami-deco-ocean"
+        ]
         let pastelTints: [UIColor] = [
             UIColor(red: 0.99, green: 0.60, blue: 0.68, alpha: 1),
             UIColor(red: 0.54, green: 0.92, blue: 0.82, alpha: 1),
             UIColor(red: 0.99, green: 0.88, blue: 0.52, alpha: 1),
-            UIColor(red: 0.56, green: 0.84, blue: 0.98, alpha: 1),
-            UIColor(red: 0.80, green: 0.68, blue: 0.98, alpha: 1)
+            UIColor(red: 0.56, green: 0.84, blue: 0.98, alpha: 1)
         ]
 
         var z = max(-1080, floor(origin.z / 36) * 36)
         let maxZ = min(840, origin.z + CityMap.chunkSize)
         while z < maxZ {
-            // Skip east-west road intersections
             let inCross = CityMap.eastWestRoads.contains {
                 bladeX >= $0.minX - 10 && bladeX <= $0.maxX + 10
                     && z >= $0.minZ - 10 && z <= $0.maxZ + 10
@@ -307,20 +493,31 @@ enum MiamiLandmarks {
             if !inCross && z >= origin.z {
                 let idx = abs(Int(z / 36))
                 let lz = z - origin.z
+                let texName = bladeTextures[idx % bladeTextures.count]
                 var decoMat = bank.facadePastel
                 decoMat.baseColor = .init(tint: pastelTints[idx % pastelTints.count])
-                // Vertical Art Deco hotel blade tower & neon strip
+                // Vertical Art Deco hotel blade cabinet projecting out toward Ocean Drive
                 holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(1.4, 9.5, 0.45)),
+                    mesh: bank.box(SIMD3<Float>(2.4, 8.8, 0.42)),
                     material: decoMat,
-                    at: SIMD3<Float>(lx, 6.4, lz),
+                    at: SIMD3<Float>(lx + 0.8, 6.6, lz),
                     name: "oceanDriveDecoBlade"))
-                holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(1.52, 7.6, 0.22)),
-                    material: neonMats[idx % neonMats.count],
-                    at: SIMD3<Float>(lx + 0.2, 6.4, lz),
-                    name: "districtSign"))
-                // Sidewalk canopy awning
+                // Readable neon hotel faces visible both northbound (+Z) and southbound (-Z) down Ocean Drive
+                holder.addChild(makeSignFace(
+                    textureName: texName,
+                    width: 2.34, height: 8.5,
+                    at: SIMD3<Float>(lx + 0.8, 6.6, lz + 0.24),
+                    yaw: 0,
+                    emissive: 1.15,
+                    name: "oceanDriveBladeFaceS"))
+                holder.addChild(makeSignFace(
+                    textureName: texName,
+                    width: 2.34, height: 8.5,
+                    at: SIMD3<Float>(lx + 0.8, 6.6, lz - 0.24),
+                    yaw: .pi,
+                    emissive: 1.15,
+                    name: "oceanDriveBladeFaceN"))
+                // Sidewalk pastel Art Deco canopy awning
                 holder.addChild(bank.entity(
                     mesh: bank.box(SIMD3<Float>(3.2, 0.22, 10.5)),
                     material: decoMat,
@@ -338,7 +535,6 @@ enum MiamiLandmarks {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        // Brickell Ave (x = -140) south of the Miami River (z = 350..1140)
         let brickellX: Float = -140
         guard brickellX >= origin.x - 14 && brickellX < origin.x + CityMap.chunkSize + 14,
               origin.z + CityMap.chunkSize > 350 else { return }
@@ -354,7 +550,6 @@ enum MiamiLandmarks {
                     if contains(origin: origin, x: tx, z: z) {
                         let lx = tx - origin.x
                         let lz = z - origin.z
-                        // Sleek modern glass/cyan Brickell avenue accent bollard + lamp
                         holder.addChild(bank.entity(
                             mesh: bank.box(SIMD3<Float>(0.32, 7.4, 0.32)),
                             material: bank.facadeCool,
@@ -379,36 +574,56 @@ enum MiamiLandmarks {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        // Wynwood Walls plaza sits inside x = -800..-580, z = -680..-485
         guard origin.x + CityMap.chunkSize > -800 && origin.x < -580
                 && origin.z + CityMap.chunkSize > -680 && origin.z < -485 else { return }
-        let muralColors: [UIColor] = [
-            UIColor(red: 0.96, green: 0.16, blue: 0.56, alpha: 1),
-            UIColor(red: 0.12, green: 0.84, blue: 0.88, alpha: 1),
-            UIColor(red: 0.98, green: 0.74, blue: 0.12, alpha: 1),
-            UIColor(red: 0.56, green: 0.24, blue: 0.96, alpha: 1),
-            UIColor(red: 0.20, green: 0.88, blue: 0.48, alpha: 1)
+        let muralTexs = [
+            "miami-mural-wynwood-1",
+            "miami-mural-wynwood-2",
+            "miami-mural-wynwood-3"
         ]
+        var wallBase = PhysicallyBasedMaterial()
+        wallBase.baseColor = .init(tint: UIColor(white: 0.14, alpha: 1))
+        wallBase.roughness = .init(floatLiteral: 0.82)
+
         let panels: [(x: Float, z: Float, w: Float, d: Float, idx: Int)] = [
-            (-760, -640, 26, 0.7, 0),
-            (-710, -640, 26, 0.7, 1),
-            (-660, -640, 26, 0.7, 2),
-            (-620, -580, 0.7, 28, 3),
-            (-760, -540, 28, 0.7, 4),
-            (-680, -540, 28, 0.7, 0)
+            (-760, -640, 24, 0.7, 0),
+            (-710, -640, 24, 0.7, 1),
+            (-660, -640, 24, 0.7, 2),
+            (-620, -580, 0.7, 24, 0),
+            (-760, -540, 24, 0.7, 1),
+            (-680, -540, 24, 0.7, 2)
         ]
         for panel in panels {
             guard contains(origin: origin, x: panel.x, z: panel.z) else { continue }
-            var mat = PhysicallyBasedMaterial()
-            mat.baseColor = .init(tint: muralColors[panel.idx % muralColors.count])
-            mat.roughness = .init(floatLiteral: 0.55)
-            mat.emissiveColor = .init(color: muralColors[panel.idx % muralColors.count])
-            mat.emissiveIntensity = 0.25
+            let lx = panel.x - origin.x
+            let lz = panel.z - origin.z
+            let tex = muralTexs[panel.idx % muralTexs.count]
             holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(panel.w, 5.2, panel.d)),
-                material: mat,
-                at: SIMD3<Float>(panel.x - origin.x, 2.6, panel.z - origin.z),
+                mesh: bank.box(SIMD3<Float>(panel.w, 6.2, panel.d)),
+                material: wallBase,
+                at: SIMD3<Float>(lx, 3.1, lz),
                 name: "wynwoodMuralWall"))
+            if panel.w > panel.d {
+                // East-west wall: mount crisp street-art mural on both north & south faces
+                holder.addChild(makeSignFace(
+                    textureName: tex, width: panel.w - 0.4, height: 6.0,
+                    at: SIMD3<Float>(lx, 3.1, lz + panel.d * 0.5 + 0.04),
+                    yaw: 0, emissive: 0.38, name: "wynwoodMuralFaceS"))
+                holder.addChild(makeSignFace(
+                    textureName: tex, width: panel.w - 0.4, height: 6.0,
+                    at: SIMD3<Float>(lx, 3.1, lz - panel.d * 0.5 - 0.04),
+                    yaw: .pi, emissive: 0.38, name: "wynwoodMuralFaceN"))
+            } else {
+                // North-south wall: mount crisp street-art mural on east & west faces
+                holder.addChild(makeSignFace(
+                    textureName: tex, width: panel.d - 0.4, height: 6.0,
+                    at: SIMD3<Float>(lx - panel.w * 0.5 - 0.04, 3.1, lz),
+                    yaw: -.pi / 2, emissive: 0.38, name: "wynwoodMuralFaceW"))
+                holder.addChild(makeSignFace(
+                    textureName: tex, width: panel.d - 0.4, height: 6.0,
+                    at: SIMD3<Float>(lx + panel.w * 0.5 + 0.04, 3.1, lz),
+                    yaw: .pi / 2, emissive: 0.38, name: "wynwoodMuralFaceE"))
+            }
             registerBox(
                 holder: holder,
                 worldCentre: SIMD2<Float>(panel.x, panel.z),
@@ -424,11 +639,9 @@ enum MiamiLandmarks {
         bank: CityMeshBank
     ) {
         let piers: [(x: Float, z: Float, w: Float, d: Float)] = [
-            // Watson Island marina docks
             (460, 75, 22, 4.2),
             (460, -55, 22, 4.2),
             (740, 85, 22, 4.2),
-            // Star Island private bayfront docks
             (900, 70, 20, 3.8),
             (900, -70, 20, 3.8),
             (1220, 70, 20, 3.8),
