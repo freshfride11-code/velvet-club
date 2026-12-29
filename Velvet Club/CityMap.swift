@@ -121,6 +121,59 @@ struct CityNSRoad: Sendable {
     }
 }
 
+struct CityRoadPolyline: Sendable {
+    let name: String
+    let kind: String
+    let halfWidth: Float
+    let points: [SIMD2<Float>]
+    let bounds: CityRect
+
+    init(name: String, kind: String, halfWidth: Float, points: [SIMD2<Float>]) {
+        self.name = name
+        self.kind = kind
+        self.halfWidth = halfWidth
+        self.points = points
+        var minX: Float = .greatestFiniteMagnitude
+        var maxX: Float = -.greatestFiniteMagnitude
+        var minZ: Float = .greatestFiniteMagnitude
+        var maxZ: Float = -.greatestFiniteMagnitude
+        for p in points {
+            minX = min(minX, p.x)
+            maxX = max(maxX, p.x)
+            minZ = min(minZ, p.y)
+            maxZ = max(maxZ, p.y)
+        }
+        let pad = halfWidth + 4.5
+        if points.isEmpty {
+            self.bounds = CityRect(minX: 0, maxX: 0, minZ: 0, maxZ: 0)
+        } else {
+            self.bounds = CityRect(
+                minX: minX - pad, maxX: maxX + pad,
+                minZ: minZ - pad, maxZ: maxZ + pad)
+        }
+    }
+
+    /// Shortest horizontal distance from `(x, z)` to this polyline's centerline.
+    func distanceToCenterline(x: Float, z: Float) -> Float {
+        guard points.count >= 2 else { return .greatestFiniteMagnitude }
+        let q = SIMD2<Float>(x, z)
+        var bestSq: Float = .greatestFiniteMagnitude
+        for i in 0..<(points.count - 1) {
+            let a = points[i]
+            let b = points[i + 1]
+            let ab = b - a
+            let lenSq = simd_length_squared(ab)
+            let t: Float = lenSq > 1e-5
+                ? max(0, min(1, simd_dot(q - a, ab) / lenSq))
+                : 0
+            let proj = a + ab * t
+            let dSq = simd_distance_squared(q, proj)
+            if dSq < bestSq { bestSq = dSq }
+        }
+        return sqrt(bestSq)
+    }
+}
+
 struct CityLot: Sendable {
     let minX: Float
     let maxX: Float
@@ -288,6 +341,19 @@ enum CityMap {
     static let northSouthCentres: [Float] = northSouthRoads.map(\.x)
     static let northSouthHalfWidth: Float = 7.2
 
+    static let roadPolylines: [CityRoadPolyline] = (manifest.roadPolylines ?? []).compactMap { spec in
+        let pts = spec.points.compactMap { pair -> SIMD2<Float>? in
+            guard pair.count >= 2 else { return nil }
+            return SIMD2<Float>(pair[0], pair[1])
+        }
+        guard pts.count >= 2 else { return nil }
+        return CityRoadPolyline(
+            name: spec.name ?? "Miami Road",
+            kind: spec.kind ?? "arterial",
+            halfWidth: max(3.5, spec.halfWidth),
+            points: pts)
+    }
+
     static let skylineTowers: [MiamiWorldManifest.SkylineTowerSpec] =
         manifest.skylineTowers
 
@@ -388,6 +454,11 @@ enum CityMap {
             && abs(x - road.x) <= road.halfWidth {
             return true
         }
+        for poly in roadPolylines where poly.bounds.contains(x: x, z: z) {
+            if poly.distanceToCenterline(x: x, z: z) <= poly.halfWidth {
+                return true
+            }
+        }
         return false
     }
 
@@ -409,6 +480,11 @@ enum CityMap {
         for road in northSouthRoads {
             if z >= road.minZ && z <= road.maxZ
                 && abs(x - road.x) <= road.halfWidth + 3.6 {
+                return true
+            }
+        }
+        for poly in roadPolylines where poly.bounds.contains(x: x, z: z) {
+            if poly.distanceToCenterline(x: x, z: z) <= poly.halfWidth + 3.6 {
                 return true
             }
         }

@@ -83,6 +83,14 @@ struct MiamiWorldManifest: Decodable, Sendable {
         let title: String
     }
 
+    struct RoadPolylineSpec: Decodable, Sendable {
+        let name: String?
+        let kind: String?
+        let halfWidth: Float
+        /// Ordered [x, z] waypoints in local Miami metres.
+        let points: [[Float]]
+    }
+
     let schemaVersion: Int
     let city: String
     let source: String
@@ -91,6 +99,7 @@ struct MiamiWorldManifest: Decodable, Sendable {
     let bounds: Bounds
     let eastWestRoads: [RectSpec]
     let northSouthRoads: [NSRoadSpec]
+    let roadPolylines: [RoadPolylineSpec]?
     let waterRects: [RectSpec]
     let landAreas: [RectSpec]
     let parks: [RectSpec]
@@ -142,6 +151,7 @@ enum MiamiWorldLoader {
                 .init(x: 60, minZ: -1160, maxZ: 1160, halfWidth: 7.4, name: "Biscayne Waterfront Ave"),
                 .init(x: 2088, minZ: -1140, maxZ: 880, halfWidth: 7.2, name: "Ocean Drive")
             ],
+            roadPolylines: [],
             waterRects: [
                 .init(minX: 250, maxX: 1460, minZ: -1300, maxZ: 1300, name: "Biscayne Bay", kind: "bay"),
                 .init(minX: -1200, maxX: 260, minZ: 264, maxZ: 336, name: "Miami River", kind: "river"),

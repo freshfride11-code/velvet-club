@@ -333,6 +333,9 @@ enum VenueBuilder {
             }
         }
 
+        // 3b. Real curved / angled Miami roads from OpenStreetMap & GPS centerlines
+        addCurvedRoads(to: holder, origin: origin, bank: bank, detailed: detailed)
+
         // 4. Crisp limestone promenades (Ocean Drive boardwalk & Biscayne Baywalk seawall)
         for prom in CityMap.promenades {
             let px1 = max(chunkMinX, prom.minX)
@@ -352,6 +355,187 @@ enum VenueBuilder {
         if detailed {
             addBoulevardMarkings(to: holder, origin: origin, bank: bank)
             addCurbs(to: holder, origin: origin, bank: bank)
+        }
+    }
+
+    /// Renders true curved & angled wet-asphalt PBR Miami roads (Biscayne Blvd,
+    /// Brickell Ave, Brickell Bay Dr, MacArthur Causeway, Ocean Dr, plus live
+    /// OpenStreetMap roads) with raised stone curbs, sidewalks, lane markings,
+    /// and zebra crosswalks.
+    private static func addCurvedRoads(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank,
+        detailed: Bool
+    ) {
+        guard !CityMap.roadPolylines.isEmpty else { return }
+        let chunkMinX = origin.x
+        let chunkMaxX = origin.x + CityMap.chunkSize
+        let chunkMinZ = origin.z
+        let chunkMaxZ = origin.z + CityMap.chunkSize
+        let chunkRect = CityRect(
+            minX: chunkMinX, maxX: chunkMaxX,
+            minZ: chunkMinZ, maxZ: chunkMaxZ)
+
+        for poly in CityMap.roadPolylines {
+            guard poly.bounds.maxX >= chunkMinX && poly.bounds.minX <= chunkMaxX
+                && poly.bounds.maxZ >= chunkMinZ && poly.bounds.minZ <= chunkMaxZ
+            else { continue }
+
+            let halfW = poly.halfWidth
+            let fullW = halfW * 2.0
+            let isCauseway = poly.kind == "causeway"
+            let pts = poly.points
+            guard pts.count >= 2 else { continue }
+
+            for segIdx in 0..<(pts.count - 1) {
+                let a = pts[segIdx]
+                let b = pts[segIdx + 1]
+                let sMinX = min(a.x, b.x) - halfW - 4.0
+                let sMaxX = max(a.x, b.x) + halfW + 4.0
+                let sMinZ = min(a.y, b.y) - halfW - 4.0
+                let sMaxZ = max(a.y, b.y) + halfW + 4.0
+                guard sMaxX >= chunkMinX && sMinX <= chunkMaxX
+                    && sMaxZ >= chunkMinZ && sMinZ <= chunkMaxZ
+                else { continue }
+
+                let dx = b.x - a.x
+                let dz = b.y - a.y
+                let totalLen = hypot(dx, dz)
+                guard totalLen > 0.5 else { continue }
+                let dirX = dx / totalLen
+                let dirZ = dz / totalLen
+                // Perpendicular right vector in XZ
+                let rightX = dirZ
+                let rightZ = -dirX
+                let yaw = atan2(dx, dz)
+                let qYaw = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+
+                let subStep: Float = 14.0
+                let steps = max(1, Int(ceil(totalLen / subStep)))
+                let stepLen = totalLen / Float(steps)
+
+                for s in 0..<steps {
+                    let tMid = (Float(s) + 0.5) / Float(steps)
+                    let midX = a.x + dx * tMid
+                    let midZ = a.y + dz * tMid
+                    // Own each sub-segment strictly by the chunk containing its midpoint
+                    guard chunkRect.contains(x: midX, z: midZ) else { continue }
+
+                    let overWater = CityMap.isWater(x: midX, z: midZ)
+                    let bridgeY = CityMap.bridgeHeight(x: midX, z: midZ)
+                    if overWater && !isCauseway && bridgeY <= 0.01 {
+                        continue
+                    }
+
+                    let deckY: Float = bridgeY > 0.01 ? bridgeY + 0.056 : 0.040
+                    let lx = midX - origin.x
+                    let lz = midZ - origin.z
+                    let overlapLen = stepLen + 0.85
+
+                    // Curved wet-asphalt road ribbon
+                    let deck = bank.entity(
+                        mesh: bank.box(SIMD3<Float>(fullW, 0.022, overlapLen)),
+                        material: bank.asphalt,
+                        at: SIMD3<Float>(lx, deckY - 0.011, lz),
+                        name: "curvedMiamiAsphalt")
+                    deck.orientation = qYaw
+                    holder.addChild(deck)
+
+                    guard detailed else { continue }
+
+                    // Raised stone curbs & flanking sidewalks on dry ground
+                    if !overWater && bridgeY <= 0.01 {
+                        for side: Float in [-1, 1] {
+                            let curbOff = side * (halfW + 0.14)
+                            let cx = midX + rightX * curbOff
+                            let cz = midZ + rightZ * curbOff
+                            if !CityMap.isWater(x: cx, z: cz) {
+                                let curb = bank.entity(
+                                    mesh: bank.box(SIMD3<Float>(0.26, 0.13, overlapLen)),
+                                    material: bank.curb,
+                                    at: SIMD3<Float>(cx - origin.x, 0.072, cz - origin.z),
+                                    name: "curvedRoadCurb")
+                                curb.orientation = qYaw
+                                holder.addChild(curb)
+                            }
+                            let walkOff = side * (halfW + 1.85)
+                            let wx = midX + rightX * walkOff
+                            let wz = midZ + rightZ * walkOff
+                            if !CityMap.isWater(x: wx, z: wz) && !CityMap.isPark(x: wx, z: wz) {
+                                let walk = bank.entity(
+                                    mesh: bank.box(SIMD3<Float>(3.2, 0.05, overlapLen)),
+                                    material: bank.sidewalk,
+                                    at: SIMD3<Float>(wx - origin.x, 0.048, wz - origin.z),
+                                    name: "curvedRoadSidewalk")
+                                walk.orientation = qYaw
+                                holder.addChild(walk)
+                            }
+                        }
+                    }
+
+                    // Double-yellow center median clearly above wet asphalt
+                    for offset: Float in [-0.15, 0.15] {
+                        let mx = midX + rightX * offset
+                        let mz = midZ + rightZ * offset
+                        let line = bank.entity(
+                            mesh: bank.box(SIMD3<Float>(0.11, 0.012, stepLen + 0.15)),
+                            material: bank.yellowPaint,
+                            at: SIMD3<Float>(mx - origin.x, deckY + 0.012, mz - origin.z),
+                            name: "curvedDoubleYellow")
+                        line.orientation = qYaw
+                        holder.addChild(line)
+                    }
+
+                    // White shoulder lines
+                    for side: Float in [-1, 1] {
+                        let shOff = side * max(1.0, halfW - 0.38)
+                        let sx = midX + rightX * shOff
+                        let sz = midZ + rightZ * shOff
+                        let shoulder = bank.entity(
+                            mesh: bank.box(SIMD3<Float>(0.11, 0.012, stepLen + 0.15)),
+                            material: bank.lanePaint,
+                            at: SIMD3<Float>(sx - origin.x, deckY + 0.012, sz - origin.z),
+                            name: "curvedShoulderLine")
+                        shoulder.orientation = qYaw
+                        holder.addChild(shoulder)
+                    }
+
+                    // Dashed white lane dividers on 4-lane boulevards & arterials
+                    if halfW >= 6.0 && (s % 2 == 0) {
+                        for side: Float in [-1, 1] {
+                            let laneOff = side * (halfW * 0.5)
+                            let dxPos = midX + rightX * laneOff
+                            let dzPos = midZ + rightZ * laneOff
+                            let dash = bank.entity(
+                                mesh: bank.box(SIMD3<Float>(0.13, 0.012, min(4.2, stepLen * 0.55))),
+                                material: bank.lanePaint,
+                                at: SIMD3<Float>(dxPos - origin.x, deckY + 0.012, dzPos - origin.z),
+                                name: "curvedLaneDash")
+                            dash.orientation = qYaw
+                            holder.addChild(dash)
+                        }
+                    }
+
+                    // Zebra crosswalk every 6th sub-segment (~84 m) on dry urban roads
+                    if !overWater && bridgeY <= 0.01 && s > 0 && (s % 6 == 0) {
+                        let crossSpan = halfW - 0.8
+                        var lat: Float = -crossSpan
+                        while lat <= crossSpan {
+                            let px = midX + rightX * lat
+                            let pz = midZ + rightZ * lat
+                            let stripe = bank.entity(
+                                mesh: bank.box(SIMD3<Float>(0.46, 0.014, 2.5)),
+                                material: bank.lanePaint,
+                                at: SIMD3<Float>(px - origin.x, deckY + 0.014, pz - origin.z),
+                                name: "curvedCrosswalkStripe")
+                            stripe.orientation = qYaw
+                            holder.addChild(stripe)
+                            lat += 1.05
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -395,13 +579,13 @@ enum VenueBuilder {
             guard len > 0.5 else { continue }
             let midLocalX = (sx1 + sx2) * 0.5 - origin.x
 
-            // Double yellow solid center median lines at z = 10.34 & 10.66
+            // Double yellow solid center median lines cleanly above wet asphalt (0.036)
             for mz: Float in [b.centreZ - 0.16, b.centreZ + 0.16] {
                 if mz >= origin.z && mz < origin.z + CityMap.chunkSize {
                     holder.addChild(bank.entity(
                         mesh: bank.box(SIMD3<Float>(len, 0.014, 0.12)),
                         material: bank.yellowPaint,
-                        at: SIMD3<Float>(midLocalX, 0.025, mz - origin.z),
+                        at: SIMD3<Float>(midLocalX, 0.048, mz - origin.z),
                         name: "doubleYellowMedian"))
                 }
             }
@@ -412,7 +596,7 @@ enum VenueBuilder {
                     holder.addChild(bank.entity(
                         mesh: bank.box(SIMD3<Float>(len, 0.014, 0.12)),
                         material: bank.lanePaint,
-                        at: SIMD3<Float>(midLocalX, 0.025, edgeZ - origin.z),
+                        at: SIMD3<Float>(midLocalX, 0.048, edgeZ - origin.z),
                         name: "shoulderLine"))
                 }
             }
@@ -427,7 +611,7 @@ enum VenueBuilder {
                             holder.addChild(bank.entity(
                                 mesh: bank.box(SIMD3<Float>(3.2, 0.014, 0.14)),
                                 material: bank.lanePaint,
-                                at: SIMD3<Float>(dx - origin.x, 0.025, laneZ - origin.z),
+                                at: SIMD3<Float>(dx - origin.x, 0.048, laneZ - origin.z),
                                 name: "laneDash"))
                         }
                     }
@@ -454,9 +638,9 @@ enum VenueBuilder {
                 let len = sx2 - sx1
                 guard len > 0.3 else { continue }
                 holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(len, 0.11, 0.24)),
+                    mesh: bank.box(SIMD3<Float>(len, 0.13, 0.26)),
                     material: bank.curb,
-                    at: SIMD3<Float>((sx1 + sx2) * 0.5 - origin.x, 0.055, localZ),
+                    at: SIMD3<Float>((sx1 + sx2) * 0.5 - origin.x, 0.072, localZ),
                     name: "raisedCurb"))
             }
         }
@@ -470,8 +654,7 @@ enum VenueBuilder {
         let b = CityMap.boulevard
         // Mid-block crossings at the venue frontages
         // (club, hotel, mall, cinema) so the strip
-        // reads like the reference video from spawn,
-        // not only at the far intersections.
+        // reads crisp right from spawn, not only at far intersections.
         let midBlock = VelvetPackStore.list(
             "strip.crosswalkXs",
             ["0", "-34", "62", "142", "-100", "209"])
@@ -489,26 +672,57 @@ enum VenueBuilder {
                             SIMD3<Float>(2.6, 0.014, 0.48)),
                         material: bank.lanePaint,
                         at: SIMD3<Float>(
-                            cx - origin.x, 0.025, sz - origin.z),
+                            cx - origin.x, 0.050, sz - origin.z),
                         name: "crosswalkStripe"))
                 }
                 sz += 1.05
             }
         }
-        for centre in CityMap.northSouthCentres {
-            for side: Float in [-1, 1] {
-                let cx = centre + side * (CityMap.northSouthHalfWidth + 1.8)
-                guard cx >= origin.x && cx < origin.x + CityMap.chunkSize else { continue }
-                var sz = b.minZ + 0.9
-                while sz < b.maxZ - 0.7 {
-                    if sz >= origin.z && sz < origin.z + CityMap.chunkSize {
-                        holder.addChild(bank.entity(
-                            mesh: bank.box(SIMD3<Float>(2.4, 0.014, 0.48)),
-                            material: bank.lanePaint,
-                            at: SIMD3<Float>(cx - origin.x, 0.025, sz - origin.z),
-                            name: "crosswalkStripe"))
+        // Zebra crosswalks at every EW x NS street intersection inside this chunk
+        let chunkMinX = origin.x
+        let chunkMaxX = origin.x + CityMap.chunkSize
+        let chunkMinZ = origin.z
+        let chunkMaxZ = origin.z + CityMap.chunkSize
+        for ew in CityMap.eastWestRoads {
+            guard ew.maxZ >= chunkMinZ - 12 && ew.minZ <= chunkMaxZ + 12 else { continue }
+            for ns in CityMap.northSouthRoads {
+                guard ns.x >= ew.minX && ns.x <= ew.maxX
+                    && ew.centreZ >= ns.minZ && ew.centreZ <= ns.maxZ
+                else { continue }
+                guard ns.x >= chunkMinX - 18 && ns.x <= chunkMaxX + 18 else { continue }
+                guard !CityMap.isWater(x: ns.x, z: ew.centreZ) else { continue }
+
+                // Two crossings across the EW avenue (west & east of intersection)
+                for side: Float in [-1, 1] {
+                    let cx = ns.x + side * (ns.halfWidth + 1.9)
+                    guard cx >= chunkMinX && cx < chunkMaxX else { continue }
+                    var sz = ew.minZ + 0.9
+                    while sz < ew.maxZ - 0.7 {
+                        if sz >= chunkMinZ && sz < chunkMaxZ {
+                            holder.addChild(bank.entity(
+                                mesh: bank.box(SIMD3<Float>(2.4, 0.014, 0.48)),
+                                material: bank.lanePaint,
+                                at: SIMD3<Float>(cx - origin.x, 0.050, sz - origin.z),
+                                name: "crosswalkStripe"))
+                        }
+                        sz += 1.05
                     }
-                    sz += 1.05
+                }
+                // Two crossings across the NS avenue (north & south of intersection)
+                for side: Float in [-1, 1] {
+                    let cz = (side < 0 ? ew.minZ : ew.maxZ) + side * 1.9
+                    guard cz >= chunkMinZ && cz < chunkMaxZ else { continue }
+                    var sx = ns.x - ns.halfWidth + 0.9
+                    while sx < ns.x + ns.halfWidth - 0.7 {
+                        if sx >= chunkMinX && sx < chunkMaxX {
+                            holder.addChild(bank.entity(
+                                mesh: bank.box(SIMD3<Float>(0.48, 0.014, 2.4)),
+                                material: bank.lanePaint,
+                                at: SIMD3<Float>(sx - origin.x, 0.050, cz - origin.z),
+                                name: "crosswalkStripe"))
+                        }
+                        sx += 1.05
+                    }
                 }
             }
         }

@@ -401,6 +401,7 @@ def build_curated_miami() -> dict:
         },
         "eastWestRoads": ew_roads,
         "northSouthRoads": ns_roads,
+        "roadPolylines": curated_miami_road_polylines(),
         "waterRects": water_rects,
         "landAreas": land_areas,
         "parks": parks,
@@ -414,19 +415,111 @@ def build_curated_miami() -> dict:
     }
 
 
+def simplify_polyline(
+    pts: list[tuple[float, float]], tol: float = 1.5
+) -> list[tuple[float, float]]:
+    """Douglas-Peucker simplification to keep real road curves smooth & compact."""
+    if len(pts) <= 2:
+        return pts
+    ax, az = pts[0]
+    bx, bz = pts[-1]
+    dx, dz = bx - ax, bz - az
+    denom = math.hypot(dx, dz)
+    best_dist = -1.0
+    best_idx = 0
+    for i in range(1, len(pts) - 1):
+        px, pz = pts[i]
+        if denom < 1e-6:
+            d = math.hypot(px - ax, pz - az)
+        else:
+            d = abs(dz * px - dx * pz + bx * az - bz * ax) / denom
+        if d > best_dist:
+            best_dist = d
+            best_idx = i
+    if best_dist > tol:
+        left = simplify_polyline(pts[: best_idx + 1], tol)
+        right = simplify_polyline(pts[best_idx:], tol)
+        return left[:-1] + right
+    return [pts[0], pts[-1]]
+
+
+def curated_miami_road_polylines() -> list[dict]:
+    """Real WGS84 GPS centerlines of Miami's signature curved arteries."""
+    gps_roads = [
+        # Biscayne Blvd (US-1) curving north-south along Bayfront Park & Freedom Tower
+        ("Biscayne Blvd", "boulevard", 8.2, [
+            (25.7702, -80.1889), (25.7720, -80.1881), (25.7742, -80.1875),
+            (25.7768, -80.1877), (25.7798, -80.1882), (25.7832, -80.1887),
+            (25.7865, -80.1892),
+        ]),
+        # Brickell Ave iconic diagonal curve south of the Miami River
+        ("Brickell Ave", "boulevard", 7.8, [
+            (25.7712, -80.1892), (25.7695, -80.1894), (25.7672, -80.1897),
+            (25.7646, -80.1904), (25.7618, -80.1914), (25.7590, -80.1924),
+        ]),
+        # Brickell Bay Dr curving along the waterfront towers
+        ("Brickell Bay Dr", "arterial", 6.2, [
+            (25.7698, -80.1878), (25.7678, -80.1876), (25.7654, -80.1882),
+            (25.7628, -80.1894), (25.7602, -80.1906), (25.7586, -80.1912),
+        ]),
+        # SE 2nd Ave / Bayfront Plaza curve
+        ("SE 2nd Ave", "arterial", 6.4, [
+            (25.7752, -80.1897), (25.7734, -80.1896), (25.7714, -80.1898),
+            (25.7696, -80.1902),
+        ]),
+        # Flagler St commercial spine into Downtown Miami
+        ("E Flagler St", "arterial", 6.2, [
+            (25.7741, -80.1968), (25.7741, -80.1932), (25.7742, -80.1900),
+            (25.7743, -80.1875),
+        ]),
+        # NE 2nd Ave curving toward Wynwood / Midtown
+        ("NE 2nd Ave", "arterial", 6.0, [
+            (25.7742, -80.1896), (25.7776, -80.1901), (25.7815, -80.1908),
+            (25.7858, -80.1914),
+        ]),
+        # MacArthur Causeway I-395 sweep from Downtown to South Beach 5th St
+        ("MacArthur Causeway", "causeway", 8.0, [
+            (25.7852, -80.1888), (25.7848, -80.1820), (25.7825, -80.1745),
+            (25.7785, -80.1650), (25.7758, -80.1540), (25.7742, -80.1430),
+            (25.7744, -80.1355),
+        ]),
+        # Ocean Drive Art Deco curve along Lummus Park
+        ("Ocean Dr", "boulevard", 6.2, [
+            (25.7688, -80.1322), (25.7730, -80.1316), (25.7775, -80.1308),
+            (25.7822, -80.1301), (25.7862, -80.1296),
+        ]),
+        # Collins Ave parallel coastal sweep
+        ("Collins Ave", "arterial", 6.8, [
+            (25.7688, -80.1336), (25.7735, -80.1329), (25.7785, -80.1321),
+            (25.7835, -80.1313), (25.7875, -80.1305),
+        ]),
+    ]
+    out: list[dict] = []
+    for name, kind, half_w, coords in gps_roads:
+        pts = [list(latlon_to_xz(lat, lon)) for lat, lon in coords]
+        out.append({
+            "name": name,
+            "kind": kind,
+            "halfWidth": half_w,
+            "points": pts,
+        })
+    return out
+
+
 def fetch_osm_miami(bbox: tuple[float, float, float, float]) -> dict:
-    """Download real OpenStreetMap buildings and heights for Miami via Overpass API.
+    """Download real OpenStreetMap buildings and curved roads for Miami via Overpass API.
 
     Tries multiple public Overpass mirrors, filters out any footprint overlapping
-    playable roads, parks, or water, extracts the tallest real Brickell/Downtown/
-    South Beach towers for the far-horizon skyline, and caps lots to keep
-    miami-world.json fast on iPhone.
+    playable roads, parks, or water, extracts real road centerlines + widths,
+    extracts the tallest real Brickell/Downtown/South Beach towers for the
+    far-horizon skyline, and caps lots to keep miami-world.json fast on iPhone.
     """
     south, west, north, east = bbox
     query = f"""
     [out:json][timeout:90];
     (
       way["building"]({south},{west},{north},{east});
+      way["highway"~"^(trunk|primary|secondary|tertiary|residential)$"]({south},{west},{north},{east});
     );
     out body;
     >;
@@ -464,11 +557,53 @@ def fetch_osm_miami(bbox: tuple[float, float, float, float]) -> dict:
     islands = [a for a in base["landAreas"] if a.get("kind") == "island"]
 
     candidates: list[tuple[float, dict]] = []
+    road_candidates: list[tuple[float, dict]] = []
+    highway_half_widths = {
+        "trunk": 8.6,
+        "primary": 7.6,
+        "secondary": 6.4,
+        "tertiary": 5.4,
+        "residential": 4.5,
+    }
 
     for el in osm.get("elements", []):
         if el.get("type") != "way":
             continue
         tags = el.get("tags", {})
+        if "highway" in tags and tags["highway"] in highway_half_widths:
+            hw = tags["highway"]
+            raw_pts = [latlon_to_xz(*nodes[nid]) for nid in el.get("nodes", []) if nid in nodes]
+            # Keep points inside the playable world bounds
+            pts = [
+                p for p in raw_pts
+                if WORLD_MIN_X + 16 <= p[0] <= WORLD_MAX_X - 16
+                and WORLD_MIN_Z + 16 <= p[1] <= WORLD_MAX_Z - 16
+            ]
+            if len(pts) >= 2:
+                simp = simplify_polyline(pts, tol=1.5)
+                total_len = sum(
+                    math.hypot(simp[i + 1][0] - simp[i][0], simp[i + 1][1] - simp[i][1])
+                    for i in range(len(simp) - 1)
+                )
+                if total_len >= 18.0:
+                    half_w = highway_half_widths[hw]
+                    try:
+                        lanes = float(str(tags.get("lanes", "")).split(";")[0])
+                        if 1 <= lanes <= 8:
+                            half_w = max(4.2, min(10.5, lanes * 1.85))
+                    except Exception:
+                        pass
+                    kind = "boulevard" if hw in ("trunk", "primary") else (
+                        "arterial" if hw == "secondary" else "street"
+                    )
+                    priority = total_len * (3.0 if hw in ("trunk", "primary") else 1.5 if hw == "secondary" else 1.0)
+                    road_candidates.append((priority, {
+                        "name": tags.get("name", hw.title()),
+                        "kind": kind,
+                        "halfWidth": round(half_w, 2),
+                        "points": [[round(p[0], 2), round(p[1], 2)] for p in simp],
+                    }))
+            continue
         if "building" not in tags:
             continue
         pts = [latlon_to_xz(*nodes[nid]) for nid in el.get("nodes", []) if nid in nodes]
@@ -530,6 +665,11 @@ def fetch_osm_miami(bbox: tuple[float, float, float, float]) -> dict:
     candidates.sort(key=lambda pair: pair[0], reverse=True)
     osm_lots = [base["lots"][0]] + [item for _, item in candidates[:1000]]
 
+    # Keep top 280 real curved OSM roads by prominence/length
+    road_candidates.sort(key=lambda pair: pair[0], reverse=True)
+    if road_candidates:
+        base["roadPolylines"] = [item for _, item in road_candidates[:280]]
+
     # Build far-horizon skyline from the tallest 28 real Miami OSM towers
     tall = sorted(
         [l for l in osm_lots if l["height"] >= 55.0],
@@ -556,13 +696,16 @@ def fetch_osm_miami(bbox: tuple[float, float, float, float]) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build miami-world.json for Velvet City")
-    parser.add_argument("--source", choices=("curated", "osm"), default="curated")
+    parser.add_argument("--source", choices=("curated", "osm", "enrich-roads"), default="curated")
     parser.add_argument("--out", type=Path, default=OUT_PATH)
     args = parser.parse_args()
 
     if args.source == "osm":
         # Brickell -> Downtown/Bayfront -> MacArthur/Venetian -> South Beach
         world = fetch_osm_miami((25.758, -80.200, 25.792, -80.125))
+    elif args.source == "enrich-roads" and args.out.exists():
+        world = json.loads(args.out.read_text(encoding="utf-8"))
+        world["roadPolylines"] = curated_miami_road_polylines()
     else:
         world = build_curated_miami()
 
@@ -574,6 +717,7 @@ def main() -> None:
         f"Wrote {args.out} ({args.out.stat().st_size:,} bytes): "
         f"{b['maxX'] - b['minX']:.0f}m x {b['maxZ'] - b['minZ']:.0f}m ({area_km2:.2f} km^2), "
         f"{len(world['eastWestRoads'])} EW roads, {len(world['northSouthRoads'])} NS avenues, "
+        f"{len(world.get('roadPolylines', []))} curved road polylines, "
         f"{len(world['lots'])} building lots, {len(world['skylineTowers'])} skyline towers."
     )
 
