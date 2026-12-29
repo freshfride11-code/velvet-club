@@ -2184,8 +2184,8 @@ enum VenueBuilder {
             addMiamiBeachProps(to: holder, origin: origin,
                                bank: bank, full: full)
         }
-        if VelvetPackStore.flag(
-            "miami.skylineEnabled", true) {
+        if !Google3DTilesConfig.isHybridActive
+            && VelvetPackStore.flag("miami.skylineEnabled", true) {
             addMiamiSkyline(to: holder, origin: origin,
                             bank: bank)
         }
@@ -2197,6 +2197,184 @@ enum VenueBuilder {
         if full && VelvetPackStore.flag(
             "miami.propsEnabled", true) {
             addMiamiProps(to: holder, origin: origin)
+        }
+        if full {
+            addCurvedStreetLife(to: holder, origin: origin, bank: bank)
+        }
+    }
+
+    /// True if `(x, z)` is dry, off asphalt, and at least `pad` metres clear
+    /// of every real OSM building footprint so street props never clip walls.
+    private static func isClearSidewalkPropSpot(
+        x: Float, z: Float, pad: Float = 1.2
+    ) -> Bool {
+        if CityMap.isRoad(x: x, z: z) || CityMap.isWater(x: x, z: z) {
+            return false
+        }
+        for lot in CityMap.lots {
+            if x >= lot.minX - pad && x <= lot.maxX + pad
+                && z >= lot.minZ - pad && z <= lot.maxZ + pad {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// Step 4: Clean Miami street-life dressing along curved arteries &
+    /// intersections: crisp 3D USDZ palms, glowing Art Deco streetlamps,
+    /// benches, planters, and traffic lights with zero clipping.
+    private static func addCurvedStreetLife(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank
+    ) {
+        let catalog = CityAssetCatalog.shared
+        let chunkMinX = origin.x
+        let chunkMaxX = origin.x + CityMap.chunkSize
+        let chunkMinZ = origin.z
+        let chunkMaxZ = origin.z + CityMap.chunkSize
+        let chunkRect = CityRect(
+            minX: chunkMinX, maxX: chunkMaxX,
+            minZ: chunkMinZ, maxZ: chunkMaxZ)
+
+        // 1. Palms, glowing Art Deco streetlamps & benches along curved Miami roads
+        for poly in CityMap.roadPolylines {
+            guard poly.kind != "causeway" else { continue }
+            guard poly.bounds.maxX >= chunkMinX && poly.bounds.minX <= chunkMaxX
+                && poly.bounds.maxZ >= chunkMinZ && poly.bounds.minZ <= chunkMaxZ
+            else { continue }
+
+            let halfW = poly.halfWidth
+            let pts = poly.points
+            guard pts.count >= 2 else { continue }
+
+            for segIdx in 0..<(pts.count - 1) {
+                let a = pts[segIdx]
+                let b = pts[segIdx + 1]
+                let dx = b.x - a.x
+                let dz = b.y - a.y
+                let totalLen = hypot(dx, dz)
+                guard totalLen >= 10.0 else { continue }
+                let dirX = dx / totalLen
+                let dirZ = dz / totalLen
+                let rightX = dirZ
+                let rightZ = -dirX
+                let roadYaw = atan2(dx, dz)
+
+                let spacing: Float = 18.0
+                var dist: Float = 6.0
+                var slot = 0
+                while dist < totalLen - 6.0 {
+                    let cx = a.x + dirX * dist
+                    let cz = a.y + dirZ * dist
+                    if chunkRect.contains(x: cx, z: cz),
+                       CityMap.bridgeHeight(x: cx, z: cz) <= 0.01 {
+                        for side: Float in [-1, 1] {
+                            let sideOff = side * (halfW + 1.55)
+                            let px = cx + rightX * sideOff
+                            let pz = cz + rightZ * sideOff
+                            guard chunkRect.contains(x: px, z: pz),
+                                  isClearSidewalkPropSpot(x: px, z: pz, pad: 1.1)
+                            else { continue }
+
+                            let lx = px - origin.x
+                            let lz = pz - origin.z
+                            let phase = (slot + (side > 0 ? 1 : 0)) % 3
+                            if phase == 0 {
+                                // Crisp 3D USDZ Miami palm + warm uplight ring
+                                addPalm(
+                                    to: holder, origin: origin,
+                                    world: SIMD3<Float>(px, 0, pz),
+                                    bank: bank)
+                                holder.addChild(bank.entity(
+                                    mesh: bank.cylinder(height: 0.02, radius: 0.72),
+                                    material: bank.lampGlow,
+                                    at: SIMD3<Float>(lx, 0.056, lz),
+                                    name: "palmUplightDisc"))
+                            } else if phase == 1 {
+                                // Glowing Art Deco / Boulevard streetlamp
+                                let lampName: String
+                                if px >= 1460 && catalog.exists("prop-street-lamp-vintage") {
+                                    lampName = "prop-street-lamp-vintage"
+                                } else if poly.kind == "boulevard" && catalog.exists("prop-street-lamp-double") {
+                                    lampName = "prop-street-lamp-double"
+                                } else if catalog.exists("city-lamp-banner") {
+                                    lampName = "city-lamp-banner"
+                                } else {
+                                    lampName = "city-lamp"
+                                }
+                                let lampYaw = roadYaw + (side > 0 ? -Float.pi * 0.5 : Float.pi * 0.5)
+                                if catalog.exists(lampName) {
+                                    upgradeWithUSDZ(
+                                        named: lampName,
+                                        into: holder,
+                                        at: SIMD3<Float>(lx, 0.04, lz),
+                                        yaw: lampYaw,
+                                        replacing: [])
+                                } else {
+                                    addLamp(
+                                        to: holder, origin: origin,
+                                        world: SIMD3<Float>(px, 0, pz),
+                                        bank: bank)
+                                }
+                                // Emissive night glow head tracked by CityChunkStreamer
+                                holder.addChild(bank.entity(
+                                    mesh: bank.box(SIMD3<Float>(0.28, 0.14, 0.28)),
+                                    material: bank.lampGlow,
+                                    at: SIMD3<Float>(lx, 5.15, lz),
+                                    name: "StreetLampHeads"))
+                            } else if slot % 2 == 0 {
+                                // Sidewalk bench or palm planter aligned neatly to curb
+                                let propYaw = roadYaw + (side > 0 ? -Float.pi * 0.5 : Float.pi * 0.5)
+                                let propName = (slot % 4 == 0 && catalog.exists("prop-bench-modern"))
+                                    ? "prop-bench-modern"
+                                    : (catalog.exists("prop-planter-palm") ? "prop-planter-palm" : "prop-bench-modern")
+                                if catalog.exists(propName) {
+                                    upgradeWithUSDZ(
+                                        named: propName,
+                                        into: holder,
+                                        at: SIMD3<Float>(lx, 0.04, lz),
+                                        yaw: propYaw,
+                                        replacing: [])
+                                }
+                            }
+                        }
+                    }
+                    dist += spacing
+                    slot += 1
+                }
+            }
+        }
+
+        // 2. Crisp 3D traffic signals on diagonal corners of dry EW x NS intersections
+        guard catalog.exists("prop-traffic-light") else { return }
+        for ew in CityMap.eastWestRoads {
+            guard ew.maxZ >= chunkMinZ - 14 && ew.minZ <= chunkMaxZ + 14 else { continue }
+            for ns in CityMap.northSouthRoads {
+                guard ns.x >= ew.minX && ns.x <= ew.maxX
+                    && ew.centreZ >= ns.minZ && ew.centreZ <= ns.maxZ
+                else { continue }
+                guard ns.x >= chunkMinX - 18 && ns.x <= chunkMaxX + 18 else { continue }
+                guard !CityMap.isWater(x: ns.x, z: ew.centreZ),
+                      CityMap.bridgeHeight(x: ns.x, z: ew.centreZ) <= 0.01
+                else { continue }
+
+                let corners: [(x: Float, z: Float, yaw: Float)] = [
+                    (ns.x + ns.halfWidth + 1.35, ew.minZ - 1.35, 0),
+                    (ns.x - ns.halfWidth - 1.35, ew.maxZ + 1.35, Float.pi)
+                ]
+                for c in corners {
+                    guard chunkRect.contains(x: c.x, z: c.z),
+                          isClearSidewalkPropSpot(x: c.x, z: c.z, pad: 0.8)
+                    else { continue }
+                    upgradeWithUSDZ(
+                        named: "prop-traffic-light",
+                        into: holder,
+                        at: SIMD3<Float>(c.x - origin.x, 0.04, c.z - origin.z),
+                        yaw: c.yaw,
+                        replacing: [])
+                }
+            }
         }
     }
 
