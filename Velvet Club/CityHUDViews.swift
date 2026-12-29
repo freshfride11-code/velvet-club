@@ -779,8 +779,38 @@ struct Google3DTilesMenuSection: View {
             }
             .buttonStyle(.plain)
 
+            if viewModel.realWorldMiamiEnabled {
+                Button {
+                    viewModel.toggleRealWorldMiamiHybrid()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "square.stack.3d.up.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(HUDTheme.gold)
+                            .frame(width: 22)
+                        Text("2-Zone Hybrid Street")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Text(viewModel.realWorldMiamiHybrid ? "ON" : "RAW")
+                            .font(.system(size: 10, weight: .heavy, design: .rounded))
+                            .foregroundStyle(viewModel.realWorldMiamiHybrid ? .black : .white.opacity(0.85))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(viewModel.realWorldMiamiHybrid ? HUDTheme.gold : Color.white.opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 34)
+                    .background(HUDTheme.surfaceFill)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+
             HStack(spacing: 6) {
-                SecureField("Google Maps API Key", text: $draftKey)
+                SecureField("Google Key or Cesium Token", text: $draftKey)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white)
                     .textInputAutocapitalization(.never)
@@ -823,7 +853,8 @@ struct Google3DTilesMenuSection: View {
 
             HStack(spacing: 6) {
                 Circle()
-                    .fill(viewModel.google3DTilesStatus.hasPrefix("Live")
+                    .fill((viewModel.google3DTilesStatus.hasPrefix("Live")
+                           || viewModel.google3DTilesStatus.hasPrefix("Hybrid"))
                           ? Color.green
                           : (viewModel.google3DTilesStatus.hasPrefix("Error") ? Color.red : HUDTheme.gold))
                     .frame(width: 6, height: 6)
@@ -836,7 +867,7 @@ struct Google3DTilesMenuSection: View {
 
             if viewModel.realWorldMiamiEnabled {
                 HStack(spacing: 6) {
-                    Text("Ground Height")
+                    Text(viewModel.realWorldMiamiHybrid ? "Skyline Height" : "Ground Height")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.72))
                     Spacer()

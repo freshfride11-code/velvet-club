@@ -20,7 +20,13 @@ import simd
 enum Google3DTilesConfig {
     private static let apiKeyDefaultsKey = "velvetclub.google3DTilesAPIKey"
     private static let enabledDefaultsKey = "velvetclub.google3DTilesEnabledV2"
+    private static let hybridDefaultsKey = "velvetclub.google3DTilesHybridV1"
     private static let heightOffsetDefaultsKey = "velvetclub.google3DTilesHeightOffset"
+
+    /// Radius around the player (in metres) owned by crisp local PBR street
+    /// geometry in 2-Zone Hybrid mode. Google 3D Tiles stream only beyond
+    /// this ring so melted photogrammetry trees/roads never appear close up.
+    static let hybridNearRadiusMeters: Float = 180.0
 
     static var storedAPIKey: String {
         get {
@@ -64,8 +70,26 @@ enum Google3DTilesConfig {
         }
     }
 
+    /// True by default: crisp PBR near-street zone (0..180 m) + real Google
+    /// Photorealistic 3D Tiles skyline beyond 180 m.
+    static var hybridModeEnabled: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: hybridDefaultsKey) == nil {
+                return true
+            }
+            return UserDefaults.standard.bool(forKey: hybridDefaultsKey)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: hybridDefaultsKey)
+        }
+    }
+
     static var isActive: Bool {
         isEnabled && !resolvedAPIKey.isEmpty
+    }
+
+    static var isHybridActive: Bool {
+        isActive && hybridModeEnabled
     }
 
     static var heightOffsetMeters: Float {
@@ -561,10 +585,18 @@ final class Google3DTilesStreamer {
 
     // MARK: - Hierarchical SSE Traversal
 
+    /// Forces an immediate SSE/visibility pass (e.g. after toggling Hybrid mode).
+    func forceRetraverse() {
+        lastTraversalPos = SIMD3<Float>(repeating: 99_999)
+        traversalTimer = 1.0
+    }
+
     private func traverseAndStream(playerPosition: SIMD3<Float>, footprintMB: Double) {
         guard let rootNode else { return }
         let viewerWorld = SIMD3<Float>(playerPosition.x, playerPosition.y + 4.0, playerPosition.z)
         let viewerECEF = origin.worldToECEF(viewerWorld)
+        let hybridMode = Google3DTilesConfig.isHybridActive
+        let nearExclusion = Double(Google3DTilesConfig.hybridNearRadiusMeters)
 
         let maxRenderDist: Double = 3200.0
         // Proper SSE: geometricError * screenHeightPx /
@@ -582,6 +614,11 @@ final class Google3DTilesStreamer {
         var fetchQueue: [(node: TileNode, priority: Double)] = []
 
         func targetSSE(forDistance dist: Double) -> Double {
+            if hybridMode {
+                if dist < 500.0 { return 12.0 }
+                if dist < 1100.0 { return 20.0 }
+                return 34.0
+            }
             if dist < 300.0 { return 8.0 }
             if dist < 900.0 { return 16.0 }
             return 32.0
@@ -596,34 +633,55 @@ final class Google3DTilesStreamer {
                 return false
             }
 
-            // Snapshot MainActor-isolated value before compound
-            // boolean: && autoclosure would send node across
-            // isolation domains (Swift 6 data-race error).
+            // Snapshot MainActor-isolated values before compound
+            // booleans to satisfy Swift 6 strict concurrency.
             let nodeGeometricError = node.geometricError
+            let nodeBounds = node.bounds
+            let nodeIsExternal = node.isExternalTileset
+            let nodeState = node.state
+            let nodeURI = node.uri
+            let hasChildren = !node.children.isEmpty
+
+            // 2-Zone Hybrid near-zone exclusion: crisp local PBR
+            // street geometry owns 0..180 m around the player.
+            // Never display or download tiles wholly inside the
+            // near ring, and force-descend straddling parents
+            // without ever falling back to a melted coarse mesh
+            // over the player's street.
+            var centerDistXZ: Double = .greatestFiniteMagnitude
+            var straddlesNearZone = false
+            if hybridMode {
+                let centerWorld = origin.ecefToWorld(nodeBounds.center)
+                centerDistXZ = Double(hypot(
+                    centerWorld.x - playerPosition.x,
+                    centerWorld.z - playerPosition.z))
+                let outerEdge = centerDistXZ + nodeBounds.sphereRadius
+                if outerEdge <= nearExclusion + 20.0 {
+                    return false
+                }
+                let innerEdge = max(0.0, centerDistXZ - nodeBounds.sphereRadius)
+                straddlesNearZone = innerEdge < nearExclusion
+            }
+
             let sse = (nodeGeometricError * sseNumerator) / max(dist, 4.0)
-            // Near field must reach leaf detail: inside 160m force
-            // refinement regardless of SSE until geometric error
-            // is sub-metre, so trees/roofs beside the player are
-            // never the melted coarse parent from screenshots.
-            let nearForceRefine = dist < 160.0 && nodeGeometricError > 0.6
+            let nearForceRefine = !hybridMode && dist < 160.0 && nodeGeometricError > 0.6
+            let hybridStraddleRefine = hybridMode && straddlesNearZone
+                && (hasChildren || nodeIsExternal)
             let wantsRefine = nearForceRefine
+                || hybridStraddleRefine
                 || sse > targetSSE(forDistance: dist)
 
             // External tileset JSON node: fetch subtree first
-            if node.isExternalTileset {
-                if node.state == .unloaded {
+            if nodeIsExternal {
+                if nodeState == .unloaded {
                     fetchQueue.append((node, dist - 1000.0))
                     return false
                 }
-                // Snapshot isolated state first: compound || on a
-                // MainActor property reads as nonisolated to Swift 6.
-                let nodeState = node.state
                 if nodeState == .loading || nodeState == .failed {
                     return false
                 }
             }
 
-            let hasChildren = !node.children.isEmpty
             if wantsRefine && hasChildren {
                 var allRelevantChildrenReady = true
                 var anyChildInRange = false
@@ -642,14 +700,17 @@ final class Google3DTilesStreamer {
                     }
                 }
 
-                let nodeURI = node.uri
-                let nodeIsExternal = node.isExternalTileset
                 // Near player, drop the coarse parent as soon as
                 // any refined child is visible instead of holding
                 // the melted parent until every child lands.
-                let nearChildVisible = dist < 160.0 && !childVisibleIDs.isEmpty
-                if anyChildInRange && (allRelevantChildrenReady || nearChildVisible || nodeURI == nil || nodeIsExternal) {
-                    if node.refine == "ADD", let _ = node.entity {
+                let nearChildVisible = !hybridMode && dist < 160.0 && !childVisibleIDs.isEmpty
+                // In Hybrid mode, never fall back to showing a coarse
+                // parent that overlaps the near street zone.
+                let suppressHybridParentFallback = hybridMode && straddlesNearZone
+                if anyChildInRange && (allRelevantChildrenReady || nearChildVisible
+                    || suppressHybridParentFallback || nodeURI == nil || nodeIsExternal) {
+                    if !suppressHybridParentFallback,
+                       node.refine == "ADD", let _ = node.entity {
                         node.lastTouchedTick = tickCounter
                         desiredVisible.insert(ObjectIdentifier(node))
                     }
@@ -659,13 +720,16 @@ final class Google3DTilesStreamer {
             }
 
             // Leaf or fallback GLB tile
-            if let _ = node.uri, !node.isExternalTileset {
+            if let _ = nodeURI, !nodeIsExternal {
+                if hybridMode && centerDistXZ < nearExclusion {
+                    return false
+                }
                 node.lastTouchedTick = tickCounter
-                if node.state == .loaded, node.entity != nil {
+                if nodeState == .loaded, node.entity != nil {
                     desiredVisible.insert(ObjectIdentifier(node))
                     return true
                 }
-                if node.state == .unloaded {
+                if nodeState == .unloaded {
                     fetchQueue.append((node, dist - min(nodeGeometricError, 40.0)))
                 }
                 return false
@@ -699,7 +763,9 @@ final class Google3DTilesStreamer {
         visibleTileCount = visibleCount
         loadedTileCount = loadedGLBNodes.count
         if visibleCount > 0 {
-            statusMessage = "Live · \(visibleCount) Miami 3D tiles"
+            statusMessage = hybridMode
+                ? "Hybrid · \(visibleCount) Miami skyline tiles"
+                : "Live · \(visibleCount) Miami 3D tiles"
         }
         let sortedCredits = creditCounts
             .filter { $0.key.lowercased() != "google" }

@@ -597,6 +597,7 @@ final class CityChunkStreamer {
     private var railRoot: Entity?
     private let skyLife = CitySkyLife()
     private var attached = false
+    private var hybridNearOnly = false
     private var lastPlayerChunk = -1
     private var lastLookaheadChunk = -1
     private var glowWindows: [ModelEntity] = []
@@ -739,13 +740,23 @@ final class CityChunkStreamer {
                 footprintMB: Double,
                 dt: Float,
                 forwardXZ: SIMD2<Float> = .zero,
-                speed: Float = 0) {
+                speed: Float = 0,
+                hybridNearOnly: Bool = false) {
         guard venue == .street, attached else {
             root.isEnabled = false
             skyLife.update(dt: dt, active: false)
             return
         }
         root.isEnabled = true
+        if self.hybridNearOnly != hybridNearOnly {
+            self.hybridNearOnly = hybridNearOnly
+            lastPlayerChunk = -1
+            lastLookaheadChunk = -1
+        }
+        // In 2-Zone Hybrid mode real Google 3D Tiles own the distant skyline,
+        // so hide synthetic skyline boxes and perimeter railings.
+        skylineRoot?.isEnabled = !hybridNearOnly
+        railRoot?.isEnabled = !hybridNearOnly
         updateHaze()
         skyLife.update(dt: dt, active: VelvetPackStore.flag("stream.skyLifeEnabled", true))
 
@@ -756,7 +767,9 @@ final class CityChunkStreamer {
         let unitFwd = fwdLen > 0.01
             ? SIMD2<Float>(forwardXZ.x / fwdLen, forwardXZ.y / fwdLen)
             : .zero
-        let lookAheadDist = min(220.0, clampedSpeed * 4.5)
+        let lookAheadDist = hybridNearOnly
+            ? min(110.0, clampedSpeed * 2.5)
+            : min(220.0, clampedSpeed * 4.5)
         let lookPos = SIMD3<Float>(
             playerPosition.x + unitFwd.x * lookAheadDist,
             0,
@@ -855,10 +868,13 @@ final class CityChunkStreamer {
                   DeviceProfile.budget.chunkShellRadius
                       * Float(VelvetPackStore.number("stream.shellRadiusScale", 1)))
         let thermal = PerformanceGovernor.shared.appliedThermal
-        let fullLimit = thermal == .serious || thermal == .critical
+        let rawFullLimit = thermal == .serious || thermal == .critical
             ? CityMap.chunkSize * Float(VelvetPackStore.number("stream.thermalFullRadiusScale", 0.9)) : baseFullR
-        let shellLimit = thermal == .critical
-            ? fullLimit : baseShellR
+        let rawShellLimit = thermal == .critical
+            ? rawFullLimit : baseShellR
+        let hybridCap = Google3DTilesConfig.hybridNearRadiusMeters + 10.0
+        let fullLimit = hybridNearOnly ? min(rawFullLimit, hybridCap) : rawFullLimit
+        let shellLimit = hybridNearOnly ? fullLimit : rawShellLimit
         let hasForwardBias = (unitForward.x != 0 || unitForward.y != 0) && speed > 1.5
         let forwardBonusMax: Float = min(150.0, 55.0 + speed * 4.0)
 

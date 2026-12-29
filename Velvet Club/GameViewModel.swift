@@ -359,9 +359,10 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var showDebugHUD: Bool =
         UserDefaults.standard.bool(forKey: "velvetclub.debugHUD")
     @Published var realWorldMiamiEnabled: Bool = Google3DTilesConfig.isEnabled
+    @Published var realWorldMiamiHybrid: Bool = Google3DTilesConfig.hybridModeEnabled
     @Published var google3DTilesAPIKey: String = Google3DTilesConfig.storedAPIKey
     @Published var google3DTilesStatus: String = Google3DTilesConfig.resolvedAPIKey.isEmpty
-        ? "Enter Google Maps API key"
+        ? "Enter Google key or Cesium token"
         : (Google3DTilesConfig.isEnabled ? "Ready" : "Off")
     @Published var google3DTilesAttribution: String = ""
     @Published var google3DTilesHeightOffset: Float = Google3DTilesConfig.heightOffsetMeters
@@ -2594,6 +2595,7 @@ final class GameViewModel: NSObject, ObservableObject {
             streamSpeed = walkSpeed
         }
         let real3DActive = currentVenue == .street && Google3DTilesConfig.isActive
+        let hybridActive = real3DActive && Google3DTilesConfig.hybridModeEnabled
         if real3DActive {
             google3DTiles.applyAtmosphere(cityEnvironment.atmosphere)
             google3DTiles.update(
@@ -2607,7 +2609,18 @@ final class GameViewModel: NSObject, ObservableObject {
             if google3DTilesAttribution != google3DTiles.attributionText {
                 google3DTilesAttribution = google3DTiles.attributionText
             }
-            if google3DTiles.visibleTileCount > 0 && cityChunks.root.isEnabled {
+            if hybridActive {
+                cityChunks.update(
+                    playerPosition: playerPosition,
+                    venue: currentVenue,
+                    footprintMB: physFootprintMB(),
+                    dt: dt,
+                    forwardXZ: streamForwardXZ,
+                    speed: streamSpeed,
+                    hybridNearOnly: true)
+                cityChunks.applyAtmosphere(
+                    cityEnvironment.atmosphere, force: false)
+            } else if google3DTiles.visibleTileCount > 0 && cityChunks.root.isEnabled {
                 cityChunks.unload()
             }
         } else {
@@ -2620,7 +2633,8 @@ final class GameViewModel: NSObject, ObservableObject {
                 footprintMB: physFootprintMB(),
                 dt: dt,
                 forwardXZ: streamForwardXZ,
-                speed: streamSpeed)
+                speed: streamSpeed,
+                hybridNearOnly: false)
             cityChunks.applyAtmosphere(
                 cityEnvironment.atmosphere, force: false)
         }
@@ -2795,7 +2809,9 @@ final class GameViewModel: NSObject, ObservableObject {
         // streaming, the tile root sits at the calibrated Ground
         // Height offset, so the player ground follows it exactly.
         let tileGroundOffset: Float =
-            (currentVenue == .street && Google3DTilesConfig.isActive)
+            (currentVenue == .street
+                && Google3DTilesConfig.isActive
+                && !Google3DTilesConfig.isHybridActive)
             ? Google3DTilesConfig.heightOffsetMeters : 0
         let groundY = currentLayout.groundHeight(
             at: playerPosition) + tileGroundOffset
@@ -3638,11 +3654,12 @@ extension GameViewModel {
                     "Street playable: traffic deferred")
                 if let root = sceneRoot {
                     google3DTiles.attach(to: root)
-                    if !Google3DTilesConfig.isActive {
+                    if !Google3DTilesConfig.isActive || Google3DTilesConfig.isHybridActive {
                         cityChunks.attach(to: root)
                         cityChunks.applyAtmosphere(
                             cityEnvironment.atmosphere, force: true)
-                    } else {
+                    }
+                    if Google3DTilesConfig.isActive {
                         google3DTiles.restart()
                         google3DTilesStatus = google3DTiles.statusMessage
                     }
@@ -4011,13 +4028,15 @@ extension GameViewModel {
         } else {
             teleportPlayer(to: destination, yaw: yaw)
         }
-        if !Google3DTilesConfig.isActive {
+        if !Google3DTilesConfig.isActive || Google3DTilesConfig.isHybridActive {
             cityChunks.update(
                 playerPosition: playerPosition,
                 venue: currentVenue,
                 footprintMB: physFootprintMB(),
-                dt: 0)
-        } else {
+                dt: 0,
+                hybridNearOnly: Google3DTilesConfig.isHybridActive)
+        }
+        if Google3DTilesConfig.isActive {
             google3DTiles.update(
                 playerPosition: playerPosition,
                 venue: currentVenue,
@@ -4055,12 +4074,30 @@ extension GameViewModel {
     /// and the local Miami city without restarting the app.
     func toggleRealWorldMiami() {
         if !realWorldMiamiEnabled && Google3DTilesConfig.resolvedAPIKey.isEmpty {
-            showCityToast("Enter a Google Maps API key first")
+            showCityToast("Enter a Google key or Cesium token first")
             return
         }
         realWorldMiamiEnabled.toggle()
         Google3DTilesConfig.isEnabled = realWorldMiamiEnabled
         syncRealWorldMiamiMode()
+    }
+
+    /// Toggles 2-Zone Hybrid mode (crisp PBR near street + real Google 3D
+    /// skyline beyond 180 m) vs raw full-range Google 3D Tiles.
+    func toggleRealWorldMiamiHybrid() {
+        realWorldMiamiHybrid.toggle()
+        Google3DTilesConfig.hybridModeEnabled = realWorldMiamiHybrid
+        if currentVenue == .street, let root = sceneRoot {
+            if realWorldMiamiHybrid {
+                cityChunks.attach(to: root)
+                cityChunks.applyAtmosphere(cityEnvironment.atmosphere, force: true)
+            }
+        }
+        google3DTiles.forceRetraverse()
+        applyVenueVisibility()
+        showCityToast(realWorldMiamiHybrid
+            ? "2-Zone Hybrid: crisp street + real skyline"
+            : "Raw Google 3D Tiles")
     }
 
     /// Fine-tunes the vertical elevation offset of streamed Google 3D Tiles
@@ -4073,16 +4110,21 @@ extension GameViewModel {
 
     private func syncRealWorldMiamiMode() {
         let active = Google3DTilesConfig.isActive
+        let hybrid = Google3DTilesConfig.isHybridActive
         if active {
             if let root = sceneRoot {
                 google3DTiles.attach(to: root)
+                if hybrid && currentVenue == .street {
+                    cityChunks.attach(to: root)
+                    cityChunks.applyAtmosphere(cityEnvironment.atmosphere, force: true)
+                }
             }
             google3DTiles.restart()
             google3DTilesStatus = google3DTiles.statusMessage
         } else {
             google3DTiles.unload()
             google3DTilesStatus = Google3DTilesConfig.resolvedAPIKey.isEmpty
-                ? "Enter Google Maps API key" : "Off"
+                ? "Enter Google key or Cesium token" : "Off"
             google3DTilesAttribution = ""
             if currentVenue == .street, let root = sceneRoot {
                 cityChunks.attach(to: root)
@@ -4151,11 +4193,12 @@ extension GameViewModel {
             && currentVenue != .rooftop
         let onStreet = currentVenue == .street
         let real3DActive = onStreet && Google3DTilesConfig.isActive
-        let real3DReady = real3DActive && google3DTiles.visibleTileCount > 0
+        let hybridActive = real3DActive && Google3DTilesConfig.hybridModeEnabled
+        let rawReal3DReady = real3DActive && !hybridActive && google3DTiles.visibleTileCount > 0
         traffic.root.isEnabled = onStreet
         playerCar.root.isEnabled = onStreet
         google3DTiles.root.isEnabled = real3DActive
-        cityChunks.root.isEnabled = onStreet && !real3DReady
+        cityChunks.root.isEnabled = onStreet && !rawReal3DReady
         for (venue, holder) in venueHolders {
             // Street USDZ is the old cramped boulevard.
             // Chunks now own the open-world dressing, so
