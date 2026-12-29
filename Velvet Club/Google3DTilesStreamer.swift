@@ -596,12 +596,16 @@ final class Google3DTilesStreamer {
                 return false
             }
 
-            let sse = (node.geometricError * sseNumerator) / max(dist, 4.0)
+            // Snapshot MainActor-isolated value before compound
+            // boolean: && autoclosure would send node across
+            // isolation domains (Swift 6 data-race error).
+            let nodeGeometricError = node.geometricError
+            let sse = (nodeGeometricError * sseNumerator) / max(dist, 4.0)
             // Near field must reach leaf detail: inside 160m force
             // refinement regardless of SSE until geometric error
             // is sub-metre, so trees/roofs beside the player are
             // never the melted coarse parent from screenshots.
-            let nearForceRefine = dist < 160.0 && node.geometricError > 0.6
+            let nearForceRefine = dist < 160.0 && nodeGeometricError > 0.6
             let wantsRefine = nearForceRefine
                 || sse > targetSSE(forDistance: dist)
 
@@ -662,7 +666,7 @@ final class Google3DTilesStreamer {
                     return true
                 }
                 if node.state == .unloaded {
-                    fetchQueue.append((node, dist - min(node.geometricError, 40.0)))
+                    fetchQueue.append((node, dist - min(nodeGeometricError, 40.0)))
                 }
                 return false
             }
