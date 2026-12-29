@@ -77,19 +77,18 @@ struct ContentView: View {
                 VStack {
                     Spacer()
                     HStack {
+                        // Required Google attribution, kept minimal:
+                        // tiny plain text, no pill, clear of joystick.
                         Text(viewModel.google3DTilesAttribution)
-                            .font(.system(size: 10, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.85))
+                            .font(.system(size: 8, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .shadow(color: .black.opacity(0.6), radius: 1, y: 0.5)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color.black.opacity(0.42))
-                            .clipShape(Capsule())
                         Spacer()
                     }
-                    .padding(.leading, 14)
-                    .padding(.bottom, 8)
+                    .padding(.leading, 6)
+                    .padding(.bottom, 2)
                 }
                 .allowsHitTesting(false)
             }

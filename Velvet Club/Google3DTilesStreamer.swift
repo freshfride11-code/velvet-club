@@ -688,6 +688,7 @@ final class Google3DTilesStreamer {
             statusMessage = "Live · \(visibleCount) Miami 3D tiles"
         }
         let sortedCredits = creditCounts
+            .filter { $0.key.lowercased() != "google" }
             .sorted { $0.value > $1.value }
             .prefix(4)
             .map(\.key)
