@@ -94,12 +94,12 @@ final class CityMeshBank {
                              "tex-asphalt-rough"],
             normalNames: ["tex-miami-asphalt-normal",
                           "tex-asphalt-normal"],
-            fallbackColor: UIColor(red: 0.36, green: 0.37, blue: 0.39, alpha: 1),
-            fallbackRoughness: Float(VelvetPackStore.number("road.roughness", 0.44)),
-            metallic: Float(VelvetPackStore.number("road.metallic", 0.02)),
-            roughnessScale: Float(VelvetPackStore.number("road.wetRoughnessScale", 0.62)),
-            clearcoat: Float(VelvetPackStore.number("road.wetClearcoat", 0.35)),
-            clearcoatRoughness: Float(VelvetPackStore.number("road.wetClearcoatRoughness", 0.28)))
+            fallbackColor: UIColor(red: 0.20, green: 0.21, blue: 0.23, alpha: 1),
+            fallbackRoughness: Float(VelvetPackStore.number("road.roughness", 0.34)),
+            metallic: Float(VelvetPackStore.number("road.metallic", 0.04)),
+            roughnessScale: Float(VelvetPackStore.number("road.wetRoughnessScale", 0.85)),
+            clearcoat: Float(VelvetPackStore.number("road.wetClearcoat", 0.58)),
+            clearcoatRoughness: Float(VelvetPackStore.number("road.wetClearcoatRoughness", 0.14)))
         sidewalk = Self.texturedPBR(
             colorNames: ["tex-miami-sidewalk-color",
                          "tex-sidewalk-color"],
@@ -150,8 +150,9 @@ final class CityMeshBank {
             metallic: 0.0,
             tint: UIColor(red: 1.0, green: 0.96, blue: 0.90, alpha: 1))
         facadeGlass = Self.pbr(
-            UIColor(red: 0.58, green: 0.78, blue: 0.88, alpha: 1),
-            roughness: 0.14, metallic: 0.22)
+            UIColor(red: 0.42, green: 0.64, blue: 0.78, alpha: 1),
+            roughness: 0.06, metallic: 0.62,
+            clearcoat: 0.90, clearcoatRoughness: 0.05)
         // Storefront glass with a lit interior behind
         // it: clearcoat sheen plus a low warm emissive
         // so Ocean Drive frontages glow at dusk.
@@ -419,7 +420,8 @@ final class CityMeshBank {
         tint: UIColor = .white,
         roughnessScale: Float = 1.0,
         clearcoat: Float = 0,
-        clearcoatRoughness: Float = 0.3
+        clearcoatRoughness: Float = 0.3,
+        uvScale: Float = 4.0
     ) -> PhysicallyBasedMaterial {
         var material = PhysicallyBasedMaterial()
         if let colorTex = packTexture(
@@ -447,6 +449,10 @@ final class CityMeshBank {
             material.clearcoat = .init(floatLiteral: clearcoat)
             material.clearcoatRoughness = .init(
                 floatLiteral: clearcoatRoughness)
+        }
+        if uvScale > 1.0 {
+            material.textureCoordinateTransform = .init(
+                scale: SIMD2<Float>(uvScale, uvScale))
         }
         return material
     }

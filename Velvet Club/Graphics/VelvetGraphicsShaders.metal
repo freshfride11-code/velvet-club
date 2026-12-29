@@ -77,8 +77,8 @@ void roadParallaxSurface(realitykit::surface_parameters params) {
 
     float3 worldPos = params.geometry().world_position();
     float3 V = safeNormalize(params.geometry().view_direction(), float3(0.0f, 1.0f, 0.0f));
-    float2 baseUV = params.geometry().uv0();
-    baseUV.y = 1.0f - baseUV.y;
+    // World-space tiled UVs (1 tile per ~7.1 m) so asphalt grain and puddles never stretch
+    float2 baseUV = worldPos.xz * 0.14f;
 
     float grazing = clamp(abs(V.y), 0.18f, 1.0f);
     float2 stepDir = (V.xz / grazing) * (pomDepth / 6.0f);
@@ -97,7 +97,7 @@ void roadParallaxSurface(realitykit::surface_parameters params) {
         }
     }
 
-    float2 parallaxOffset = (sampleXZ - worldPos.xz) * 0.22f;
+    float2 parallaxOffset = (sampleXZ - worldPos.xz) * 0.14f;
     float2 uv = baseUV + parallaxOffset;
 
     float3 baseTint = float3(params.material_constants().base_color_tint());
@@ -107,9 +107,16 @@ void roadParallaxSurface(realitykit::surface_parameters params) {
         color = color * sampledRGB;
     }
 
-    // Crevice ambient occlusion darkens deeper cracks and bumps subtly.
-    float creviceAO = mix(0.68f, 1.04f, h);
-    float3 finalColor = float3(color) * creviceAO;
+    // Organic world-space rain puddle mask (smooth mirror sheets across wet asphalt)
+    float pMacro = noise2D(worldPos.xz * 0.075f + float2(3.1f, 8.7f));
+    float pDetail = noise2D(worldPos.xz * 0.21f + float2(11.4f, 2.3f));
+    float puddleField = pMacro * 0.68f + pDetail * 0.32f;
+    float puddle = smoothstep(0.56f, 0.70f, puddleField);
+
+    // Crevice ambient occlusion darkens deeper cracks; wet puddles darken porous asphalt
+    float creviceAO = mix(0.70f, 1.04f, h);
+    float wetDarken = mix(1.0f, 0.56f, puddle);
+    float3 finalColor = float3(color) * creviceAO * wetDarken;
 
     float eps = 0.08f;
     float hL = asphaltHeight(sampleXZ - float2(eps, 0.0f));
@@ -120,21 +127,30 @@ void roadParallaxSurface(realitykit::surface_parameters params) {
 
     if (hasNormalTex) {
         float3 texN = (float3)params.textures().normal().sample(texSampler, uv).rgb * 2.0f - 1.0f;
-        pomNormal = normalize(float3(pomNormal.xy * 0.55f + texN.xy * 0.65f, 1.0f));
+        pomNormal = normalize(float3(pomNormal.xy * 0.50f + texN.xy * 0.70f, 1.0f));
     }
+    // Standing water fills aggregate bumps so reflections read crisp and mirror-smooth
+    float3 finalNormal = normalize(mix(pomNormal, float3(0.0f, 0.0f, 1.0f), puddle * 0.92f));
 
-    float roughness = clamp(float(params.material_constants().roughness_scale()), 0.35f, 0.85f);
+    float baseRough = clamp(float(params.material_constants().roughness_scale()), 0.08f, 0.92f);
+    float roughness = clamp(baseRough, 0.45f, 0.85f);
     if (hasRoughTex) {
         float texR = float(params.textures().roughness().sample(texSampler, uv).r);
-        roughness = clamp(texR * roughness, 0.34f, 0.86f);
+        roughness = clamp(texR * baseRough, 0.05f, 0.88f);
     }
-    // Slight damp sheen in low aggregate cavities
-    roughness = mix(max(0.32f, roughness - 0.16f), roughness, smoothstep(0.20f, 0.72f, h));
+    // Blend dry bumpy asphalt into mirror-like rain puddles (0.045 roughness)
+    roughness = mix(roughness, 0.045f, puddle);
+    roughness = mix(max(0.045f, roughness - 0.08f), roughness, smoothstep(0.18f, 0.72f, h));
+
+    // Grazing Fresnel specular boost inside wet puddles for sunset/skyline reflections
+    float ndotv = clamp(abs(V.y), 0.0f, 1.0f);
+    float fresnel = pow(1.0f - ndotv, 3.0f);
+    float metallic = mix(0.02f, 0.24f, puddle * (0.35f + 0.65f * fresnel));
 
     params.surface().set_base_color(half3(clamp(finalColor, 0.0f, 1.0f)));
-    params.surface().set_normal(pomNormal);
+    params.surface().set_normal(finalNormal);
     params.surface().set_roughness(half(roughness));
-    params.surface().set_metallic(0.02h);
+    params.surface().set_metallic(half(metallic));
 }
 
 // #5 Leaf Translucency (backlit sunlight glow through palm & tree canopies)

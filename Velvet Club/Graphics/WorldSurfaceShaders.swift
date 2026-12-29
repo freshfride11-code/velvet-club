@@ -504,11 +504,12 @@ enum DynamicIBLProbes {
         }
     }
 
-    /// Generates a lightweight 256x128 equirectangular sky/horizon/neon probe
-    /// using CoreGraphics (no external HDR files required).
+    /// Generates a rich 512x256 equirectangular Miami sky, glowing sun disc,
+    /// warm horizon cloud bands, skyline light ribbons, and turquoise bay bounce
+    /// so glass skyscrapers, metallic cars, and wet road puddles catch realistic reflections.
     private static func synthesizeEquirectangular(for phase: ProbePhase) -> CGImage? {
-        let width = 256
-        let height = 128
+        let width = 512
+        let height = 256
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(
             data: nil,
@@ -523,31 +524,34 @@ enum DynamicIBLProbes {
         }
 
         let colors: [CGColor]
+        let locations: [CGFloat] = [0.0, 0.28, 0.48, 0.54, 1.0]
         switch phase {
         case .day:
             colors = [
-                UIColor(red: 0.16, green: 0.44, blue: 0.88, alpha: 1).cgColor,
-                UIColor(red: 0.54, green: 0.78, blue: 0.96, alpha: 1).cgColor,
-                UIColor(red: 0.98, green: 0.94, blue: 0.86, alpha: 1).cgColor,
-                UIColor(red: 0.24, green: 0.26, blue: 0.28, alpha: 1).cgColor
+                UIColor(red: 0.14, green: 0.44, blue: 0.88, alpha: 1).cgColor,
+                UIColor(red: 0.46, green: 0.76, blue: 0.96, alpha: 1).cgColor,
+                UIColor(red: 0.96, green: 0.95, blue: 0.90, alpha: 1).cgColor,
+                UIColor(red: 0.18, green: 0.46, blue: 0.54, alpha: 1).cgColor,
+                UIColor(red: 0.14, green: 0.18, blue: 0.22, alpha: 1).cgColor
             ]
         case .golden:
             colors = [
-                UIColor(red: 0.18, green: 0.22, blue: 0.52, alpha: 1).cgColor,
-                UIColor(red: 0.88, green: 0.42, blue: 0.52, alpha: 1).cgColor,
-                UIColor(red: 1.00, green: 0.72, blue: 0.34, alpha: 1).cgColor,
-                UIColor(red: 0.14, green: 0.12, blue: 0.16, alpha: 1).cgColor
+                UIColor(red: 0.14, green: 0.22, blue: 0.54, alpha: 1).cgColor,
+                UIColor(red: 0.86, green: 0.44, blue: 0.48, alpha: 1).cgColor,
+                UIColor(red: 1.00, green: 0.76, blue: 0.36, alpha: 1).cgColor,
+                UIColor(red: 0.24, green: 0.30, blue: 0.34, alpha: 1).cgColor,
+                UIColor(red: 0.10, green: 0.11, blue: 0.14, alpha: 1).cgColor
             ]
         case .night:
             colors = [
-                UIColor(red: 0.03, green: 0.04, blue: 0.12, alpha: 1).cgColor,
-                UIColor(red: 0.10, green: 0.08, blue: 0.24, alpha: 1).cgColor,
-                UIColor(red: 0.45, green: 0.14, blue: 0.44, alpha: 1).cgColor,
-                UIColor(red: 0.04, green: 0.05, blue: 0.08, alpha: 1).cgColor
+                UIColor(red: 0.02, green: 0.03, blue: 0.10, alpha: 1).cgColor,
+                UIColor(red: 0.08, green: 0.07, blue: 0.22, alpha: 1).cgColor,
+                UIColor(red: 0.42, green: 0.16, blue: 0.44, alpha: 1).cgColor,
+                UIColor(red: 0.08, green: 0.14, blue: 0.20, alpha: 1).cgColor,
+                UIColor(red: 0.03, green: 0.04, blue: 0.06, alpha: 1).cgColor
             ]
         }
 
-        let locations: [CGFloat] = [0.0, 0.38, 0.52, 1.0]
         if let gradient = CGGradient(
             colorsSpace: colorSpace,
             colors: colors as CFArray,
@@ -561,11 +565,47 @@ enum DynamicIBLProbes {
             )
         }
 
-        // Subtle horizontal magenta/cyan boulevard light streaks for car reflections
-        ctx.setFillColor(UIColor(red: 0.96, green: 0.24, blue: 0.62, alpha: phase == .night ? 0.48 : 0.22).cgColor)
-        ctx.fill(CGRect(x: 24, y: 58, width: 62, height: 10))
-        ctx.setFillColor(UIColor(red: 0.14, green: 0.90, blue: 0.95, alpha: phase == .night ? 0.46 : 0.20).cgColor)
-        ctx.fill(CGRect(x: 158, y: 58, width: 62, height: 10))
+        // Bright sun glow disc for sharp metallic car & wet puddle specular highlights
+        if phase != .night {
+            let sunCenter = CGPoint(x: phase == .golden ? 164 : 210, y: phase == .golden ? 140 : 186)
+            let sunColors: [CGColor] = [
+                UIColor(red: 1.0, green: 0.98, blue: 0.90, alpha: 1.0).cgColor,
+                UIColor(red: 1.0, green: phase == .golden ? 0.72 : 0.92, blue: phase == .golden ? 0.32 : 0.76, alpha: 0.75).cgColor,
+                UIColor(red: 1.0, green: 0.55, blue: 0.25, alpha: 0.0).cgColor
+            ]
+            if let sunGrad = CGGradient(colorsSpace: colorSpace, colors: sunColors as CFArray, locations: [0.0, 0.28, 1.0]) {
+                ctx.drawRadialGradient(
+                    sunGrad,
+                    startCenter: sunCenter,
+                    startRadius: 2,
+                    endCenter: sunCenter,
+                    endRadius: phase == .golden ? 86 : 64,
+                    options: []
+                )
+            }
+        }
+
+        // Soft warm sunlit cloud streaks across upper sky for realistic glass tower reflections
+        let cloudColor = phase == .night
+            ? UIColor(red: 0.22, green: 0.16, blue: 0.36, alpha: 0.22)
+            : (phase == .golden
+               ? UIColor(red: 1.0, green: 0.80, blue: 0.56, alpha: 0.36)
+               : UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.42))
+        ctx.setFillColor(cloudColor.cgColor)
+        for (cx, cy, cw, ch) in [(48, 178, 118, 14), (210, 196, 142, 16), (368, 172, 112, 12), (112, 152, 96, 10)] {
+            ctx.fillEllipse(in: CGRect(x: cx, y: cy, width: cw, height: ch))
+        }
+
+        // Horizon skyline window glow & Miami boulevard neon reflections
+        let warmAlpha: CGFloat = phase == .night ? 0.55 : (phase == .golden ? 0.36 : 0.16)
+        ctx.setFillColor(UIColor(red: 1.0, green: 0.82, blue: 0.46, alpha: warmAlpha).cgColor)
+        for x in stride(from: 12, to: width - 16, by: 28) {
+            ctx.fill(CGRect(x: x, y: 122, width: 14, height: 10))
+        }
+        ctx.setFillColor(UIColor(red: 0.98, green: 0.26, blue: 0.64, alpha: phase == .night ? 0.52 : 0.26).cgColor)
+        ctx.fill(CGRect(x: 42, y: 114, width: 96, height: 10))
+        ctx.setFillColor(UIColor(red: 0.12, green: 0.92, blue: 0.96, alpha: phase == .night ? 0.50 : 0.24).cgColor)
+        ctx.fill(CGRect(x: 312, y: 114, width: 104, height: 10))
 
         return ctx.makeImage()
     }
