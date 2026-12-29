@@ -1574,6 +1574,16 @@ final class CityChunkStreamer {
 
     private func updateHaze() {
         hazeRoot?.isEnabled = true
+        if hybridNearOnly {
+            let baseInnerR = max(1.0, Float(VelvetPackStore.number("stream.hazeInnerRadius", 340)))
+            let targetHandoffR = Google3DTilesConfig.hybridNearRadiusMeters + 6.0
+            let xzScale = max(0.35, min(1.0, targetHandoffR / baseInnerR))
+            hazeBandInner?.scale = SIMD3<Float>(xzScale, 0.85, xzScale)
+            hazeBand?.scale = SIMD3<Float>(1.15, 1.0, 1.15)
+        } else {
+            hazeBandInner?.scale = .one
+            hazeBand?.scale = .one
+        }
     }
 
     private func makePerimeterRailings() -> Entity {

@@ -248,16 +248,26 @@ final class Google3DTilesStreamer {
     }
 
     private var maxResidentGLBTiles: Int {
+        let hybrid = Google3DTilesConfig.isHybridActive
+        let thermal = PerformanceGovernor.shared.appliedThermal
+        let base: Int
         switch DeviceProfile.detectedTier {
-        case .ultra: return 140
-        case .high: return 110
-        case .medium: return 56
-        case .low: return 28
-        case .safe: return 14
+        case .ultra: base = hybrid ? 96 : 140
+        case .high: base = hybrid ? 76 : 110
+        case .medium: base = hybrid ? 44 : 56
+        case .low: base = hybrid ? 22 : 28
+        case .safe: base = hybrid ? 12 : 14
         }
+        if thermal == .critical { return max(10, base / 2) }
+        if thermal == .serious { return max(14, (base * 3) / 4) }
+        return base
     }
 
     private var maxConcurrentDownloads: Int {
+        let thermal = PerformanceGovernor.shared.appliedThermal
+        if thermal == .critical || thermal == .serious {
+            return 2
+        }
         switch DeviceProfile.detectedTier {
         case .ultra: return 10
         case .high: return 8
@@ -335,6 +345,28 @@ final class Google3DTilesStreamer {
         let g = CGFloat(min(1.0, 0.58 + 0.42 * day + 0.02 * sunset))
         let b = CGFloat(min(1.0, 0.68 + 0.32 * day - 0.12 * sunset))
         currentTintColor = UIColor(red: r, green: g, blue: b, alpha: 1.0)
+        // Smoothly re-tint already-loaded skyline tiles so real Miami
+        // skyscrapers shift seamlessly from sunny day into orange sunset
+        // and cool twilight alongside the crisp near-street blocks.
+        for node in loadedGLBNodes {
+            guard let holder = node.entity else { continue }
+            for child in holder.children {
+                guard let model = child as? ModelEntity,
+                      var mats = model.model?.materials,
+                      !mats.isEmpty else { continue }
+                var changed = false
+                for idx in mats.indices {
+                    if var unlit = mats[idx] as? UnlitMaterial {
+                        unlit.color.tint = currentTintColor
+                        mats[idx] = unlit
+                        changed = true
+                    }
+                }
+                if changed {
+                    model.model?.materials = mats
+                }
+            }
+        }
     }
 
     /// Call once per frame on the street. Drives session init, hierarchical
@@ -371,7 +403,9 @@ final class Google3DTilesStreamer {
         let moved = hypot(
             playerPosition.x - lastTraversalPos.x,
             playerPosition.z - lastTraversalPos.z)
-        guard traversalTimer >= 0.28 || moved >= 8.0 else { return }
+        let thermal = PerformanceGovernor.shared.appliedThermal
+        let minInterval: Float = (thermal == .serious || thermal == .critical) ? 0.55 : 0.28
+        guard traversalTimer >= minInterval || moved >= 8.0 else { return }
         traversalTimer = 0
         lastTraversalPos = playerPosition
 
