@@ -599,7 +599,7 @@ struct ContentView: View {
                     .stroke(HUDTheme.borderGold, lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.55), radius: 8, y: 3)
-            .padding(.bottom, 18)
+            .padding(.bottom, 86)
             Spacer()
             VStack(spacing: 10) {
                 actionButton(title: VelvetPackStore.text("text.controls.exitCar", "Exit Car"),

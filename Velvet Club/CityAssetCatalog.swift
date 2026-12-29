@@ -124,6 +124,8 @@ final class CityAssetCatalog {
         // Bright white, aqua-glass, silver-glass, and limestone Brickell & Downtown towers
         let curatedSkyscrapers: [String] = VelvetPackStore.list(
             "catalog.miamiSkyscrapers", [
+            "city-skyscraper-grab-artdeco", "city-skyscraper-grab-office",
+            "city-skyscraper-grab-highrise", "city-skyscraper-grab-hotel",
             "city-skyscraper-aj", "city-skyscraper-an", "city-skyscraper-ad",
             "city-skyscraper-n", "city-skyscraper-at", "city-skyscraper-c",
             "city-skyscraper-bc", "city-skyscraper-as", "city-skyscraper-k",
@@ -140,6 +142,8 @@ final class CityAssetCatalog {
         // Bright crisp white, cream, seafoam-mint, peach, and coral Ocean Drive Art Deco blocks
         let curatedArtDeco: [String] = VelvetPackStore.list(
             "catalog.miamiArtDeco", [
+            "city-building-grab-mixed", "city-building-grab-theater",
+            "city-building-grab-deptstore", "city-building-grab-mall",
             "city-building-bh", "city-building-an", "city-building-bb",
             "city-building-as", "city-building-bk", "city-building-bd",
             "city-building-ar", "city-building-ax", "city-building-bm",

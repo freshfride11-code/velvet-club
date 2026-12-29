@@ -19,7 +19,7 @@ import simd
 /// Persistent configuration for Real-World Miami 3D (Google Photorealistic 3D Tiles).
 enum Google3DTilesConfig {
     private static let apiKeyDefaultsKey = "velvetclub.google3DTilesAPIKey"
-    private static let enabledDefaultsKey = "velvetclub.google3DTilesEnabledV2"
+    private static let enabledDefaultsKey = "velvetclub.google3DTilesEnabledV3"
     private static let hybridDefaultsKey = "velvetclub.google3DTilesHybridV1"
     private static let heightOffsetDefaultsKey = "velvetclub.google3DTilesHeightOffset"
 
@@ -36,9 +36,6 @@ enum Google3DTilesConfig {
         set {
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             UserDefaults.standard.set(trimmed, forKey: apiKeyDefaultsKey)
-            if !trimmed.isEmpty && UserDefaults.standard.object(forKey: enabledDefaultsKey) == nil {
-                UserDefaults.standard.set(true, forKey: enabledDefaultsKey)
-            }
         }
     }
 
@@ -61,7 +58,7 @@ enum Google3DTilesConfig {
     static var isEnabled: Bool {
         get {
             if UserDefaults.standard.object(forKey: enabledDefaultsKey) == nil {
-                return !resolvedAPIKey.isEmpty
+                return false
             }
             return UserDefaults.standard.bool(forKey: enabledDefaultsKey)
         }

@@ -1057,7 +1057,6 @@ enum VenueBuilder {
     ) {
         let catalog = CityAssetCatalog.shared
         let hasHedge = catalog.exists("city-hedge-wall")
-        let hasBillboard = catalog.exists("city-billboard")
         let hasStreetTree = catalog.exists("city-tree-street")
         let hasBusStop = catalog.exists("prop-bus-stop")
         let hasHydrant = catalog.exists("prop-hydrant")
@@ -1199,23 +1198,6 @@ enum VenueBuilder {
             }
         }
 
-        if hasBillboard {
-            for (bx, bz, yaw): (Float, Float, Float) in [
-                (80, 25.0, -Float.pi * 0.72),
-                (195, 25.0, -Float.pi * 0.78),
-                (-24, 24.5, Float.pi * 0.78),
-                (-260, 25.0, Float.pi * 0.72),
-            ] {
-                if contains(origin: origin, x: bx, z: bz) {
-                    upgradeWithUSDZ(
-                        named: "city-billboard",
-                        into: holder,
-                        at: SIMD3<Float>(bx - origin.x, 0, bz - origin.z),
-                        yaw: yaw,
-                        replacing: [])
-                }
-            }
-        }
     }
 
     private static func addPark(
