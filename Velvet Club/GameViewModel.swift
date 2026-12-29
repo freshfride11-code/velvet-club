@@ -2791,8 +2791,14 @@ final class GameViewModel: NSObject, ObservableObject {
             bounce += sin(progress * .pi) * 0.35
         }
 
+        // Feet on the visible road: when real Miami tiles are
+        // streaming, the tile root sits at the calibrated Ground
+        // Height offset, so the player ground follows it exactly.
+        let tileGroundOffset: Float =
+            (currentVenue == .street && Google3DTilesConfig.isActive)
+            ? Google3DTilesConfig.heightOffsetMeters : 0
         let groundY = currentLayout.groundHeight(
-            at: playerPosition)
+            at: playerPosition) + tileGroundOffset
         playerRig.root.position = SIMD3<Float>(
             playerPosition.x, groundY + bounce,
             playerPosition.z)
