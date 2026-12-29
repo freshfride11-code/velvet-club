@@ -19,7 +19,7 @@ import simd
 /// Persistent configuration for Real-World Miami 3D (Google Photorealistic 3D Tiles).
 enum Google3DTilesConfig {
     private static let apiKeyDefaultsKey = "velvetclub.google3DTilesAPIKey"
-    private static let enabledDefaultsKey = "velvetclub.google3DTilesEnabled"
+    private static let enabledDefaultsKey = "velvetclub.google3DTilesEnabledV2"
     private static let heightOffsetDefaultsKey = "velvetclub.google3DTilesHeightOffset"
 
     static var storedAPIKey: String {
@@ -157,6 +157,7 @@ final class Google3DTilesStreamer {
         var entity: Entity?
         var copyright: String?
         var lastTouchedTick: Int = 0
+        var lastDistance: Double = .greatestFiniteMagnitude
 
         init(id: String,
              uri: String?,
@@ -217,26 +218,27 @@ final class Google3DTilesStreamer {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 18
         cfg.timeoutIntervalForResource = 35
-        cfg.httpMaximumConnectionsPerHost = 6
+        cfg.httpMaximumConnectionsPerHost = 10
         cfg.urlCache = URLCache(memoryCapacity: 24 * 1024 * 1024, diskCapacity: 0)
         self.urlSession = URLSession(configuration: cfg)
     }
 
     private var maxResidentGLBTiles: Int {
         switch DeviceProfile.detectedTier {
-        case .ultra: return 56
-        case .high: return 46
-        case .medium: return 34
-        case .low: return 18
-        case .safe: return 10
+        case .ultra: return 110
+        case .high: return 88
+        case .medium: return 56
+        case .low: return 28
+        case .safe: return 14
         }
     }
 
     private var maxConcurrentDownloads: Int {
         switch DeviceProfile.detectedTier {
-        case .ultra, .high: return 5
-        case .medium: return 4
-        case .low, .safe: return 2
+        case .ultra: return 10
+        case .high: return 8
+        case .medium: return 6
+        case .low, .safe: return 3
         }
     }
 
@@ -565,21 +567,31 @@ final class Google3DTilesStreamer {
         let viewerECEF = origin.worldToECEF(viewerWorld)
 
         let maxRenderDist: Double = 3200.0
-        let sseNumerator: Double = 720.0
+        // Proper SSE: geometricError * screenHeightPx /
+        // (2 * dist * tan(verticalFOV/2)). Old fixed 720
+        // understated error ~30% on this phone (1290px short
+        // side, 64 degree vertical FOV gives ~1032), so near
+        // tiles stopped refining one level too early.
+        let screenHeightPx = Double(min(
+            UIScreen.main.nativeBounds.width,
+            UIScreen.main.nativeBounds.height))
+        let halfFOV = Double(CityCamera.fovDegrees) * .pi / 360.0
+        let sseNumerator = screenHeightPx / (2.0 * tan(halfFOV))
 
         var desiredVisible: Set<ObjectIdentifier> = []
         var fetchQueue: [(node: TileNode, priority: Double)] = []
 
         func targetSSE(forDistance dist: Double) -> Double {
-            if dist < 240.0 { return 10.0 }
-            if dist < 850.0 { return 22.0 }
-            return 46.0
+            if dist < 300.0 { return 8.0 }
+            if dist < 900.0 { return 16.0 }
+            return 32.0
         }
 
         /// Returns true if this subtree has visible content ready to display.
         @discardableResult
         func visit(_ node: TileNode) -> Bool {
             let dist = node.bounds.distance(to: viewerECEF)
+            node.lastDistance = dist
             if dist > maxRenderDist {
                 return false
             }
@@ -590,7 +602,7 @@ final class Google3DTilesStreamer {
             // External tileset JSON node: fetch subtree first
             if node.isExternalTileset {
                 if node.state == .unloaded {
-                    fetchQueue.append((node, dist * 0.25))
+                    fetchQueue.append((node, dist - 1000.0))
                     return false
                 }
                 // Snapshot isolated state first: compound || on a
@@ -640,7 +652,7 @@ final class Google3DTilesStreamer {
                     return true
                 }
                 if node.state == .unloaded {
-                    fetchQueue.append((node, dist))
+                    fetchQueue.append((node, dist - min(node.geometricError, 40.0)))
                 }
                 return false
             }
@@ -691,8 +703,10 @@ final class Google3DTilesStreamer {
         }
 
         // Dispatch highest-priority fetches within concurrency & memory budgets
+        let nearestQueued = fetchQueue.map(\.priority).min() ?? .infinity
         guard MemoryBudget.allows(.cityChunks, footprintMB: footprintMB)
-                || loadedGLBNodes.count < 8 else { return }
+                || loadedGLBNodes.count < 8
+                || nearestQueued < 300.0 else { return }
 
         fetchQueue.sort { $0.priority < $1.priority }
         for item in fetchQueue {
@@ -797,7 +811,12 @@ final class Google3DTilesStreamer {
         protected: Set<ObjectIdentifier> = []
     ) {
         guard loadedGLBNodes.count > keepCount else { return }
-        let sorted = loadedGLBNodes.sorted { $0.lastTouchedTick < $1.lastTouchedTick }
+        let sorted = loadedGLBNodes.sorted {
+            if $0.lastDistance != $1.lastDistance {
+                return $0.lastDistance > $1.lastDistance
+            }
+            return $0.lastTouchedTick < $1.lastTouchedTick
+        }
         var evicted: Set<ObjectIdentifier> = []
         var remaining = loadedGLBNodes.count
         for node in sorted {
