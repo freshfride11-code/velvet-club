@@ -326,12 +326,12 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var cityClockSymbol: String = "sun.max.fill"
     @Published var cityClockDetail: String = ""
     @Published var showCityClockInfo: Bool = false
-    @Published var assetStatus: String = "Loading club assets"
+    @Published var assetStatus: String = "Loading your apartment"
     @Published var playerGender: PlayerGender = .female
 
     // Phase 2 venue state for the HUD, door prompt and
     // venue menu. venueLoadingText is empty when idle.
-    @Published var currentVenue: Venue = .club
+    @Published var currentVenue: Venue = .apartment
     @Published var nearbyDoorLabel: String = ""
     @Published var venueLoadingText: String = ""
     /// Full-screen place fade, 0 clear and 1 black.
@@ -928,8 +928,8 @@ final class GameViewModel: NSObject, ObservableObject {
     private var nextLightChangeAt: Float = 0
 
     // Player and camera state
-    private var playerPosition = ClubLayout.playerSpawn
-    private var playerYaw: Float = .pi
+    private var playerPosition = VenueLayout.layout(for: .apartment).spawn
+    private var playerYaw: Float = VenueLayout.layout(for: .apartment).spawnYaw
     private var cameraYaw: Float = 0
     private var cameraPitch: Float = CityCamera.defaultPitch
     /// Player walk speed, player.walkSpeed in a pack.
@@ -951,7 +951,7 @@ final class GameViewModel: NSObject, ObservableObject {
     private var orbitIdleSeconds: Float = 10
     private var isPlayerMoving = false
     private var seatedSeat: VenueLayout.Seat?
-    private var standPosition = ClubLayout.playerSpawn
+    private var standPosition = VenueLayout.layout(for: .apartment).spawn
 
     // Animation state
     private var elapsed: Float = 0
@@ -1135,15 +1135,21 @@ final class GameViewModel: NSObject, ObservableObject {
         proceduralClub = root.findEntity(named: "proceduralClub")
         collectEffects(in: root)
 
-        // Venue lights and club door markers. Both toggle
-        // per venue in applyVenueVisibility.
+        // Venue lights and door markers for the starting venue.
         let lights = VenueScene.makeVenueLights()
+        VenueScene.placeVenueLights(lights, layout: currentLayout)
         root.addChild(lights)
         venueLights = lights
         let markers = VenueScene.makeDoorMarkers(
-            layout: VenueLayout.layout(for: .club))
+            layout: currentLayout)
         root.addChild(markers)
         doorMarkerGroup = markers
+        if currentVenue != .club {
+            let fallback = VenueScene.makeFallbackRoom(layout: currentLayout)
+            root.addChild(fallback)
+            venueHolders[currentVenue] = fallback
+            unloadClubResidencyForStreet()
+        }
 
         playerRig.installCapsule(AvatarFactory.makeAvatar(
             bodyColor: UIColor(red: 0.95, green: 0.75, blue: 0.20, alpha: 1),
@@ -1594,6 +1600,72 @@ final class GameViewModel: NSObject, ObservableObject {
             func yieldMs(_ ms: UInt64) async {
                 try? await Task.sleep(
                     nanoseconds: ms * 1_000_000)
+            }
+
+            if currentVenue != .club {
+                let startVenue = currentVenue
+                let layout = VenueLayout.layout(for: startVenue)
+                let interiorAsset = VelvetPackStore.config
+                    .interiorAssets[startVenue.rawValue] ?? startVenue.assetName
+                crumb("Loading \(startVenue.displayName)", 0.10)
+                if let loadedModel = await loadVenueModel(
+                    interiorAsset: interiorAsset, venue: startVenue),
+                   generation == launchStreamGeneration,
+                   currentVenue == startVenue {
+                    let loaded = AssetLoader.makeVenueHolder(
+                        from: loadedModel.model, venue: startVenue,
+                        assetName: loadedModel.assetName)
+                    RenderPolish.polishLoadedAsset(
+                        loaded.holder, venue: startVenue)
+                    venueHolders[startVenue]?.removeFromParent()
+                    root.addChild(loaded.holder)
+                    venueHolders[startVenue] = loaded.holder
+                } else if venueHolders[startVenue] == nil {
+                    let fallback = VenueScene.makeFallbackRoom(layout: layout)
+                    root.addChild(fallback)
+                    venueHolders[startVenue] = fallback
+                }
+                syncApartmentDecorVisibility(for: startVenue)
+                applyVenueVisibility()
+                await yieldMs(80)
+
+                let launchGender = playerGender
+                crumb("Loading your character", 0.35)
+                if let entity = await AssetLoader.loadRigClone(
+                    named: "player-\(launchGender.rawValue)-idle"),
+                   playerGender == launchGender,
+                   generation == launchStreamGeneration {
+                    var visual = AssetLoader.CharacterVisual()
+                    visual.idle = entity
+                    playerVisuals = [launchGender: visual]
+                    playerRig.installIdle(
+                        entity, heightScale: 1.0,
+                        polish: false, startAnimation: false)
+                    playerInstalledGender = launchGender
+                    await yieldMs(80)
+                    applyAppearanceTint()
+                    playerRig.show(.idle)
+                }
+                crumb("Loading movement animation", 0.65)
+                if hasMemoryHeadroom(for: .secondaryAnimation),
+                   let clip = await AssetLoader.loadClipClone(
+                    named: "player-\(launchGender.rawValue)-walk"),
+                   playerInstalledGender == launchGender,
+                   generation == launchStreamGeneration {
+                    playerRig.installClip(
+                        .walk, entity: clip, heightScale: 1.0,
+                        polish: false, startAnimation: false)
+                    applyAppearanceTint()
+                }
+                loadVenueNPCVisuals(for: startVenue)
+                applyDuskIBL(to: root)
+                publishCityClock(force: true)
+                updateNearestNPC()
+                isLoadingAssets = false
+                launchStreamFinished = true
+                clearVenueBreadcrumb()
+                assetStatus = "\(startVenue.displayName) ready"
+                return
             }
 
             crumb("Launch: club geometry parse "

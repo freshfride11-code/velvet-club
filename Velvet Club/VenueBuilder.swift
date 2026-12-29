@@ -1724,6 +1724,7 @@ enum VenueBuilder {
     ) {
         let signs: [(title: String, pos: SIMD3<Float>, yaw: Float, pink: Bool)] = [
             ("VELVET CLUB", SIMD3<Float>(-3, 4.9, -9.6), 0, true),
+            ("THE RESIDENCE", SIMD3<Float>(-126.4, 5.2, 460.0), -Float.pi * 0.5, false),
             ("VELVET MALL", SIMD3<Float>(62, 5.2, -9.6), 0, false),
             ("ROYAL HOTEL", SIMD3<Float>(-34, 5.2, -9.6), 0, false),
             ("VELVET CINEMA", SIMD3<Float>(142, 5.2, -9.6), 0, true),

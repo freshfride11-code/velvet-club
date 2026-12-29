@@ -595,7 +595,7 @@ enum VenueLayout {
         ],
         doors: [
             Door(id: "street-to-boutique", position: SIMD3<Float>(-19, 0, -3.0), destination: .boutique, spawn: SIMD3<Float>(0, 0, 6.7), spawnYaw: Float.pi),
-            Door(id: "street-to-apartment", position: SIMD3<Float>(-9, 0, -2.6), destination: .apartment, spawn: SIMD3<Float>(0, 0, -6.6), spawnYaw: 0),
+            Door(id: "street-to-apartment", position: SIMD3<Float>(-127.5, 0, 460.0), destination: .apartment, spawn: SIMD3<Float>(0, 0, -4.8), spawnYaw: 0),
             Door(id: "street-to-club", position: SIMD3<Float>(0, 0, -3.0), destination: .club, spawn: SIMD3<Float>(16, 0, 12.8), spawnYaw: Float.pi),
             Door(id: "street-to-rooftop", position: SIMD3<Float>(9, 0, -3.0), destination: .rooftop, spawn: SIMD3<Float>(-14.5, 0, -7.35), spawnYaw: 0),
             Door(id: "street-to-chapel", position: SIMD3<Float>(19, 0, -3.0), destination: .chapel, spawn: SIMD3<Float>(0, 0, 13.3), spawnYaw: Float.pi),
@@ -736,7 +736,7 @@ enum VenueLayout {
     private static let apartment = Layout(
         venue: .apartment, width: 22, depth: 16,
         wallHeight: 3.6,
-        spawn: SIMD3<Float>(0, 0, -6.6), spawnYaw: 0,
+        spawn: SIMD3<Float>(0, 0, -4.8), spawnYaw: 0,
         cameraMinX: -10.7, cameraMaxX: 10.7,
         cameraMinZ: -7.7, cameraMaxZ: 7.7,
         cameraMinY: 0.8, cameraMaxY: 3.4,
@@ -783,7 +783,7 @@ enum VenueLayout {
             Seat(8.35, 4, yaw: -Float.pi / 2, seatHeight: 0.75, floorHeight: 0.05, label: "bed edge"),
         ],
         doors: [
-            Door(id: "apartment-to-street", position: SIMD3<Float>(0, 0, -7), destination: .street, spawn: SIMD3<Float>(-9, 0, -2.0), spawnYaw: 0),
+            Door(id: "apartment-to-street", position: SIMD3<Float>(0, 0, -7), destination: .street, spawn: SIMD3<Float>(-129.5, 0, 460.0), spawnYaw: Float.pi),
         ],
         npcPlacements: [
             NPCPlacement(npc: NPCData.apartmentResident, behaviour: .wander, waypoints: [SIMD3<Float>(-4, 0, 0), SIMD3<Float>(1.6, 0, -5.6), SIMD3<Float>(2, 0, -3), SIMD3<Float>(0, 0, 4.5)], scale: 0.98),
