@@ -841,6 +841,16 @@ enum VenueBuilder {
                 return
             }
 
+            // Step 3 (Hybrid A): in 2-Zone Hybrid mode, build every real OSM
+            // building lot at its exact footprint and height with crisp Miami
+            // PBR glass towers, Art Deco hotels, balconies, lit windows, and
+            // glowing neon storefronts so close-up streets stay game-sharp.
+            if Google3DTilesConfig.isHybridActive {
+                MiamiOSMBuildingBuilder.build(
+                    lot: lot, to: holder, origin: origin, bank: bank, full: full)
+                return
+            }
+
             // Curated Miami architectural pools: bright white/aqua Brickell towers,
             // pastel Ocean Drive Art Deco, and gleaming Venetian Island waterfront villas.
             let pool: [String]
