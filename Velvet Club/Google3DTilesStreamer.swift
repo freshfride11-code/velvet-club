@@ -225,8 +225,8 @@ final class Google3DTilesStreamer {
 
     private var maxResidentGLBTiles: Int {
         switch DeviceProfile.detectedTier {
-        case .ultra: return 110
-        case .high: return 88
+        case .ultra: return 140
+        case .high: return 110
         case .medium: return 56
         case .low: return 28
         case .safe: return 14
@@ -597,7 +597,13 @@ final class Google3DTilesStreamer {
             }
 
             let sse = (node.geometricError * sseNumerator) / max(dist, 4.0)
-            let wantsRefine = sse > targetSSE(forDistance: dist)
+            // Near field must reach leaf detail: inside 160m force
+            // refinement regardless of SSE until geometric error
+            // is sub-metre, so trees/roofs beside the player are
+            // never the melted coarse parent from screenshots.
+            let nearForceRefine = dist < 160.0 && node.geometricError > 0.6
+            let wantsRefine = nearForceRefine
+                || sse > targetSSE(forDistance: dist)
 
             // External tileset JSON node: fetch subtree first
             if node.isExternalTileset {
@@ -634,7 +640,11 @@ final class Google3DTilesStreamer {
 
                 let nodeURI = node.uri
                 let nodeIsExternal = node.isExternalTileset
-                if anyChildInRange && (allRelevantChildrenReady || nodeURI == nil || nodeIsExternal) {
+                // Near player, drop the coarse parent as soon as
+                // any refined child is visible instead of holding
+                // the melted parent until every child lands.
+                let nearChildVisible = dist < 160.0 && !childVisibleIDs.isEmpty
+                if anyChildInRange && (allRelevantChildrenReady || nearChildVisible || nodeURI == nil || nodeIsExternal) {
                     if node.refine == "ADD", let _ = node.entity {
                         node.lastTouchedTick = tickCounter
                         desiredVisible.insert(ObjectIdentifier(node))
