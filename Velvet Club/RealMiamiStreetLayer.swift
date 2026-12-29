@@ -4,14 +4,10 @@
 //
 //  Architecture 1 clean real-GPS Miami street layer.
 //
-//  Streams crisp wet-asphalt PBR roads, raised stone curbs, limestone
-//  sidewalks, lane markings, zebra crosswalks, 3D USDZ Miami palms,
-//  realistic streetlamps, and Velvet Club's hero entrance directly inside
-//  the surgically clipped Google Photorealistic 3D Tiles road corridors.
-//
-//  Uses ONLY CityMap.roadPolylines (real WGS84 GPS centerlines) with zero
-//  conflicting straight grid, zero grid buildings, zero giant billboards,
-//  and zero floating diorama signs.
+//  Streams crisp wet-asphalt PBR roads, flush limestone sidewalks, raised
+//  stone curbs, lane markings, zebra crosswalks, properly grounded 3D USDZ
+//  Miami palms, and realistic streetlamps directly into the surgically
+//  clipped Google Photorealistic 3D Tiles road corridors at Y = 0.
 //
 
 import Foundation
@@ -26,13 +22,11 @@ final class RealMiamiStreetLayer {
     private let bank = CityMeshBank()
     private var attached = false
     private var activeSegments: [String: Entity] = [:]
-    private var clubHeroLoaded = false
-    private var clubHeroEntity: Entity?
     private var lastUpdatePos = SIMD3<Float>(repeating: 99_999)
     private var streamGeneration = 0
 
-    private static let streamRadius: Float = 340.0
-    private static let unloadRadius: Float = 420.0
+    private static let streamRadius: Float = 320.0
+    private static let unloadRadius: Float = 400.0
 
     init() {
         root.name = "realMiamiStreetLayer"
@@ -44,11 +38,7 @@ final class RealMiamiStreetLayer {
             parent.addChild(root)
         }
         attached = true
-        root.position.y = Google3DTilesConfig.heightOffsetMeters
-    }
-
-    func applyHeightOffset(_ meters: Float) {
-        root.position.y = meters
+        root.position.y = 0
     }
 
     func unload() {
@@ -57,9 +47,6 @@ final class RealMiamiStreetLayer {
             ent.removeFromParent()
         }
         activeSegments.removeAll()
-        clubHeroEntity?.removeFromParent()
-        clubHeroEntity = nil
-        clubHeroLoaded = false
         for child in Array(root.children) {
             child.removeFromParent()
         }
@@ -72,45 +59,13 @@ final class RealMiamiStreetLayer {
         root.isEnabled = shouldRun
         guard shouldRun else { return }
 
-        root.position.y = Google3DTilesConfig.heightOffsetMeters
-
         let moved = hypot(
             playerPosition.x - lastUpdatePos.x,
             playerPosition.z - lastUpdatePos.z)
         guard moved >= 12.0 || activeSegments.isEmpty else { return }
         lastUpdatePos = playerPosition
 
-        ensureVelvetClubHero()
         streamRoadSegments(around: playerPosition)
-    }
-
-    // MARK: - Velvet Club Hero Facade on Real Biscayne Blvd
-
-    private func ensureVelvetClubHero() {
-        guard !clubHeroLoaded else { return }
-        clubHeroLoaded = true
-        let gen = streamGeneration
-        let catalog = CityAssetCatalog.shared
-        guard catalog.exists("landmark-velvet-club") else { return }
-
-        Task { @MainActor [weak self] in
-            guard let self, gen == self.streamGeneration else { return }
-            guard let clone = await AssetLoader.loadRigidClone(named: "landmark-velvet-club"),
-                  gen == self.streamGeneration,
-                  self.root.parent != nil else { return }
-            let b = clone.visualBounds(relativeTo: nil)
-            let ex = b.extents.x
-            let ez = b.extents.z
-            if ex.isFinite && ez.isFinite && ex > 0.1 && ez > 0.1 {
-                let sXZ = min(1.0, min(26.0 / ex, 18.0 / ez))
-                clone.scale = clone.scale * SIMD3<Float>(sXZ, max(sXZ, 1.0), sXZ)
-            }
-            clone.position = SIMD3<Float>(-2.0, 0.04, -19.0)
-            clone.orientation = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
-            clone.name = "realMiamiVelvetClubHero"
-            self.root.addChild(clone)
-            self.clubHeroEntity = clone
-        }
     }
 
     // MARK: - Real-GPS Road Corridor Streaming
@@ -146,7 +101,6 @@ final class RealMiamiStreetLayer {
             }
         }
 
-        // Unload far segments cleanly to keep RAM minimal
         let staleKeys = activeSegments.keys.filter { !keepKeys.contains($0) }
         for k in staleKeys {
             activeSegments[k]?.removeFromParent()
@@ -159,7 +113,7 @@ final class RealMiamiStreetLayer {
         x: Float, z: Float, polys: [CityRoadPolyline]
     ) -> Bool {
         for poly in polys where poly.bounds.contains(x: x, z: z) {
-            if poly.distanceToCenterline(x: x, z: z) <= poly.halfWidth + 0.4 {
+            if poly.distanceToCenterline(x: x, z: z) <= poly.halfWidth + 0.45 {
                 return true
             }
         }
@@ -195,45 +149,45 @@ final class RealMiamiStreetLayer {
         let subStep: Float = 16.0
         let steps = max(1, Int(ceil(totalLen / subStep)))
         let stepLen = totalLen / Float(steps)
-        let overlapLen = stepLen + 0.9
+        let overlapLen = stepLen + 0.8
 
         for s in 0..<steps {
             let tMid = (Float(s) + 0.5) / Float(steps)
             let midX = a.x + dx * tMid
             let midZ = a.y + dz * tMid
-            let deckY: Float = 0.04
+            let deckY: Float = 0.02
 
-            // 1. Crisp wet-asphalt PBR road deck
+            // 1. Crisp wet-asphalt PBR road deck flush at Y = 0.02
             let deck = bank.entity(
-                mesh: bank.box(SIMD3<Float>(fullW, 0.024, overlapLen)),
+                mesh: bank.box(SIMD3<Float>(fullW, 0.02, overlapLen)),
                 material: bank.asphalt,
-                at: SIMD3<Float>(midX, deckY - 0.012, midZ),
+                at: SIMD3<Float>(midX, deckY - 0.01, midZ),
                 name: "realMiamiAsphalt")
             deck.orientation = qYaw
             holder.addChild(deck)
 
-            // 2. Double-yellow center median
+            // 2. Double-yellow center median cleanly above asphalt
             for offset: Float in [-0.15, 0.15] {
                 let mx = midX + rightX * offset
                 let mz = midZ + rightZ * offset
                 let line = bank.entity(
-                    mesh: bank.box(SIMD3<Float>(0.11, 0.012, stepLen + 0.2)),
+                    mesh: bank.box(SIMD3<Float>(0.11, 0.01, stepLen + 0.15)),
                     material: bank.yellowPaint,
-                    at: SIMD3<Float>(mx, deckY + 0.012, mz),
+                    at: SIMD3<Float>(mx, deckY + 0.01, mz),
                     name: "realMiamiMedian")
                 line.orientation = qYaw
                 holder.addChild(line)
             }
 
-            // 3. White shoulder lines
+            // 3. Crisp white shoulder lines
             for side: Float in [-1, 1] {
                 let shOff = side * max(1.0, halfW - 0.36)
                 let sx = midX + rightX * shOff
                 let sz = midZ + rightZ * shOff
                 let shoulder = bank.entity(
-                    mesh: bank.box(SIMD3<Float>(0.11, 0.012, stepLen + 0.2)),
+                    mesh: bank.box(SIMD3<Float>(0.11, 0.01, stepLen + 0.15)),
                     material: bank.lanePaint,
-                    at: SIMD3<Float>(sx, deckY + 0.012, sz),
+                    at: SIMD3<Float>(sx, deckY + 0.01, sz),
                     name: "realMiamiShoulder")
                 shoulder.orientation = qYaw
                 holder.addChild(shoulder)
@@ -246,49 +200,48 @@ final class RealMiamiStreetLayer {
                     let lx = midX + rightX * laneOff
                     let lz = midZ + rightZ * laneOff
                     let dash = bank.entity(
-                        mesh: bank.box(SIMD3<Float>(0.13, 0.012, min(4.2, stepLen * 0.55))),
+                        mesh: bank.box(SIMD3<Float>(0.13, 0.01, min(4.2, stepLen * 0.55))),
                         material: bank.lanePaint,
-                        at: SIMD3<Float>(lx, deckY + 0.012, lz),
+                        at: SIMD3<Float>(lx, deckY + 0.01, lz),
                         name: "realMiamiDash")
                     dash.orientation = qYaw
                     holder.addChild(dash)
                 }
             }
 
-            // 5. Flanking limestone sidewalks, raised stone curbs, 3D palms & streetlamps
+            // 5. Flanking curbs, sidewalks & grounded 3D palms/streetlamps
             if !isCauseway {
                 for side: Float in [-1, 1] {
-                    let curbOff = side * (halfW + 0.14)
+                    let curbOff = side * (halfW + 0.12)
                     let cx = midX + rightX * curbOff
                     let cz = midZ + rightZ * curbOff
                     if !isOnAnyRoadAsphalt(x: cx, z: cz, polys: allPolys) {
                         let curb = bank.entity(
-                            mesh: bank.box(SIMD3<Float>(0.26, 0.13, overlapLen)),
+                            mesh: bank.box(SIMD3<Float>(0.22, 0.09, overlapLen)),
                             material: bank.curb,
-                            at: SIMD3<Float>(cx, 0.072, cz),
+                            at: SIMD3<Float>(cx, 0.045, cz),
                             name: "realMiamiCurb")
                         curb.orientation = qYaw
                         holder.addChild(curb)
                     }
 
-                    let walkOff = side * (halfW + 1.85)
+                    let walkOff = side * (halfW + 1.55)
                     let wx = midX + rightX * walkOff
                     let wz = midZ + rightZ * walkOff
                     if !isOnAnyRoadAsphalt(x: wx, z: wz, polys: allPolys) {
                         let walk = bank.entity(
-                            mesh: bank.box(SIMD3<Float>(3.2, 0.05, overlapLen)),
+                            mesh: bank.box(SIMD3<Float>(2.6, 0.03, overlapLen)),
                             material: bank.sidewalk,
-                            at: SIMD3<Float>(wx, 0.046, wz),
+                            at: SIMD3<Float>(wx, 0.025, wz),
                             name: "realMiamiSidewalk")
                         walk.orientation = qYaw
                         holder.addChild(walk)
 
-                        // Alternate crisp 3D USDZ Miami palms & realistic streetlamps
-                        let propOff = side * (halfW + 2.15)
+                        let propOff = side * (halfW + 2.05)
                         let px = midX + rightX * propOff
                         let pz = midZ + rightZ * propOff
                         if !isOnAnyRoadAsphalt(x: px, z: pz, polys: allPolys) {
-                            let phase = (segIdx + s + (side > 0 ? 1 : 0)) % 3
+                            let phase = (segIdx + s + (side > 0 ? 1 : 0)) % 4
                             if phase == 0 {
                                 spawnSidewalkUSDZ(
                                     into: holder,
@@ -299,9 +252,9 @@ final class RealMiamiStreetLayer {
                                         "city-palm-tall"
                                     ],
                                     seed: abs(Int(px * 17) ^ Int(pz * 31)),
-                                    at: SIMD3<Float>(px, 0.05, pz),
+                                    at: SIMD3<Float>(px, 0.04, pz),
                                     yaw: Float(abs(Int(px + pz)) % 6))
-                            } else if phase == 1 {
+                            } else if phase == 2 {
                                 let lampYaw = yaw + (side > 0 ? -Float.pi * 0.5 : Float.pi * 0.5)
                                 spawnSidewalkUSDZ(
                                     into: holder,
@@ -311,7 +264,7 @@ final class RealMiamiStreetLayer {
                                         "city-lamp"
                                     ],
                                     seed: 0,
-                                    at: SIMD3<Float>(px, 0.05, pz),
+                                    at: SIMD3<Float>(px, 0.04, pz),
                                     yaw: lampYaw)
                             }
                         }
@@ -326,9 +279,9 @@ final class RealMiamiStreetLayer {
                         let px = midX + rightX * lat
                         let pz = midZ + rightZ * lat
                         let stripe = bank.entity(
-                            mesh: bank.box(SIMD3<Float>(0.46, 0.014, 2.5)),
+                            mesh: bank.box(SIMD3<Float>(0.46, 0.012, 2.5)),
                             material: bank.lanePaint,
-                            at: SIMD3<Float>(px, deckY + 0.014, pz),
+                            at: SIMD3<Float>(px, deckY + 0.012, pz),
                             name: "realMiamiCrosswalk")
                         stripe.orientation = qYaw
                         holder.addChild(stripe)
@@ -341,6 +294,8 @@ final class RealMiamiStreetLayer {
         return holder
     }
 
+    /// Loads and grounds a 3D USDZ palm or streetlamp cleanly at `pos.y`
+    /// using its visualBounds.min.y so nothing ever sinks or floats.
     private func spawnSidewalkUSDZ(
         into holder: Entity,
         candidates: [String],
@@ -358,7 +313,12 @@ final class RealMiamiStreetLayer {
             guard let clone = await AssetLoader.loadRigidClone(named: chosen),
                   gen == self.streamGeneration,
                   holder.parent != nil else { return }
-            clone.position = pos
+            var placed = pos
+            let b = clone.visualBounds(relativeTo: nil)
+            if b.min.y.isFinite && abs(b.min.y) > 0.02 {
+                placed.y -= b.min.y
+            }
+            clone.position = placed
             clone.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
             holder.addChild(clone)
         }

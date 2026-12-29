@@ -102,43 +102,26 @@ struct DecodedGLBTile: Sendable {
     let minWorldY: Float
     let boundsMin: SIMD3<Float>
     let boundsMax: SIMD3<Float>
+    /// 15th-percentile ground vertex Y near world origin (0, 0) if this tile
+    /// overlaps spawn, used to auto-align Google's real Biscayne Blvd to Y = 0.
+    let spawnGroundY: Float?
 }
 
 /// Thread-safe Architecture 1 clipping mask used off-MainActor during GLB
 /// decoding to surgically remove melted aerial-scan road asphalt, pancake
-/// cars, and overhanging palm blobs along real-GPS Miami road corridors
+/// cars, and low bush/curb blobs along real-GPS Miami road corridors
 /// while keeping 100% of real Miami skyscrapers solid and unbroken.
 struct GLBRoadClipMask: Sendable {
-    struct ClearBox: Sendable {
-        let minX: Float
-        let maxX: Float
-        let minZ: Float
-        let maxZ: Float
-        let maxY: Float
-    }
-
     let corridors: [CityRoadPolyline]
     let sidewalkPad: Float
     let maxRoadClipY: Float
-    let clearBoxes: [ClearBox]
 
     static let miamiDefault: GLBRoadClipMask = GLBRoadClipMask(
         corridors: CityMap.roadPolylines,
-        sidewalkPad: 3.4,
-        maxRoadClipY: 10.5,
-        clearBoxes: [
-            // Keep Velvet Club's hero lot crisp on real Biscayne Blvd
-            ClearBox(minX: -18, maxX: 14, minZ: -30, maxZ: -8, maxY: 22.0)
-        ])
+        sidewalkPad: 2.8,
+        maxRoadClipY: 4.5)
 
     func shouldClip(x: Float, y: Float, z: Float) -> Bool {
-        for box in clearBoxes {
-            if y <= box.maxY
-                && x >= box.minX && x <= box.maxX
-                && z >= box.minZ && z <= box.maxZ {
-                return true
-            }
-        }
         guard y <= maxRoadClipY else { return false }
         for poly in corridors where poly.bounds.contains(x: x, z: z) {
             if poly.distanceToCenterline(x: x, z: z) <= poly.halfWidth + sidewalkPad {
@@ -236,6 +219,7 @@ enum GLBDecoder {
         var minY: Float = .greatestFiniteMagnitude
         var bMin = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
         var bMax = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
+        var spawnYSamples: [Float] = []
 
         func visitNode(_ nodeIndex: Int, parentMatrix: simd_double4x4) {
             guard nodeIndex >= 0 && nodeIndex < nodes.count else { return }
@@ -268,6 +252,11 @@ enum GLBDecoder {
                         if wp.y < minY { minY = wp.y }
                         bMin = simd_min(bMin, wp)
                         bMax = simd_max(bMax, wp)
+                        if abs(wp.x) < 22.0 && abs(wp.z) < 22.0
+                            && wp.y > -20.0 && wp.y < 15.0
+                            && spawnYSamples.count < 512 {
+                            spawnYSamples.append(wp.y)
+                        }
                     }
 
                     var indices: [UInt32] = []
@@ -394,12 +383,19 @@ enum GLBDecoder {
         }
 
         guard !decodedParts.isEmpty else { return nil }
+        var spawnGroundY: Float? = nil
+        if spawnYSamples.count >= 12 {
+            spawnYSamples.sort()
+            let idx = max(0, min(spawnYSamples.count - 1, spawnYSamples.count * 15 / 100))
+            spawnGroundY = spawnYSamples[idx]
+        }
         return DecodedGLBTile(
             parts: decodedParts,
             copyright: copyright,
             minWorldY: minY.isFinite ? minY : 0,
             boundsMin: bMin,
-            boundsMax: bMax)
+            boundsMax: bMax,
+            spawnGroundY: spawnGroundY)
     }
 
     /// Builds a RealityKit Entity from a CPU-decoded GLB tile on MainActor.
@@ -424,7 +420,6 @@ enum GLBDecoder {
             }
 
             var material = UnlitMaterial()
-            material.faceCulling = .none
             if let texData = part.textureBytes,
                let tex = loadTexture(data: texData, ext: part.textureFileExtension, name: "\(name)_t\(partIndex)") {
                 material.color = .init(tint: tintColor, texture: .init(tex))

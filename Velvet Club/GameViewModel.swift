@@ -2807,14 +2807,10 @@ final class GameViewModel: NSObject, ObservableObject {
             bounce += sin(progress * .pi) * 0.35
         }
 
-        // Feet on the visible road: when real Miami tiles are
-        // streaming, the tile root sits at the calibrated Ground
-        // Height offset, so the player ground follows it exactly.
-        let tileGroundOffset: Float =
-            (currentVenue == .street && Google3DTilesConfig.isActive)
-            ? Google3DTilesConfig.heightOffsetMeters : 0
-        let groundY = currentLayout.groundHeight(
-            at: playerPosition) + tileGroundOffset
+        // Unified Y = 0 ground plane: Google3DTilesStreamer auto-calibrates
+        // its own root.position.y so Google's Biscayne Blvd aligns to Y = 0
+        // alongside Ava, traffic cars, player supercars, and RealMiamiStreetLayer.
+        let groundY = currentLayout.groundHeight(at: playerPosition)
         playerRig.root.position = SIMD3<Float>(
             playerPosition.x, groundY + bounce,
             playerPosition.z)
@@ -4112,7 +4108,6 @@ extension GameViewModel {
         let next = min(40.0, max(-40.0, google3DTilesHeightOffset + delta))
         google3DTilesHeightOffset = next
         google3DTiles.applyHeightOffset(next)
-        realMiamiStreet.applyHeightOffset(next)
     }
 
     private func syncRealWorldMiamiMode() {

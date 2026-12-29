@@ -223,6 +223,8 @@ final class Google3DTilesStreamer {
     private var lastTraversalPos = SIMD3<Float>(repeating: 99_999)
     private var currentTintColor: UIColor = .white
     private var lastAtmosphereBucket = -1
+    private var autoGroundOffsetY: Float = 0
+    private var calibratedSpawnGeoError: Double = .greatestFiniteMagnitude
 
     private(set) var statusMessage: String = "Off"
     private(set) var attributionText: String = ""
@@ -281,12 +283,12 @@ final class Google3DTilesStreamer {
             parent.addChild(root)
         }
         attached = true
-        root.position.y = Google3DTilesConfig.heightOffsetMeters
+        root.position.y = autoGroundOffsetY + Google3DTilesConfig.heightOffsetMeters
     }
 
     func applyHeightOffset(_ meters: Float) {
         Google3DTilesConfig.heightOffsetMeters = meters
-        root.position.y = Google3DTilesConfig.heightOffsetMeters
+        root.position.y = autoGroundOffsetY + Google3DTilesConfig.heightOffsetMeters
     }
 
     /// Resets session and reloads root tileset (called after saving a new API key or toggling on).
@@ -321,6 +323,8 @@ final class Google3DTilesStreamer {
         visibleTileCount = 0
         loadedTileCount = 0
         attributionText = ""
+        autoGroundOffsetY = 0
+        calibratedSpawnGeoError = .greatestFiniteMagnitude
         root.isEnabled = false
         lastTraversalPos = SIMD3<Float>(repeating: 99_999)
     }
@@ -706,7 +710,8 @@ final class Google3DTilesStreamer {
                     }
                 }
 
-                if anyChildInRange && (allRelevantChildrenReady || nodeURI == nil || nodeIsExternal) {
+                let nearChildVisible = dist < 160.0 && !childVisibleIDs.isEmpty
+                if anyChildInRange && (allRelevantChildrenReady || nearChildVisible || nodeURI == nil || nodeIsExternal) {
                     if node.refine == "ADD", let _ = node.entity {
                         node.lastTouchedTick = tickCounter
                         desiredVisible.insert(ObjectIdentifier(node))
@@ -836,7 +841,9 @@ final class Google3DTilesStreamer {
         let gen = streamGeneration
         let xform = node.worldTransform
         let geoOrigin = self.origin
-        let clipMask: GLBRoadClipMask? = Google3DTilesConfig.isHybridActive
+        let nodeGeoError = node.geometricError
+        // Only clip fine street-level tiles so coarse parent/far tiles stay intact.
+        let clipMask: GLBRoadClipMask? = (Google3DTilesConfig.isHybridActive && nodeGeoError <= 4.0)
             ? .miamiDefault : nil
 
         Task { @MainActor [weak self] in
@@ -865,6 +872,12 @@ final class Google3DTilesStreamer {
                 guard let decoded else {
                     node.state = .failed
                     return
+                }
+                if let spawnY = decoded.spawnGroundY,
+                   nodeGeoError < self.calibratedSpawnGeoError {
+                    self.calibratedSpawnGeoError = nodeGeoError
+                    self.autoGroundOffsetY = max(-12.0, min(12.0, -spawnY))
+                    self.root.position.y = self.autoGroundOffsetY + Google3DTilesConfig.heightOffsetMeters
                 }
                 let entity = GLBDecoder.buildEntity(
                     from: decoded,
