@@ -104,6 +104,51 @@ struct DecodedGLBTile: Sendable {
     let boundsMax: SIMD3<Float>
 }
 
+/// Thread-safe Architecture 1 clipping mask used off-MainActor during GLB
+/// decoding to surgically remove melted aerial-scan road asphalt, pancake
+/// cars, and overhanging palm blobs along real-GPS Miami road corridors
+/// while keeping 100% of real Miami skyscrapers solid and unbroken.
+struct GLBRoadClipMask: Sendable {
+    struct ClearBox: Sendable {
+        let minX: Float
+        let maxX: Float
+        let minZ: Float
+        let maxZ: Float
+        let maxY: Float
+    }
+
+    let corridors: [CityRoadPolyline]
+    let sidewalkPad: Float
+    let maxRoadClipY: Float
+    let clearBoxes: [ClearBox]
+
+    static let miamiDefault: GLBRoadClipMask = GLBRoadClipMask(
+        corridors: CityMap.roadPolylines,
+        sidewalkPad: 3.4,
+        maxRoadClipY: 10.5,
+        clearBoxes: [
+            // Keep Velvet Club's hero lot crisp on real Biscayne Blvd
+            ClearBox(minX: -18, maxX: 14, minZ: -30, maxZ: -8, maxY: 22.0)
+        ])
+
+    func shouldClip(x: Float, y: Float, z: Float) -> Bool {
+        for box in clearBoxes {
+            if y <= box.maxY
+                && x >= box.minX && x <= box.maxX
+                && z >= box.minZ && z <= box.maxZ {
+                return true
+            }
+        }
+        guard y <= maxRoadClipY else { return false }
+        for poly in corridors where poly.bounds.contains(x: x, z: z) {
+            if poly.distanceToCenterline(x: x, z: z) <= poly.halfWidth + sidewalkPad {
+                return true
+            }
+        }
+        return false
+    }
+}
+
 /// Pure-Swift glTF 2.0 binary (.glb) parser (no external dependencies).
 enum GLBDecoder {
 
@@ -123,7 +168,8 @@ enum GLBDecoder {
         glbData: Data,
         tileTransform: simd_double4x4 = matrix_identity_double4x4,
         origin: MiamiGeoOrigin = .downtownMiami,
-        applyYUpToZUp: Bool = true
+        applyYUpToZUp: Bool = true,
+        clipMask: GLBRoadClipMask? = nil
     ) -> DecodedGLBTile? {
         guard glbData.count >= 20 else { return nil }
         guard readUInt32(glbData, at: 0) == glbMagic else { return nil }
@@ -232,6 +278,27 @@ enum GLBDecoder {
                         indices = read
                     } else {
                         indices = (0..<UInt32(worldPositions.count)).map { $0 }
+                    }
+                    if let clipMask, indices.count >= 3 {
+                        var kept: [UInt32] = []
+                        kept.reserveCapacity(indices.count)
+                        let posCount = worldPositions.count
+                        var ti = 0
+                        while ti + 2 < indices.count {
+                            let i0 = Int(indices[ti])
+                            let i1 = Int(indices[ti + 1])
+                            let i2 = Int(indices[ti + 2])
+                            if i0 < posCount && i1 < posCount && i2 < posCount {
+                                let c = (worldPositions[i0] + worldPositions[i1] + worldPositions[i2]) * (1.0 / 3.0)
+                                if !clipMask.shouldClip(x: c.x, y: c.y, z: c.z) {
+                                    kept.append(indices[ti])
+                                    kept.append(indices[ti + 1])
+                                    kept.append(indices[ti + 2])
+                                }
+                            }
+                            ti += 3
+                        }
+                        indices = kept
                     }
                     guard indices.count >= 3 else { continue }
 

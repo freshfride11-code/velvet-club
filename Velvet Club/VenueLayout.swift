@@ -162,9 +162,7 @@ enum VenueLayout {
         /// through anything, ever.
         func placedColliders(
             near position: SIMD3<Float>) -> [Collider] {
-            let rawGoogle3D = Google3DTilesConfig.isActive
-                && !Google3DTilesConfig.isHybridActive
-            return venue == .street && !rawGoogle3D
+            return venue == .street && !Google3DTilesConfig.isActive
                 ? CityColliderRegistry.near(position) : []
         }
 
@@ -278,8 +276,7 @@ enum VenueLayout {
         default: layout = apartment
         }
         layout.venue = venue
-        if venue == .street && Google3DTilesConfig.isActive
-            && !Google3DTilesConfig.isHybridActive {
+        if venue == .street && Google3DTilesConfig.isActive {
             layout.areas = [
                 WalkArea(
                     minX: CityMap.minX + 20, maxX: CityMap.maxX - 20,

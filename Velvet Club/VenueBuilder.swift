@@ -333,9 +333,6 @@ enum VenueBuilder {
             }
         }
 
-        // 3b. Real curved / angled Miami roads from OpenStreetMap & GPS centerlines
-        addCurvedRoads(to: holder, origin: origin, bank: bank, detailed: detailed)
-
         // 4. Crisp limestone promenades (Ocean Drive boardwalk & Biscayne Baywalk seawall)
         for prom in CityMap.promenades {
             let px1 = max(chunkMinX, prom.minX)

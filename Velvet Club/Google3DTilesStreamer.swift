@@ -630,7 +630,6 @@ final class Google3DTilesStreamer {
         let viewerWorld = SIMD3<Float>(playerPosition.x, playerPosition.y + 4.0, playerPosition.z)
         let viewerECEF = origin.worldToECEF(viewerWorld)
         let hybridMode = Google3DTilesConfig.isHybridActive
-        let nearExclusion = Double(Google3DTilesConfig.hybridNearRadiusMeters)
 
         let maxRenderDist: Double = 3200.0
         // Proper SSE: geometricError * screenHeightPx /
@@ -648,18 +647,15 @@ final class Google3DTilesStreamer {
         var fetchQueue: [(node: TileNode, priority: Double)] = []
 
         func targetSSE(forDistance dist: Double) -> Double {
-            if hybridMode {
-                if dist < 650.0 { return 9.0 }
-                if dist < 1300.0 { return 15.0 }
-                return 26.0
-            }
-            if dist < 300.0 { return 8.0 }
-            if dist < 900.0 { return 16.0 }
-            return 32.0
+            if dist < 260.0 { return 8.0 }
+            if dist < 900.0 { return 14.0 }
+            return 26.0
         }
 
-        /// Returns true if this subtree has visible content ready to display
-        /// (or was cleanly excluded inside the near Hybrid street ring).
+        /// Pure unbroken OGC 3D Tiles replacement traversal: parents stay
+        /// visible until all in-range children load, eliminating sliced
+        /// skyscrapers and hollow gaps. Road/sidewalk clipping happens at
+        /// triangle level inside GLBDecoder instead of hiding whole tiles.
         @discardableResult
         func visit(_ node: TileNode) -> Bool {
             let dist = node.bounds.distance(to: viewerECEF)
@@ -671,38 +667,14 @@ final class Google3DTilesStreamer {
             // Snapshot MainActor-isolated values before compound
             // booleans to satisfy Swift 6 strict concurrency.
             let nodeGeometricError = node.geometricError
-            let nodeBounds = node.bounds
             let nodeIsExternal = node.isExternalTileset
             let nodeState = node.state
             let nodeURI = node.uri
             let hasChildren = !node.children.isEmpty
 
-            // 2-Zone Hybrid near-zone exclusion: dense 3D USDZ blocks own
-            // 0..260 m around the player. Skip only tiles wholly inside
-            // the near ring; for far tiles, always keep parent fallback
-            // active until all far children finish loading so the skyline
-            // never shows missing puzzle pieces or hollow frames.
-            var centerDistXZ: Double = .greatestFiniteMagnitude
-            var straddlesNearZone = false
-            if hybridMode {
-                let centerWorld = origin.ecefToWorld(nodeBounds.center)
-                centerDistXZ = Double(hypot(
-                    centerWorld.x - playerPosition.x,
-                    centerWorld.z - playerPosition.z))
-                let outerEdge = centerDistXZ + nodeBounds.sphereRadius
-                if outerEdge <= nearExclusion {
-                    return true
-                }
-                let innerEdge = max(0.0, centerDistXZ - nodeBounds.sphereRadius)
-                straddlesNearZone = innerEdge < nearExclusion
-            }
-
             let sse = (nodeGeometricError * sseNumerator) / max(dist, 4.0)
-            let nearForceRefine = !hybridMode && dist < 160.0 && nodeGeometricError > 0.6
-            let hybridStraddleRefine = hybridMode && straddlesNearZone
-                && (hasChildren || nodeIsExternal)
+            let nearForceRefine = dist < 180.0 && nodeGeometricError > 0.8
             let wantsRefine = nearForceRefine
-                || hybridStraddleRefine
                 || sse > targetSSE(forDistance: dist)
 
             // External tileset JSON node: fetch subtree first
@@ -734,30 +706,18 @@ final class Google3DTilesStreamer {
                     }
                 }
 
-                // Near player in raw mode, drop the coarse parent as soon as
-                // any refined child is visible.
-                let nearChildVisible = !hybridMode && dist < 160.0 && !childVisibleIDs.isEmpty
-                // In Hybrid mode, only suppress a coarse parent if it actually
-                // overlaps the near street ring (never drop far skyline parents
-                // before all their children are ready).
-                let suppressOverlappingParent = hybridMode && straddlesNearZone
-                if anyChildInRange && (allRelevantChildrenReady || nearChildVisible
-                    || suppressOverlappingParent || nodeURI == nil || nodeIsExternal) {
-                    if !suppressOverlappingParent,
-                       node.refine == "ADD", let _ = node.entity {
+                if anyChildInRange && (allRelevantChildrenReady || nodeURI == nil || nodeIsExternal) {
+                    if node.refine == "ADD", let _ = node.entity {
                         node.lastTouchedTick = tickCounter
                         desiredVisible.insert(ObjectIdentifier(node))
                     }
                     return allRelevantChildrenReady || !childVisibleIDs.isEmpty
                 }
-                // Fall back to parent GLB while far children are still streaming
+                // Fall back to parent GLB while children are still streaming
             }
 
             // Leaf or fallback GLB tile
             if let _ = nodeURI, !nodeIsExternal {
-                if hybridMode && centerDistXZ < nearExclusion * 0.92 {
-                    return true
-                }
                 node.lastTouchedTick = tickCounter
                 if nodeState == .loaded, node.entity != nil {
                     desiredVisible.insert(ObjectIdentifier(node))
@@ -876,6 +836,8 @@ final class Google3DTilesStreamer {
         let gen = streamGeneration
         let xform = node.worldTransform
         let geoOrigin = self.origin
+        let clipMask: GLBRoadClipMask? = Google3DTilesConfig.isHybridActive
+            ? .miamiDefault : nil
 
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -889,13 +851,15 @@ final class Google3DTilesStreamer {
                         statusCode: http.statusCode)
                     return
                 }
-                // Decode binary GLB + Double-precision ECEF projection off MainActor
+                // Decode binary GLB + Double-precision ECEF projection + surgical
+                // road-corridor triangle clipping off MainActor.
                 let decoded: DecodedGLBTile? = await Task.detached(priority: .utility) {
                     GLBDecoder.decode(
                         glbData: data,
                         tileTransform: xform,
                         origin: geoOrigin,
-                        applyYUpToZUp: true)
+                        applyYUpToZUp: true,
+                        clipMask: clipMask)
                 }.value
                 guard gen == self.streamGeneration else { return }
                 guard let decoded else {
