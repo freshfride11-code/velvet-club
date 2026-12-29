@@ -841,16 +841,6 @@ enum VenueBuilder {
                 return
             }
 
-            // Step 3 (Hybrid A): in 2-Zone Hybrid mode, build every real OSM
-            // building lot at its exact footprint and height with crisp Miami
-            // PBR glass towers, Art Deco hotels, balconies, lit windows, and
-            // glowing neon storefronts so close-up streets stay game-sharp.
-            if Google3DTilesConfig.isHybridActive {
-                MiamiOSMBuildingBuilder.build(
-                    lot: lot, to: holder, origin: origin, bank: bank, full: full)
-                return
-            }
-
             // Curated Miami architectural pools: bright white/aqua Brickell towers,
             // pastel Ocean Drive Art Deco, and gleaming Venetian Island waterfront villas.
             let pool: [String]
@@ -1691,37 +1681,24 @@ enum VenueBuilder {
         let catalog = CityAssetCatalog.shared
         let b = CityMap.boulevard
 
-        // Signals on all four corners of every
-        // boulevard intersection.
-        if VelvetPackStore.flag("strip.signalsEnabled", true) {
-            let signalAsset = catalog.exists(
-                "prop-traffic-signal")
-                ? "prop-traffic-signal"
-                : (catalog.exists("prop-traffic-light")
-                    ? "prop-traffic-light" : nil)
+        // Realistic 3D traffic signals on boulevard intersections only when
+        // the high-detail prop-traffic-signal asset is available.
+        if VelvetPackStore.flag("strip.signalsEnabled", true),
+           catalog.exists("prop-traffic-signal") {
             for roadX in CityMap.northSouthCentres {
                 let corners: [(Float, Float, Float)] = [
                     (roadX - 8.6, b.minZ - 0.8, 0),
-                    (roadX + 8.6, b.minZ - 0.8, 0),
-                    (roadX - 8.6, b.maxZ + 0.8, Float.pi),
                     (roadX + 8.6, b.maxZ + 0.8, Float.pi)
                 ]
                 for (tx, tz, yaw) in corners {
-                    guard contains(origin: origin, x: tx, z: tz)
-                    else { continue }
+                    guard contains(origin: origin, x: tx, z: tz),
+                          !CityMap.isWater(x: tx, z: tz) else { continue }
                     let local = SIMD3<Float>(
                         tx - origin.x, 0, tz - origin.z)
-                    if let signalAsset {
-                        upgradeWithUSDZ(
-                            named: signalAsset,
-                            into: holder, at: local,
-                            yaw: yaw, replacing: [])
-                    } else {
-                        addProceduralSignal(
-                            to: holder, origin: origin,
-                            world: SIMD3<Float>(tx, 0, tz),
-                            yaw: yaw, bank: bank)
-                    }
+                    upgradeWithUSDZ(
+                        named: "prop-traffic-signal",
+                        into: holder, at: local,
+                        yaw: yaw, replacing: [])
                 }
             }
         }
@@ -1974,6 +1951,13 @@ enum VenueBuilder {
         ]
         for sign in signs {
             guard contains(origin: origin, x: sign.pos.x, z: sign.pos.z) else { continue }
+            // Never spawn a floating facade sign unless an actual building lot
+            // stands directly behind it.
+            let hasBuilding = CityMap.lots.contains { lot in
+                sign.pos.x >= lot.minX - 4.0 && sign.pos.x <= lot.maxX + 4.0
+                    && sign.pos.z >= lot.minZ - 14.0 && sign.pos.z <= lot.maxZ + 14.0
+            }
+            guard hasBuilding else { continue }
             let signRoot = Entity()
             signRoot.name = "landmarkSign_\(sign.title)"
             signRoot.position = SIMD3<Float>(
@@ -2346,9 +2330,12 @@ enum VenueBuilder {
             }
         }
 
-        // 2. Crisp 3D traffic signals on diagonal corners of dry EW x NS intersections
-        guard catalog.exists("prop-traffic-light") else { return }
+        // 2. Realistic 3D traffic signals on dry non-boulevard EW x NS intersections
+        guard catalog.exists("prop-traffic-signal") else { return }
+        let blvdZ = CityMap.boulevard.centreZ
         for ew in CityMap.eastWestRoads {
+            // Skip flagship boulevard (already covered by addStripDressing)
+            if abs(ew.centreZ - blvdZ) < 6.0 { continue }
             guard ew.maxZ >= chunkMinZ - 14 && ew.minZ <= chunkMaxZ + 14 else { continue }
             for ns in CityMap.northSouthRoads {
                 guard ns.x >= ew.minX && ns.x <= ew.maxX
@@ -2368,7 +2355,7 @@ enum VenueBuilder {
                           isClearSidewalkPropSpot(x: c.x, z: c.z, pad: 0.8)
                     else { continue }
                     upgradeWithUSDZ(
-                        named: "prop-traffic-light",
+                        named: "prop-traffic-signal",
                         into: holder,
                         at: SIMD3<Float>(c.x - origin.x, 0.04, c.z - origin.z),
                         yaw: c.yaw,

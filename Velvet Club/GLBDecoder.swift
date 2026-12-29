@@ -357,6 +357,7 @@ enum GLBDecoder {
             }
 
             var material = UnlitMaterial()
+            material.faceCulling = .none
             if let texData = part.textureBytes,
                let tex = loadTexture(data: texData, ext: part.textureFileExtension, name: "\(name)_t\(partIndex)") {
                 material.color = .init(tint: tintColor, texture: .init(tex))

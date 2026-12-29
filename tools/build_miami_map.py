@@ -661,9 +661,25 @@ def fetch_osm_miami(bbox: tuple[float, float, float, float]) -> dict:
         score = height * 10.0 + w * d * 0.05
         candidates.append((score, lot(lx1, lx2, lz1, lz2, height, style, dist)))
 
-    # Keep Velvet Club hero lot + top 1,000 real OSM buildings by prominence/footprint
+    # Preserve all curated Downtown/Velvet Strip hero blocks and merge
+    # non-overlapping live OSM buildings on top so spawn never turns into
+    # an empty desert or leaves venue signs floating.
+    def _lot_overlaps(a: dict, b: dict, pad: float = 1.5) -> bool:
+        return not (
+            a["maxX"] + pad <= b["minX"]
+            or a["minX"] - pad >= b["maxX"]
+            or a["maxZ"] + pad <= b["minZ"]
+            or a["minZ"] - pad >= b["maxZ"]
+        )
+
     candidates.sort(key=lambda pair: pair[0], reverse=True)
-    osm_lots = [base["lots"][0]] + [item for _, item in candidates[:1000]]
+    osm_lots = list(base["lots"])
+    for _, item in candidates:
+        if len(osm_lots) >= 1000:
+            break
+        if any(_lot_overlaps(item, existing_lot) for existing_lot in osm_lots):
+            continue
+        osm_lots.append(item)
 
     # Keep top 280 real curved OSM roads by prominence/length
     road_candidates.sort(key=lambda pair: pair[0], reverse=True)
@@ -696,7 +712,11 @@ def fetch_osm_miami(bbox: tuple[float, float, float, float]) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build miami-world.json for Velvet City")
-    parser.add_argument("--source", choices=("curated", "osm", "enrich-roads"), default="curated")
+    parser.add_argument(
+        "--source",
+        choices=("curated", "osm", "enrich-roads", "merge-curated"),
+        default="curated",
+    )
     parser.add_argument("--out", type=Path, default=OUT_PATH)
     args = parser.parse_args()
 
@@ -706,6 +726,28 @@ def main() -> None:
     elif args.source == "enrich-roads" and args.out.exists():
         world = json.loads(args.out.read_text(encoding="utf-8"))
         world["roadPolylines"] = curated_miami_road_polylines()
+    elif args.source == "merge-curated" and args.out.exists():
+        existing = json.loads(args.out.read_text(encoding="utf-8"))
+        world = build_curated_miami()
+        merged = list(world["lots"])
+        for item in existing.get("lots", []):
+            if any(
+                not (
+                    item["maxX"] + 1.5 <= m["minX"]
+                    or item["minX"] - 1.5 >= m["maxX"]
+                    or item["maxZ"] + 1.5 <= m["minZ"]
+                    or item["minZ"] - 1.5 >= m["maxZ"]
+                )
+                for m in merged
+            ):
+                continue
+            merged.append(item)
+        world["lots"] = merged
+        if existing.get("skylineTowers"):
+            world["skylineTowers"] = existing["skylineTowers"]
+        if existing.get("roadPolylines"):
+            world["roadPolylines"] = existing["roadPolylines"]
+        world["source"] = existing.get("source", "openstreetmap-overpass-miami")
     else:
         world = build_curated_miami()
 

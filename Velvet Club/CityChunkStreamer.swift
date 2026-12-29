@@ -872,9 +872,10 @@ final class CityChunkStreamer {
             ? CityMap.chunkSize * Float(VelvetPackStore.number("stream.thermalFullRadiusScale", 0.9)) : baseFullR
         let rawShellLimit = thermal == .critical
             ? rawFullLimit : baseShellR
-        let hybridCap = Google3DTilesConfig.hybridNearRadiusMeters + 10.0
-        let fullLimit = hybridNearOnly ? min(rawFullLimit, hybridCap) : rawFullLimit
-        let shellLimit = hybridNearOnly ? fullLimit : rawShellLimit
+        let hybridFullCap = max(220.0, Google3DTilesConfig.hybridNearRadiusMeters - 20.0)
+        let hybridShellCap = Google3DTilesConfig.hybridNearRadiusMeters + 30.0
+        let fullLimit = hybridNearOnly ? min(rawFullLimit, hybridFullCap) : rawFullLimit
+        let shellLimit = hybridNearOnly ? min(rawShellLimit, hybridShellCap) : rawShellLimit
         let hasForwardBias = (unitForward.x != 0 || unitForward.y != 0) && speed > 1.5
         let forwardBonusMax: Float = min(150.0, 55.0 + speed * 4.0)
 

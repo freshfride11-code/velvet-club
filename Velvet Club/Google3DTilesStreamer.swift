@@ -23,10 +23,10 @@ enum Google3DTilesConfig {
     private static let hybridDefaultsKey = "velvetclub.google3DTilesHybridV1"
     private static let heightOffsetDefaultsKey = "velvetclub.google3DTilesHeightOffset"
 
-    /// Radius around the player (in metres) owned by crisp local PBR street
-    /// geometry in 2-Zone Hybrid mode. Google 3D Tiles stream only beyond
-    /// this ring so melted photogrammetry trees/roads never appear close up.
-    static let hybridNearRadiusMeters: Float = 180.0
+    /// Radius around the player (in metres) owned by crisp local 3D USDZ street
+    /// blocks in 2-Zone Hybrid mode. Google 3D Tiles stream cleanly beyond this
+    /// ring so you see real Miami skyscrapers towering behind dense local streets.
+    static let hybridNearRadiusMeters: Float = 260.0
 
     static var storedAPIKey: String {
         get {
@@ -252,14 +252,14 @@ final class Google3DTilesStreamer {
         let thermal = PerformanceGovernor.shared.appliedThermal
         let base: Int
         switch DeviceProfile.detectedTier {
-        case .ultra: base = hybrid ? 96 : 140
-        case .high: base = hybrid ? 76 : 110
-        case .medium: base = hybrid ? 44 : 56
-        case .low: base = hybrid ? 22 : 28
-        case .safe: base = hybrid ? 12 : 14
+        case .ultra: base = 140
+        case .high: base = 110
+        case .medium: base = hybrid ? 78 : 56
+        case .low: base = hybrid ? 36 : 28
+        case .safe: base = hybrid ? 18 : 14
         }
-        if thermal == .critical { return max(10, base / 2) }
-        if thermal == .serious { return max(14, (base * 3) / 4) }
+        if thermal == .critical { return max(14, base / 2) }
+        if thermal == .serious { return max(20, (base * 3) / 4) }
         return base
     }
 
@@ -649,22 +649,23 @@ final class Google3DTilesStreamer {
 
         func targetSSE(forDistance dist: Double) -> Double {
             if hybridMode {
-                if dist < 500.0 { return 12.0 }
-                if dist < 1100.0 { return 20.0 }
-                return 34.0
+                if dist < 650.0 { return 9.0 }
+                if dist < 1300.0 { return 15.0 }
+                return 26.0
             }
             if dist < 300.0 { return 8.0 }
             if dist < 900.0 { return 16.0 }
             return 32.0
         }
 
-        /// Returns true if this subtree has visible content ready to display.
+        /// Returns true if this subtree has visible content ready to display
+        /// (or was cleanly excluded inside the near Hybrid street ring).
         @discardableResult
         func visit(_ node: TileNode) -> Bool {
             let dist = node.bounds.distance(to: viewerECEF)
             node.lastDistance = dist
             if dist > maxRenderDist {
-                return false
+                return true
             }
 
             // Snapshot MainActor-isolated values before compound
@@ -676,12 +677,11 @@ final class Google3DTilesStreamer {
             let nodeURI = node.uri
             let hasChildren = !node.children.isEmpty
 
-            // 2-Zone Hybrid near-zone exclusion: crisp local PBR
-            // street geometry owns 0..180 m around the player.
-            // Never display or download tiles wholly inside the
-            // near ring, and force-descend straddling parents
-            // without ever falling back to a melted coarse mesh
-            // over the player's street.
+            // 2-Zone Hybrid near-zone exclusion: dense 3D USDZ blocks own
+            // 0..260 m around the player. Skip only tiles wholly inside
+            // the near ring; for far tiles, always keep parent fallback
+            // active until all far children finish loading so the skyline
+            // never shows missing puzzle pieces or hollow frames.
             var centerDistXZ: Double = .greatestFiniteMagnitude
             var straddlesNearZone = false
             if hybridMode {
@@ -690,8 +690,8 @@ final class Google3DTilesStreamer {
                     centerWorld.x - playerPosition.x,
                     centerWorld.z - playerPosition.z))
                 let outerEdge = centerDistXZ + nodeBounds.sphereRadius
-                if outerEdge <= nearExclusion + 20.0 {
-                    return false
+                if outerEdge <= nearExclusion {
+                    return true
                 }
                 let innerEdge = max(0.0, centerDistXZ - nodeBounds.sphereRadius)
                 straddlesNearZone = innerEdge < nearExclusion
@@ -734,29 +734,29 @@ final class Google3DTilesStreamer {
                     }
                 }
 
-                // Near player, drop the coarse parent as soon as
-                // any refined child is visible instead of holding
-                // the melted parent until every child lands.
+                // Near player in raw mode, drop the coarse parent as soon as
+                // any refined child is visible.
                 let nearChildVisible = !hybridMode && dist < 160.0 && !childVisibleIDs.isEmpty
-                // In Hybrid mode, never fall back to showing a coarse
-                // parent that overlaps the near street zone.
-                let suppressHybridParentFallback = hybridMode && straddlesNearZone
+                // In Hybrid mode, only suppress a coarse parent if it actually
+                // overlaps the near street ring (never drop far skyline parents
+                // before all their children are ready).
+                let suppressOverlappingParent = hybridMode && straddlesNearZone
                 if anyChildInRange && (allRelevantChildrenReady || nearChildVisible
-                    || suppressHybridParentFallback || nodeURI == nil || nodeIsExternal) {
-                    if !suppressHybridParentFallback,
+                    || suppressOverlappingParent || nodeURI == nil || nodeIsExternal) {
+                    if !suppressOverlappingParent,
                        node.refine == "ADD", let _ = node.entity {
                         node.lastTouchedTick = tickCounter
                         desiredVisible.insert(ObjectIdentifier(node))
                     }
                     return allRelevantChildrenReady || !childVisibleIDs.isEmpty
                 }
-                // Fall back to parent GLB while children are still streaming
+                // Fall back to parent GLB while far children are still streaming
             }
 
             // Leaf or fallback GLB tile
             if let _ = nodeURI, !nodeIsExternal {
-                if hybridMode && centerDistXZ < nearExclusion {
-                    return false
+                if hybridMode && centerDistXZ < nearExclusion * 0.92 {
+                    return true
                 }
                 node.lastTouchedTick = tickCounter
                 if nodeState == .loaded, node.entity != nil {
