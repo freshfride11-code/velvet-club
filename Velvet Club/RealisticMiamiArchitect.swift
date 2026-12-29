@@ -144,7 +144,8 @@ enum RealisticMiamiArchitect {
         metallic: Float,
         clearcoat: Float,
         emissiveIntensity: Float,
-        fallback: UIColor
+        fallback: UIColor,
+        uvScale: SIMD2<Float> = SIMD2<Float>(2.0, 3.0)
     ) -> PhysicallyBasedMaterial {
         var mat = PhysicallyBasedMaterial()
         if let col = loadTex("\(prefix)-color", semantic: .color) {
@@ -169,6 +170,7 @@ enum RealisticMiamiArchitect {
             mat.clearcoat = .init(floatLiteral: clearcoat)
             mat.clearcoatRoughness = .init(floatLiteral: 0.06)
         }
+        mat.textureCoordinateTransform = .init(scale: uvScale)
         return mat
     }
 

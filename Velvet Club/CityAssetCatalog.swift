@@ -191,7 +191,11 @@ final class CityAssetCatalog {
 
         parks = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.parksPrefix", "park-")) }
         parkTrees = sorted.filter { $0.hasPrefix("park-tree-") || $0 == "city-tree-street" }
-        parkPalms = sorted.filter { $0.hasPrefix("park-palm-") || $0 == "city-palm-tall" }
+        let slenderPalms = ["city-palm-tall", "park-palm-queen", "park-palm-coconut-lean"]
+            .filter { found.contains($0) }
+        parkPalms = slenderPalms.isEmpty
+            ? sorted.filter { $0.hasPrefix("park-palm-") || $0 == "city-palm-tall" }
+            : slenderPalms
         beaches = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.beachesPrefix", "beach-")) }
         harbors = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.harborsPrefix", "harbor-")) }
         airports = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.airportsPrefix", "airport-")) }

@@ -487,7 +487,18 @@ enum DynamicIBLProbes {
         let capturedGen = generation
         Task { @MainActor in
             defer { isLoading = false }
-            guard let cgImage = synthesizeEquirectangular(for: desired),
+            let loadedImage: CGImage?
+            if desired == .golden,
+               let url = Bundle.main.url(forResource: "tex-miami-sunset-ibl", withExtension: "jpg", subdirectory: "AssetsLook")
+                   ?? Bundle.main.url(forResource: "tex-miami-sunset-ibl", withExtension: "jpg"),
+               let data = try? Data(contentsOf: url),
+               let uiImg = UIImage(data: data),
+               let cg = uiImg.cgImage {
+                loadedImage = cg
+            } else {
+                loadedImage = synthesizeEquirectangular(for: desired)
+            }
+            guard let cgImage = loadedImage,
                   let env = try? await EnvironmentResource(
                     equirectangular: cgImage,
                     withName: "VelvetProbe_\(desired.rawValue)"
