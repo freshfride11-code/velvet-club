@@ -191,7 +191,7 @@ final class CityAssetCatalog {
 
         parks = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.parksPrefix", "park-")) }
         parkTrees = sorted.filter { $0.hasPrefix("park-tree-") || $0 == "city-tree-street" }
-        let slenderPalms = ["city-palm-tall", "park-palm-queen", "park-palm-coconut-lean"]
+        let slenderPalms = ["city-palm-tall"]
             .filter { found.contains($0) }
         parkPalms = slenderPalms.isEmpty
             ? sorted.filter { $0.hasPrefix("park-palm-") || $0 == "city-palm-tall" }

@@ -82,7 +82,7 @@ enum RenderPolish {
         }
         var ibl = ImageBasedLightComponent(source: .single(environment))
         ibl.intensityExponent = Float(VelvetPackStore.number(
-            "render.iblExponent", 0.72))
+            "render.iblExponent", 1.18))
         root.components.set(ibl)
         root.components.set(
             ImageBasedLightReceiverComponent(imageBasedLight: root))
@@ -595,6 +595,8 @@ enum RenderPolish {
     /// leaving the scene without image based light.
     private static func loadEquirectangular() -> CGImage? {
         let candidates = [
+            ("tex-miami-sky-2k", "jpg"),
+            ("tex-miami-sunset-ibl", "jpg"),
             ("dusk-hdri", "jpg"),
             ("dusk", "png")
         ]
@@ -607,9 +609,12 @@ enum RenderPolish {
                 VelvetPackStore.fileURL(
                     relativePath: "textures/\(name).\(ext)")
             ].compactMap { $0 }
-            let bundleURL = Bundle.main.url(
-                forResource: name, withExtension: ext)
-            for url in packURLs + [bundleURL].compactMap({ $0 }) {
+            let bundleURLs = [
+                Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "AssetsLook"),
+                Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "VelvetDusk.skybox"),
+                Bundle.main.url(forResource: name, withExtension: ext)
+            ].compactMap { $0 }
+            for url in packURLs + bundleURLs {
                 if let source = CGImageSourceCreateWithURL(
                     url as CFURL, nil),
                    let image = CGImageSourceCreateImageAtIndex(

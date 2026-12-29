@@ -94,7 +94,7 @@ final class CityEnvironmentController {
     // camera far plane. Clouds stay inside the dome
     // ellipsoid so the dome depth never clips them.
     private static let centre = SIMD3<Float>(0, 0, 0)
-    private static var skyRadius: Float { Float(VelvetPackStore.number("weather.skyRadius", 430)) }
+    private static var skyRadius: Float { Float(VelvetPackStore.number("weather.skyRadius", 3200)) }
     private static var skySquash: Float { Float(VelvetPackStore.number("weather.skySquash", 0.62)) }
 
     private var sunSin: Float = 0
@@ -103,6 +103,8 @@ final class CityEnvironmentController {
     private var elapsed: Float = 0
 
     private var skyDome: ModelEntity?
+    private var photoSkyTexture: TextureResource?
+    private var photoSkyLoaded = false
     private let sunGroup = Entity()
     private let moonGroup = Entity()
     private var sunGlow: ModelEntity?
@@ -247,6 +249,9 @@ final class CityEnvironmentController {
 
         let outdoor = venue == .street || venue == .rooftop
         root.isEnabled = outdoor
+        if outdoor {
+            skyDome?.position = SIMD3<Float>(playerPosition.x, 0, playerPosition.z)
+        }
 
         elapsed += step
         visualRefreshTimer += step
@@ -642,21 +647,22 @@ final class CityEnvironmentController {
     private func placeBodies() {
         let sunAngle = atmosphere.sunAngle
         let sunPosition = SIMD3<Float>(
-            Self.centre.x + cos(sunAngle) * Float(VelvetPackStore.number("weather.sunDistance", 310)),
-            sin(sunAngle) * Float(VelvetPackStore.number("weather.sunHeight", 160)),
-            Self.centre.z - Float(VelvetPackStore.number("weather.sunNorthOffset", 48)))
+            Self.centre.x + cos(sunAngle) * Float(VelvetPackStore.number("weather.sunDistance", 2900)),
+            sin(sunAngle) * Float(VelvetPackStore.number("weather.sunHeight", 1350)),
+            Self.centre.z - Float(VelvetPackStore.number("weather.sunNorthOffset", 240)))
         sunGroup.position = sunPosition
-        sunGroup.isEnabled = sunSin > -0.07
+        // Photographed 2K sunset sky dome already renders the real sun & clouds cleanly without banded sprite rings
+        sunGroup.isEnabled = false
         sunGroup.look(at: Self.centre, from: sunPosition,
                       relativeTo: nil)
 
         let moonAngle = sunAngle + Float.pi
         let moonPosition = SIMD3<Float>(
-            Self.centre.x + cos(moonAngle) * Float(VelvetPackStore.number("weather.moonDistance", 300)),
-            sin(moonAngle) * Float(VelvetPackStore.number("weather.moonHeight", 148)),
-            Self.centre.z + Float(VelvetPackStore.number("weather.moonSouthOffset", 52)))
+            Self.centre.x + cos(moonAngle) * Float(VelvetPackStore.number("weather.moonDistance", 2850)),
+            sin(moonAngle) * Float(VelvetPackStore.number("weather.moonHeight", 1280)),
+            Self.centre.z + Float(VelvetPackStore.number("weather.moonSouthOffset", 260)))
         moonGroup.position = moonPosition
-        moonGroup.isEnabled = moonSin > -0.07
+        moonGroup.isEnabled = moonSin > -0.07 && daylight < 0.35
         moonGroup.look(at: Self.centre, from: moonPosition,
                        relativeTo: nil)
     }
@@ -810,9 +816,29 @@ final class CityEnvironmentController {
         lastVisualHours = clock.hours
 
         if let dome = skyDome {
+            if !photoSkyLoaded {
+                photoSkyLoaded = true
+                if let url = Bundle.main.url(forResource: "tex-miami-sky-2k", withExtension: "jpg", subdirectory: "AssetsLook")
+                    ?? Bundle.main.url(forResource: "tex-miami-sky-2k", withExtension: "jpg") {
+                    photoSkyTexture = try? TextureResource.load(
+                        contentsOf: url,
+                        withName: "tex-miami-sky-2k",
+                        options: .init(semantic: .color))
+                }
+            }
             var material = UnlitMaterial(
                 applyPostProcessToneMap: false)
-            if let gradient = makeSkyGradientTexture() {
+            if let photoSky = photoSkyTexture {
+                let warm = max(atmosphere.duskFactor, atmosphere.dawnFactor)
+                let dayTint = SIMD3<Float>(0.92, 0.97, 1.00)
+                let sunsetTint = SIMD3<Float>(1.00, 0.94, 0.88)
+                let nightTint = SIMD3<Float>(0.10, 0.13, 0.24)
+                let dayOrNight = Self.lerp(nightTint, dayTint, Self.clamp(daylight * 1.15, 0, 1))
+                let skyTint = Self.lerp(dayOrNight, sunsetTint, Self.clamp(warm * 0.92, 0, 1))
+                material.color = .init(
+                    tint: Self.uiColour(skyTint),
+                    texture: .init(photoSky))
+            } else if let gradient = makeSkyGradientTexture() {
                 material.color = .init(
                     tint: .white,
                     texture: .init(gradient))
@@ -1154,13 +1180,13 @@ final class CityEnvironmentController {
         for index in 0..<max(0, Int(VelvetPackStore.number("weather.starCount", 110))) {
             let azimuth = random.nextFloat() * 2 * Float.pi
             let elevation = 0.14 + random.nextFloat() * 1.28
-            let radius: Float = Float(VelvetPackStore.number("weather.starRadius", 184))
+            let radius: Float = Float(VelvetPackStore.number("weather.starRadius", 2800))
             let horizontal = radius * cos(elevation)
             let position = SIMD3<Float>(
                 Self.centre.x + horizontal * cos(azimuth),
                 radius * sin(elevation) * Self.skySquash,
                 Self.centre.z + horizontal * sin(azimuth))
-            let size = Float(VelvetPackStore.number("weather.starSizeBase", 0.9)) + random.nextFloat() * Float(VelvetPackStore.number("weather.starSizeRange", 1.9))
+            let size = Float(VelvetPackStore.number("weather.starSizeBase", 11.0)) + random.nextFloat() * Float(VelvetPackStore.number("weather.starSizeRange", 18.0))
             let star = makeSprite(
                 name: "star_\(index)",
                 width: size, height: size)
@@ -1746,7 +1772,7 @@ final class CityEnvironmentController {
             * Float(VelvetPackStore.number("weather.iblScale", 1))
             + max(atmosphere.duskFactor, atmosphere.dawnFactor)
                 * Float(VelvetPackStore.number(
-                    "weather.iblDuskBoost", 0.14))
+                    "weather.iblDuskBoost", 0.58))
         guard force || abs(exponent - lastIBLExponent) > 0.015
         else { return }
         lastIBLExponent = exponent

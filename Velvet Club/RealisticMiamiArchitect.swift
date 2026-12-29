@@ -2,14 +2,11 @@
 //  RealisticMiamiArchitect.swift
 //  Velvet Club
 //
-//  Builds realistic 1024px PBR architectural Miami buildings:
-//    - Brickell & Downtown reflective glass curtain-wall skyscrapers
-//    - Miami waterfront white-concrete wrap-around balcony condo towers
-//    - Ocean Drive & Midtown Art Deco stucco mid-rises with glass retail podiums
-//
-//  Uses shared meshes from CityMeshBank and cached 1024x1024 PBR texture sets
-//  (Color, Normal, Roughness, Emissive) in AssetsLook so dense Miami street
-//  canyons and the Biscayne Bay skyline render sharply at 60 FPS on mobile.
+//  Builds realistic 1024px PBR architectural Miami buildings using real
+//  AmbientCG skyscraper & stone facade maps (Facade023A, Facade021A,
+//  Facade022A, Facade018A) with dynamic real-world floor UV scaling so
+//  every tower and mid-rise renders crisp dark reflective glass, stone
+//  piers, and architectural setbacks without washed-out cartoon grids.
 //
 
 import Foundation
@@ -20,24 +17,14 @@ import simd
 @MainActor
 enum RealisticMiamiArchitect {
 
-    enum ArchStyle {
-        case glassBlue
-        case condoWhite
-        case glassGold
-        case artDeco
-    }
-
     private struct MaterialPalette {
-        let glassBlue: PhysicallyBasedMaterial
-        let condoWhite: PhysicallyBasedMaterial
-        let glassGold: PhysicallyBasedMaterial
-        let artDecoCream: PhysicallyBasedMaterial
-        let artDecoBlush: PhysicallyBasedMaterial
-        let artDecoMint: PhysicallyBasedMaterial
-        let artDecoSand: PhysicallyBasedMaterial
+        let glassCurtainBase: PhysicallyBasedMaterial
+        let travertineFinBase: PhysicallyBasedMaterial
+        let bronzeTowerBase: PhysicallyBasedMaterial
+        let limestoneMidriseBase: PhysicallyBasedMaterial
         let travertinePodium: PhysicallyBasedMaterial
         let darkBronzeTrim: PhysicallyBasedMaterial
-        let whiteConcreteSlab: PhysicallyBasedMaterial
+        let whiteStoneSlab: PhysicallyBasedMaterial
         let rooftopDark: PhysicallyBasedMaterial
         let crownWarm: PhysicallyBasedMaterial
         let crownIce: PhysicallyBasedMaterial
@@ -50,77 +37,60 @@ enum RealisticMiamiArchitect {
             return existing
         }
         let built = MaterialPalette(
-            glassBlue: facadeMaterial(
+            // Facade023A: sleek dark reflective glass curtain-wall skyscraper
+            glassCurtainBase: baseFacadeMaterial(
                 prefix: "tex-arch-glass-blue",
-                tint: .white,
-                metallic: 0.62,
-                clearcoat: 0.90,
-                emissiveIntensity: 0.55,
-                fallback: UIColor(red: 0.24, green: 0.42, blue: 0.56, alpha: 1)),
-            condoWhite: facadeMaterial(
+                tint: UIColor(red: 0.78, green: 0.88, blue: 0.98, alpha: 1),
+                metallic: 0.72,
+                clearcoat: 0.95,
+                emissiveIntensity: 0.14,
+                fallback: UIColor(red: 0.12, green: 0.18, blue: 0.24, alpha: 1)),
+            // Facade021A: Miami white-travertine vertical-fin luxury tower
+            travertineFinBase: baseFacadeMaterial(
                 prefix: "tex-arch-condo-white",
-                tint: .white,
-                metallic: 0.28,
-                clearcoat: 0.55,
-                emissiveIntensity: 0.52,
-                fallback: UIColor(red: 0.88, green: 0.89, blue: 0.87, alpha: 1)),
-            glassGold: facadeMaterial(
+                tint: UIColor(red: 0.96, green: 0.95, blue: 0.93, alpha: 1),
+                metallic: 0.35,
+                clearcoat: 0.78,
+                emissiveIntensity: 0.14,
+                fallback: UIColor(red: 0.28, green: 0.30, blue: 0.32, alpha: 1)),
+            // Facade022A: warm sandstone & dark bronze-glass skyscraper
+            bronzeTowerBase: baseFacadeMaterial(
                 prefix: "tex-arch-glass-gold",
-                tint: .white,
-                metallic: 0.68,
-                clearcoat: 0.92,
-                emissiveIntensity: 0.55,
-                fallback: UIColor(red: 0.22, green: 0.20, blue: 0.22, alpha: 1)),
-            artDecoCream: facadeMaterial(
+                tint: UIColor(red: 0.96, green: 0.92, blue: 0.88, alpha: 1),
+                metallic: 0.48,
+                clearcoat: 0.88,
+                emissiveIntensity: 0.15,
+                fallback: UIColor(red: 0.18, green: 0.17, blue: 0.16, alpha: 1)),
+            // Facade018A: architectural limestone & recessed-window mid-rise
+            limestoneMidriseBase: baseFacadeMaterial(
                 prefix: "tex-arch-artdeco",
-                tint: UIColor(red: 1.0, green: 0.98, blue: 0.94, alpha: 1),
-                metallic: 0.08,
-                clearcoat: 0.18,
-                emissiveIntensity: 0.48,
-                fallback: UIColor(red: 0.94, green: 0.90, blue: 0.83, alpha: 1)),
-            artDecoBlush: facadeMaterial(
-                prefix: "tex-arch-artdeco",
-                tint: UIColor(red: 1.0, green: 0.90, blue: 0.86, alpha: 1),
-                metallic: 0.08,
-                clearcoat: 0.18,
-                emissiveIntensity: 0.48,
-                fallback: UIColor(red: 0.95, green: 0.84, blue: 0.80, alpha: 1)),
-            artDecoMint: facadeMaterial(
-                prefix: "tex-arch-artdeco",
-                tint: UIColor(red: 0.88, green: 0.97, blue: 0.94, alpha: 1),
-                metallic: 0.08,
-                clearcoat: 0.18,
-                emissiveIntensity: 0.48,
-                fallback: UIColor(red: 0.84, green: 0.93, blue: 0.90, alpha: 1)),
-            artDecoSand: facadeMaterial(
-                prefix: "tex-arch-artdeco",
-                tint: UIColor(red: 0.96, green: 0.92, blue: 0.84, alpha: 1),
-                metallic: 0.08,
-                clearcoat: 0.18,
-                emissiveIntensity: 0.48,
-                fallback: UIColor(red: 0.90, green: 0.85, blue: 0.76, alpha: 1)),
+                tint: UIColor(red: 0.98, green: 0.95, blue: 0.90, alpha: 1),
+                metallic: 0.18,
+                clearcoat: 0.42,
+                emissiveIntensity: 0.12,
+                fallback: UIColor(red: 0.46, green: 0.43, blue: 0.39, alpha: 1)),
             travertinePodium: solidPBR(
-                UIColor(red: 0.86, green: 0.83, blue: 0.77, alpha: 1),
-                roughness: 0.62,
+                UIColor(red: 0.76, green: 0.73, blue: 0.68, alpha: 1),
+                roughness: 0.58,
                 metallic: 0.02),
             darkBronzeTrim: solidPBR(
-                UIColor(red: 0.16, green: 0.17, blue: 0.19, alpha: 1),
-                roughness: 0.32,
-                metallic: 0.65),
-            whiteConcreteSlab: solidPBR(
-                UIColor(red: 0.93, green: 0.92, blue: 0.89, alpha: 1),
-                roughness: 0.56,
-                metallic: 0.02),
+                UIColor(red: 0.11, green: 0.12, blue: 0.14, alpha: 1),
+                roughness: 0.28,
+                metallic: 0.72),
+            whiteStoneSlab: solidPBR(
+                UIColor(red: 0.84, green: 0.82, blue: 0.78, alpha: 1),
+                roughness: 0.54,
+                metallic: 0.04),
             rooftopDark: solidPBR(
-                UIColor(red: 0.24, green: 0.25, blue: 0.27, alpha: 1),
-                roughness: 0.82,
-                metallic: 0.08),
+                UIColor(red: 0.18, green: 0.19, blue: 0.21, alpha: 1),
+                roughness: 0.80,
+                metallic: 0.10),
             crownWarm: emissiveTrim(
-                UIColor(red: 1.0, green: 0.84, blue: 0.56, alpha: 1),
-                intensity: 1.35),
+                UIColor(red: 1.0, green: 0.82, blue: 0.52, alpha: 1),
+                intensity: 1.15),
             crownIce: emissiveTrim(
-                UIColor(red: 0.76, green: 0.92, blue: 1.0, alpha: 1),
-                intensity: 1.25)
+                UIColor(red: 0.74, green: 0.90, blue: 1.0, alpha: 1),
+                intensity: 1.10)
         )
         cachedPalette = built
         return built
@@ -138,14 +108,13 @@ enum RealisticMiamiArchitect {
             options: .init(semantic: semantic))
     }
 
-    private static func facadeMaterial(
+    private static func baseFacadeMaterial(
         prefix: String,
         tint: UIColor,
         metallic: Float,
         clearcoat: Float,
         emissiveIntensity: Float,
-        fallback: UIColor,
-        uvScale: SIMD2<Float> = SIMD2<Float>(2.0, 3.0)
+        fallback: UIColor
     ) -> PhysicallyBasedMaterial {
         var mat = PhysicallyBasedMaterial()
         if let col = loadTex("\(prefix)-color", semantic: .color) {
@@ -154,9 +123,9 @@ enum RealisticMiamiArchitect {
             mat.baseColor = .init(tint: fallback)
         }
         if let rough = loadTex("\(prefix)-rough", semantic: .raw) {
-            mat.roughness = .init(scale: 1.0, texture: .init(rough))
+            mat.roughness = .init(scale: 0.88, texture: .init(rough))
         } else {
-            mat.roughness = .init(floatLiteral: 0.22)
+            mat.roughness = .init(floatLiteral: 0.10)
         }
         if let norm = loadTex("\(prefix)-normal", semantic: .normal) {
             mat.normal = .init(texture: .init(norm))
@@ -168,9 +137,31 @@ enum RealisticMiamiArchitect {
         mat.metallic = .init(floatLiteral: metallic)
         if clearcoat > 0 {
             mat.clearcoat = .init(floatLiteral: clearcoat)
-            mat.clearcoatRoughness = .init(floatLiteral: 0.06)
+            mat.clearcoatRoughness = .init(floatLiteral: 0.04)
         }
-        mat.textureCoordinateTransform = .init(scale: uvScale)
+        return mat
+    }
+
+    /// Scales a shared facade material so each 1024px tile covers ~13 m horizontally
+    /// and ~14 m vertically (~4 real stories per tile), keeping window proportions
+    /// crisp and architectural across both 15 m mid-rises and 90 m skyscrapers.
+    private static func scaledFacade(
+        _ base: PhysicallyBasedMaterial,
+        width: Float,
+        height: Float,
+        tintOverride: UIColor? = nil
+    ) -> PhysicallyBasedMaterial {
+        var mat = base
+        if let tintOverride {
+            if let tex = base.baseColor.texture {
+                mat.baseColor = .init(tint: tintOverride, texture: tex)
+            } else {
+                mat.baseColor = .init(tint: tintOverride)
+            }
+        }
+        let u = max(1.0, (width / 13.0).rounded())
+        let v = max(1.0, (height / 14.0).rounded())
+        mat.textureCoordinateTransform = .init(scale: SIMD2<Float>(u, v))
         return mat
     }
 
@@ -185,8 +176,8 @@ enum RealisticMiamiArchitect {
     private static func emissiveTrim(_ color: UIColor, intensity: Float) -> PhysicallyBasedMaterial {
         var mat = PhysicallyBasedMaterial()
         mat.baseColor = .init(tint: color)
-        mat.roughness = .init(floatLiteral: 0.20)
-        mat.metallic = .init(floatLiteral: 0.15)
+        mat.roughness = .init(floatLiteral: 0.18)
+        mat.metallic = .init(floatLiteral: 0.25)
         mat.emissiveColor = .init(color: color)
         mat.emissiveIntensity = intensity
         return mat
@@ -194,8 +185,6 @@ enum RealisticMiamiArchitect {
 
     // MARK: - Architectural Generators
 
-    /// Adds a realistic PBR Miami building (glass skyscraper, balcony condo, or
-    /// Art Deco mid-rise) centered at `(cx, 0, cz)` with exact footprint `(width, depth)`.
     static func addBuilding(
         to holder: Entity,
         at position: SIMD3<Float>,
@@ -204,72 +193,85 @@ enum RealisticMiamiArchitect {
         height: Float,
         isTower: Bool,
         seed: Int,
-        bank: CityMeshBank
+        bank: CityMeshBank,
+        isFlagshipClub: Bool = false
     ) {
         let pal = palette()
-        let w = max(8.0, width)
-        let d = max(8.0, depth)
-        let h = max(10.0, height)
+        let w = max(9.0, width)
+        let d = max(9.0, depth)
+        let h = max(12.0, height)
         let bucket = abs(seed) % 10
 
-        if isTower || h >= 26.0 {
+        if isFlagshipClub {
+            addSkyscraper(
+                to: holder,
+                at: position,
+                width: w,
+                depth: d,
+                height: max(36.0, h),
+                baseFacade: pal.glassCurtainBase,
+                crown: pal.crownWarm,
+                pal: pal,
+                seed: seed,
+                bank: bank)
+            return
+        }
+
+        if isTower || h >= 25.0 {
+            let base: PhysicallyBasedMaterial
+            let crown: PhysicallyBasedMaterial
             if bucket < 4 {
-                addGlassSkyscraper(
-                    to: holder,
-                    at: position,
-                    width: w,
-                    depth: d,
-                    height: h,
-                    facade: pal.glassBlue,
-                    crown: pal.crownIce,
-                    pal: pal,
-                    seed: seed,
-                    bank: bank)
+                base = pal.glassCurtainBase
+                crown = pal.crownIce
             } else if bucket < 7 {
-                addBalconyCondoTower(
-                    to: holder,
-                    at: position,
-                    width: w,
-                    depth: d,
-                    height: h,
-                    pal: pal,
-                    seed: seed,
-                    bank: bank)
+                base = pal.travertineFinBase
+                crown = pal.crownWarm
             } else {
-                addGlassSkyscraper(
-                    to: holder,
-                    at: position,
-                    width: w,
-                    depth: d,
-                    height: h,
-                    facade: pal.glassGold,
-                    crown: pal.crownWarm,
-                    pal: pal,
-                    seed: seed,
-                    bank: bank)
+                base = pal.bronzeTowerBase
+                crown = pal.crownWarm
             }
-        } else {
-            let decoMat: PhysicallyBasedMaterial
-            switch abs(seed) % 4 {
-            case 0: decoMat = pal.artDecoCream
-            case 1: decoMat = pal.artDecoBlush
-            case 2: decoMat = pal.artDecoMint
-            default: decoMat = pal.artDecoSand
-            }
-            addArtDecoMidRise(
+            addSkyscraper(
                 to: holder,
                 at: position,
                 width: w,
                 depth: d,
                 height: h,
-                facade: decoMat,
+                baseFacade: base,
+                crown: crown,
+                pal: pal,
+                seed: seed,
+                bank: bank)
+        } else {
+            let midBase: PhysicallyBasedMaterial
+            let tint: UIColor?
+            switch abs(seed) % 4 {
+            case 0:
+                midBase = pal.limestoneMidriseBase
+                tint = UIColor(red: 0.98, green: 0.95, blue: 0.90, alpha: 1)
+            case 1:
+                midBase = pal.travertineFinBase
+                tint = UIColor(red: 0.96, green: 0.94, blue: 0.91, alpha: 1)
+            case 2:
+                midBase = pal.limestoneMidriseBase
+                tint = UIColor(red: 0.90, green: 0.93, blue: 0.94, alpha: 1)
+            default:
+                midBase = pal.bronzeTowerBase
+                tint = UIColor(red: 0.95, green: 0.91, blue: 0.86, alpha: 1)
+            }
+            addMidRise(
+                to: holder,
+                at: position,
+                width: w,
+                depth: d,
+                height: h,
+                baseFacade: midBase,
+                tintOverride: tint,
                 pal: pal,
                 seed: seed,
                 bank: bank)
         }
     }
 
-    /// Distant Biscayne Bay / Brickell / Midtown skyline tower (fast synchronous mesh).
     static func addSkylineTower(
         to holder: Entity,
         at position: SIMD3<Float>,
@@ -280,68 +282,69 @@ enum RealisticMiamiArchitect {
         bank: CityMeshBank
     ) {
         let pal = palette()
-        let w = max(14.0, width)
-        let d = max(14.0, depth)
-        let h = max(48.0, height)
+        let w = max(16.0, width)
+        let d = max(16.0, depth)
+        let h = max(52.0, height)
         let style = abs(seed) % 3
-        let mat = style == 0 ? pal.glassBlue : (style == 1 ? pal.condoWhite : pal.glassGold)
-        let crown = style == 2 ? pal.crownWarm : pal.crownIce
+        let base = style == 0 ? pal.glassCurtainBase : (style == 1 ? pal.travertineFinBase : pal.bronzeTowerBase)
+        let crown = style == 0 ? pal.crownIce : pal.crownWarm
 
-        // Lower main shaft (74% of height)
         let lowerH = h * 0.74
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(w, lowerH, d)),
-            material: mat,
+            material: scaledFacade(base, width: max(w, d), height: lowerH),
             at: SIMD3<Float>(position.x, lowerH * 0.5, position.z),
             name: "skylineShaft_\(seed)"))
 
-        // Upper stepped setback tier
         let upperH = h * 0.26
-        let upperW = w * 0.76
-        let upperD = d * 0.76
+        let upperW = w * 0.78
+        let upperD = d * 0.78
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(upperW, upperH, upperD)),
-            material: mat,
+            material: scaledFacade(base, width: max(upperW, upperD), height: upperH),
             at: SIMD3<Float>(position.x, lowerH + upperH * 0.5, position.z),
             name: "skylineTier_\(seed)"))
 
-        // Subtle glowing architectural crown band
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(upperW + 0.3, 0.75, upperD + 0.3)),
+            mesh: bank.box(SIMD3<Float>(upperW + 0.3, 0.7, upperD + 0.3)),
             material: crown,
-            at: SIMD3<Float>(position.x, h - 0.5, position.z),
+            at: SIMD3<Float>(position.x, h - 0.4, position.z),
             name: "skylineCrown_\(seed)"))
     }
 
-    private static func addGlassSkyscraper(
+    private static func addSkyscraper(
         to holder: Entity,
         at pos: SIMD3<Float>,
         width w: Float,
         depth d: Float,
         height h: Float,
-        facade: PhysicallyBasedMaterial,
+        baseFacade: PhysicallyBasedMaterial,
         crown: PhysicallyBasedMaterial,
         pal: MaterialPalette,
         seed: Int,
         bank: CityMeshBank
     ) {
-        let podiumH: Float = 4.8
+        let podiumH: Float = 5.0
 
-        // 1. Ground-floor travertine frame & recessed glowing retail/lobby glass
+        // 1. Recessed dark-glass & travertine ground-floor architectural lobby
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(w - 0.6, podiumH, d - 0.6)),
+            mesh: bank.box(SIMD3<Float>(w - 0.7, podiumH, d - 0.7)),
             material: bank.storefront,
             at: SIMD3<Float>(pos.x, podiumH * 0.5, pos.z),
             name: "archLobbyGlass"))
-        // Travertine podium cornice slab + entrance canopy
+        // Dark-bronze architectural lobby canopy + travertine fascia beam
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(w + 0.45, 0.55, d + 0.45)),
+            mesh: bank.box(SIMD3<Float>(w + 0.55, 0.38, d + 0.55)),
+            material: pal.darkBronzeTrim,
+            at: SIMD3<Float>(pos.x, podiumH + 0.16, pos.z),
+            name: "archLobbyCanopy"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(w + 0.25, 0.48, d + 0.25)),
             material: pal.travertinePodium,
-            at: SIMD3<Float>(pos.x, podiumH + 0.25, pos.z),
-            name: "archPodiumCornice"))
+            at: SIMD3<Float>(pos.x, podiumH + 0.58, pos.z),
+            name: "archPodiumBeam"))
 
-        // Corner structural travertine piers at ground level
-        let pierSize: Float = min(1.3, w * 0.08)
+        let pierSize: Float = min(1.35, w * 0.085)
         let hx = w * 0.5 - pierSize * 0.5
         let hz = d * 0.5 - pierSize * 0.5
         for sx: Float in [-1, 1] {
@@ -354,184 +357,145 @@ enum RealisticMiamiArchitect {
             }
         }
 
-        // 2. Main curtain-wall shaft (stepped if tall)
-        let remainingH = max(8.0, h - podiumH)
+        // 2. Main curtain-wall shaft with exact floor-scaled PBR facade
+        let startY = podiumH + 0.80
+        let remainingH = max(10.0, h - startY)
         let hasSetback = h >= 34.0
         let mainH = hasSetback ? remainingH * 0.72 : remainingH
-        let shaftW = w * 0.94
-        let shaftD = d * 0.94
+        let shaftW = w * 0.95
+        let shaftD = d * 0.95
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(shaftW, mainH, shaftD)),
-            material: facade,
-            at: SIMD3<Float>(pos.x, podiumH + mainH * 0.5, pos.z),
+            material: scaledFacade(baseFacade, width: max(shaftW, shaftD), height: mainH),
+            at: SIMD3<Float>(pos.x, startY + mainH * 0.5, pos.z),
             name: "archTowerShaft"))
 
-        // Crisp dark-bronze vertical corner fins for realistic 3D silhouette
-        let finW: Float = 0.48
-        let fx = shaftW * 0.5 + 0.04
-        let fz = shaftD * 0.5 + 0.04
+        // Dark anodized-bronze structural corner columns
+        let finW: Float = 0.52
+        let fx = shaftW * 0.5 + 0.03
+        let fz = shaftD * 0.5 + 0.03
         for sx: Float in [-1, 1] {
             for sz: Float in [-1, 1] {
                 holder.addChild(bank.entity(
                     mesh: bank.box(SIMD3<Float>(finW, mainH, finW)),
                     material: pal.darkBronzeTrim,
-                    at: SIMD3<Float>(pos.x + sx * fx, podiumH + mainH * 0.5, pos.z + sz * fz),
-                    name: "archCornerFin"))
+                    at: SIMD3<Float>(pos.x + sx * fx, startY + mainH * 0.5, pos.z + sz * fz),
+                    name: "archCornerColumn"))
             }
         }
 
-        // 3. Upper stepped tier + rooftop penthouse + subtle crown accent
-        var roofY = podiumH + mainH
+        // 3. Stepped upper tower setback + dark bronze parapet + mechanical penthouse
+        var roofY = startY + mainH
         var topW = shaftW
         var topD = shaftD
         if hasSetback {
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(shaftW + 0.30, 0.42, shaftD + 0.30)),
+                material: pal.darkBronzeTrim,
+                at: SIMD3<Float>(pos.x, roofY + 0.2, pos.z),
+                name: "archSetbackBelt"))
             let upperH = remainingH - mainH
-            topW = shaftW * 0.78
-            topD = shaftD * 0.78
+            topW = shaftW * 0.80
+            topD = shaftD * 0.80
             holder.addChild(bank.entity(
                 mesh: bank.box(SIMD3<Float>(topW, upperH, topD)),
-                material: facade,
+                material: scaledFacade(baseFacade, width: max(topW, topD), height: upperH),
                 at: SIMD3<Float>(pos.x, roofY + upperH * 0.5, pos.z),
                 name: "archTowerSetback"))
             roofY += upperH
         }
 
-        // Rooftop dark parapet + mechanical penthouse
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(topW + 0.25, 0.75, topD + 0.25)),
+            mesh: bank.box(SIMD3<Float>(topW + 0.35, 0.78, topD + 0.35)),
             material: pal.darkBronzeTrim,
-            at: SIMD3<Float>(pos.x, roofY + 0.35, pos.z),
+            at: SIMD3<Float>(pos.x, roofY + 0.38, pos.z),
             name: "archParapet"))
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(topW + 0.32, 0.32, topD + 0.32)),
+            mesh: bank.box(SIMD3<Float>(topW + 0.40, 0.24, topD + 0.40)),
             material: crown,
-            at: SIMD3<Float>(pos.x, roofY + 0.85, pos.z),
+            at: SIMD3<Float>(pos.x, roofY + 0.86, pos.z),
             name: "archCrownRim"))
         if abs(seed) % 2 == 0 {
-            let pentH = min(4.2, h * 0.08)
+            let pentH = min(4.0, h * 0.075)
             holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(topW * 0.48, pentH, topD * 0.48)),
+                mesh: bank.box(SIMD3<Float>(topW * 0.46, pentH, topD * 0.46)),
                 material: pal.rooftopDark,
                 at: SIMD3<Float>(pos.x, roofY + pentH * 0.5, pos.z),
                 name: "archPenthouse"))
         }
     }
 
-    private static func addBalconyCondoTower(
+    private static func addMidRise(
         to holder: Entity,
         at pos: SIMD3<Float>,
         width w: Float,
         depth d: Float,
         height h: Float,
+        baseFacade: PhysicallyBasedMaterial,
+        tintOverride: UIColor?,
         pal: MaterialPalette,
         seed: Int,
         bank: CityMeshBank
     ) {
-        let podiumH: Float = 4.6
-        // Travertine + glowing glass lobby base
-        holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(w - 0.5, podiumH, d - 0.5)),
-            material: bank.storefront,
-            at: SIMD3<Float>(pos.x, podiumH * 0.5, pos.z),
-            name: "condoLobbyGlass"))
-        holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(w + 0.5, 0.6, d + 0.5)),
-            material: pal.whiteConcreteSlab,
-            at: SIMD3<Float>(pos.x, podiumH + 0.3, pos.z),
-            name: "condoPodiumSlab"))
+        let retailH: Float = 4.4
+        let upperH = max(8.0, h - retailH)
 
-        // Main condo glass & concrete core
-        let shaftH = max(8.0, h - podiumH)
-        let coreW = w * 0.90
-        let coreD = d * 0.90
+        // 1. Recessed dark-bronze & glowing glass ground-floor retail gallery
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(coreW, shaftH, coreD)),
-            material: pal.condoWhite,
-            at: SIMD3<Float>(pos.x, podiumH + shaftH * 0.5, pos.z),
-            name: "condoShaft"))
-
-        // Iconic Miami wrap-around white concrete balcony slabs (capped for mobile draw-call budget)
-        let slabStep: Float = max(4.2, shaftH / 7.0)
-        var y = podiumH + slabStep
-        let maxY = podiumH + shaftH - 1.2
-        while y <= maxY {
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(coreW + 1.35, 0.34, coreD + 1.35)),
-                material: pal.whiteConcreteSlab,
-                at: SIMD3<Float>(pos.x, y, pos.z),
-                name: "condoBalconySlab"))
-            y += slabStep
-        }
-
-        // Clean overhanging rooftop cornice + crown accent
-        let roofY = podiumH + shaftH
-        holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(coreW + 1.45, 0.85, coreD + 1.45)),
-            material: pal.whiteConcreteSlab,
-            at: SIMD3<Float>(pos.x, roofY + 0.4, pos.z),
-            name: "condoRoofCrown"))
-        if abs(seed) % 2 == 0 {
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(coreW + 1.50, 0.26, coreD + 1.50)),
-                material: pal.crownWarm,
-                at: SIMD3<Float>(pos.x, roofY + 0.92, pos.z),
-                name: "condoCrownGlow"))
-        }
-    }
-
-    private static func addArtDecoMidRise(
-        to holder: Entity,
-        at pos: SIMD3<Float>,
-        width w: Float,
-        depth d: Float,
-        height h: Float,
-        facade: PhysicallyBasedMaterial,
-        pal: MaterialPalette,
-        seed: Int,
-        bank: CityMeshBank
-    ) {
-        let retailH: Float = 4.2
-        let upperH = max(5.5, h - retailH)
-
-        // 1. Ground-floor glowing boutique glass storefront + dark bronze mullions
-        holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(w - 0.5, retailH, d - 0.5)),
+            mesh: bank.box(SIMD3<Float>(w - 0.6, retailH, d - 0.6)),
             material: bank.storefront,
             at: SIMD3<Float>(pos.x, retailH * 0.5, pos.z),
-            name: "decoStorefront"))
+            name: "midStorefront"))
 
-        // Signature Miami Art Deco eyebrow awning / canopy above ground floor
+        let pierW: Float = 0.95
+        for sx: Float in [-1, 1] {
+            for sz: Float in [-1, 1] {
+                holder.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(pierW, retailH, pierW)),
+                    material: pal.travertinePodium,
+                    at: SIMD3<Float>(pos.x + sx * (w * 0.5 - pierW * 0.5), retailH * 0.5, pos.z + sz * (d * 0.5 - pierW * 0.5)),
+                    name: "midCornerPier"))
+            }
+        }
+
+        // Sleek dark-bronze architectural awning + limestone cornice belt
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(w + 0.75, 0.40, d + 0.75)),
-            material: pal.whiteConcreteSlab,
-            at: SIMD3<Float>(pos.x, retailH + 0.18, pos.z),
-            name: "decoEyebrowCanopy"))
+            mesh: bank.box(SIMD3<Float>(w + 0.65, 0.28, d + 0.65)),
+            material: pal.darkBronzeTrim,
+            at: SIMD3<Float>(pos.x, retailH + 0.14, pos.z),
+            name: "midBronzeCanopy"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(w + 0.20, 0.36, d + 0.20)),
+            material: pal.whiteStoneSlab,
+            at: SIMD3<Float>(pos.x, retailH + 0.44, pos.z),
+            name: "midStoneBelt"))
 
-        // 2. Upper Art Deco stucco & recessed-window floors
+        // 2. Upper architectural limestone/glass floors
+        let startY = retailH + 0.60
         holder.addChild(bank.entity(
             mesh: bank.box(SIMD3<Float>(w - 0.1, upperH, d - 0.1)),
-            material: facade,
-            at: SIMD3<Float>(pos.x, retailH + upperH * 0.5, pos.z),
-            name: "decoUpperFloors"))
+            material: scaledFacade(baseFacade, width: max(w, d), height: upperH, tintOverride: tintOverride),
+            at: SIMD3<Float>(pos.x, startY + upperH * 0.5, pos.z),
+            name: "midUpperFloors"))
 
-        // 3. Stepped Ocean Drive parapet + subtle Art Deco crown trim
-        let roofY = retailH + upperH
+        // 3. Architectural stone cornice & dark-bronze roof coping
+        let roofY = startY + upperH
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(w + 0.35, 0.55, d + 0.35)),
-            material: pal.whiteConcreteSlab,
-            at: SIMD3<Float>(pos.x, roofY + 0.25, pos.z),
-            name: "decoParapet"))
+            mesh: bank.box(SIMD3<Float>(w + 0.40, 0.55, d + 0.40)),
+            material: pal.whiteStoneSlab,
+            at: SIMD3<Float>(pos.x, roofY + 0.26, pos.z),
+            name: "midCornice"))
         holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(w * 0.52, 1.35, d * 0.88)),
-            material: facade,
-            at: SIMD3<Float>(pos.x, roofY + 0.95, pos.z),
-            name: "decoSteppedCrown"))
-        if abs(seed) % 3 == 0 {
+            mesh: bank.box(SIMD3<Float>(w + 0.46, 0.22, d + 0.46)),
+            material: pal.darkBronzeTrim,
+            at: SIMD3<Float>(pos.x, roofY + 0.64, pos.z),
+            name: "midCoping"))
+        if abs(seed) % 2 == 0 {
             holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(w * 0.54, 0.22, d * 0.90)),
-                material: pal.crownWarm,
-                at: SIMD3<Float>(pos.x, roofY + 1.68, pos.z),
-                name: "decoCrownAccent"))
+                mesh: bank.box(SIMD3<Float>(w * 0.48, 2.2, d * 0.52)),
+                material: pal.rooftopDark,
+                at: SIMD3<Float>(pos.x, roofY + 1.1, pos.z),
+                name: "midRoofMechanical"))
         }
     }
 }

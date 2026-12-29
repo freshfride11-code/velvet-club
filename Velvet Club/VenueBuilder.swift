@@ -160,7 +160,7 @@ enum VenueBuilder {
                     // Solid structural girder deck with asphalt surface flush at deckY
                     let girder = bank.entity(
                         mesh: bank.box(SIMD3<Float>(segWidth, 0.44, slopedDepth)),
-                        material: bank.asphalt,
+                        material: bank.roadSurface,
                         at: SIMD3<Float>(lx, deckY - 0.22, lz),
                         name: "canalBridgeDeck")
                     girder.orientation = qTilt
@@ -168,7 +168,7 @@ enum VenueBuilder {
                 } else {
                     holder.addChild(bank.entity(
                         mesh: bank.plane(width: segWidth, depth: segDepth),
-                        material: bank.asphalt,
+                        material: bank.roadSurface,
                         at: SIMD3<Float>(lx, deckY, lz),
                         name: "nsAsphalt"))
                 }
@@ -265,7 +265,7 @@ enum VenueBuilder {
                     // Solid elevated highway box-girder deck flush at deckY
                     let girder = bank.entity(
                         mesh: bank.box(SIMD3<Float>(slopedWidth, 0.56, segDepth)),
-                        material: bank.asphalt,
+                        material: bank.roadSurface,
                         at: SIMD3<Float>(lx, deckY - 0.28, lz),
                         name: "causewayDeck")
                     girder.orientation = qTilt
@@ -273,7 +273,7 @@ enum VenueBuilder {
                 } else {
                     holder.addChild(bank.entity(
                         mesh: bank.plane(width: segWidth, depth: segDepth),
-                        material: bank.asphalt,
+                        material: bank.roadSurface,
                         at: SIMD3<Float>(lx, deckY, lz),
                         name: "ewAsphalt"))
                 }
@@ -758,86 +758,24 @@ enum VenueBuilder {
         if !catalog.buildings.isEmpty || !catalog.shops.isEmpty {
             let yaw: Float = (lot.minZ + lot.maxZ) * 0.5 < 0 ? 0 : Float.pi
             let safeFootprint = SIMD2<Float>(max(8, width - 1.2), max(8, depth - 1.2))
-            if lot.style == .club {
-                if catalog.exists("landmark-velvet-club") {
-                    upgradeWithUSDZ(
-                        named: "landmark-velvet-club",
-                        into: holder,
-                        at: SIMD3<Float>(cx, 0, cz),
-                        yaw: yaw,
-                        fitFootprint: safeFootprint,
-                        replacing: [])
-                } else {
-                    let picks = Array(catalog.miamiArtDeco.prefix(3))
-                    let spacing = width / Float(max(1, picks.count))
-                    let startX = (lot.minX - origin.x) + spacing * 0.5
-                    for (i, pick) in picks.enumerated() {
-                        let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
-                        upgradeWithUSDZ(
-                            named: pick,
-                            into: holder,
-                            at: pos,
-                            yaw: yaw,
-                            fitFootprint: SIMD2<Float>(max(6, spacing - 0.8), safeFootprint.y),
-                            replacing: [])
-                    }
-                }
-                return
-            }
-
-            // Hero enterable & signature landmarks centered on road-clear CityMap blocks
             let worldCX = (lot.minX + lot.maxX) * 0.5
             let worldCZ = (lot.minZ + lot.maxZ) * 0.5
-            let heroLandmark: String?
-            if abs(worldCX - 62) < 10 && abs(worldCZ + 20) < 10 {
-                heroLandmark = "landmark-mall"
-            } else if abs(worldCX + 34) < 10 && abs(worldCZ + 20) < 10 {
-                heroLandmark = "landmark-hotel"
-            } else if abs(worldCX - 142) < 10 && abs(worldCZ + 20) < 10 {
-                heroLandmark = "landmark-cinema"
-            } else if abs(worldCX + 100) < 10 && abs(worldCZ + 20) < 10 {
-                heroLandmark = "landmark-dealership"
-            } else if abs(worldCX - 142) < 10 && abs(worldCZ - 43) < 10 {
-                heroLandmark = "landmark-casino-resort"
-            } else if abs(worldCX + 100) < 10 && abs(worldCZ - 43) < 10 {
-                heroLandmark = "landmark-museum"
-            } else if abs(worldCX + 180) < 10 && abs(worldCZ + 20) < 10 {
-                heroLandmark = "landmark-luxury-gym"
-            } else if abs(worldCX - 209) < 10 && abs(worldCZ + 20) < 10 {
-                heroLandmark = "landmark-spa-bathhouse"
-            } else {
-                heroLandmark = nil
-            }
-            if let heroLandmark, catalog.exists(heroLandmark) {
-                let heroWidth = width > 44 ? min(26.0, safeFootprint.x) : safeFootprint.x
-                upgradeWithUSDZ(
-                    named: heroLandmark,
-                    into: holder,
+            if lot.style == .club {
+                RealisticMiamiArchitect.addBuilding(
+                    to: holder,
                     at: SIMD3<Float>(cx, 0, cz),
-                    yaw: yaw,
-                    fitFootprint: SIMD2<Float>(heroWidth, safeFootprint.y),
-                    heightBoost: Float(VelvetPackStore.number("venue.heroHeightBoost", 1.15)),
-                    replacing: [])
-                // Flank wide 56 m blocks with realistic PBR Art Deco wings so the street canyon feels lush & dense
-                if width > 44 {
-                    let wingSeed = Int(worldCX * 17) ^ Int(worldCZ * 53)
-                    for (idx, side): (Int, Float) in [(0, -1), (1, 1)] {
-                        RealisticMiamiArchitect.addBuilding(
-                            to: holder,
-                            at: SIMD3<Float>(cx + side * 19.0, 0, cz),
-                            width: 15.0,
-                            depth: safeFootprint.y,
-                            height: max(14.0, min(26.0, lot.height * 0.92)),
-                            isTower: false,
-                            seed: wingSeed &+ idx * 313,
-                            bank: bank)
-                    }
-                }
+                    width: safeFootprint.x,
+                    depth: safeFootprint.y,
+                    height: max(38.0, lot.height),
+                    isTower: true,
+                    seed: 707,
+                    bank: bank,
+                    isFlagshipClub: true)
                 return
             }
 
-            // Realistic PBR Miami architectural generation: Brickell glass curtain-wall
-            // towers, waterfront balcony condos, Art Deco mid-rises, and Venetian Island villas.
+            // Realistic PBR Miami architectural generation across Biscayne Blvd,
+            // Brickell, Downtown, South Beach, and Venetian Island villas.
             let districtDef = VelvetPackStore.config
                 .districtDefs[String(describing: lot.style)]
                 ?? VelvetPackStore.config.districtDefs["street"]
@@ -946,16 +884,6 @@ enum VenueBuilder {
                 }
             }
 
-            // Iconic Brickell / Wynwood colorful street-art murals on street-facing downtown podiums (photo-5.jpg)
-            if full && VelvetPackStore.flag("venue.muralsEnabled", true) && lot.style == .downtown && width >= 28 && worldCZ > -90 && worldCZ < 80 {
-                let muralZ = worldCZ < 0 ? (lot.maxZ - origin.z + 0.18) : (lot.minZ - origin.z - 0.18)
-                let muralPanel = bank.entity(
-                    mesh: bank.box(SIMD3<Float>(min(16.0, width * 0.36), 9.5, 0.24)),
-                    material: bank.mural,
-                    at: SIMD3<Float>(cx, 6.2, muralZ),
-                    name: "brickellMuralPanel")
-                holder.addChild(muralPanel)
-            }
             return
         }
 
@@ -1022,14 +950,10 @@ enum VenueBuilder {
         bank: CityMeshBank
     ) {
         let catalog = CityAssetCatalog.shared
-        let hasHedge = catalog.exists("city-hedge-wall")
-        let hasStreetTree = catalog.exists("city-tree-street")
         let hasBusStop = catalog.exists("prop-bus-stop")
         let hasHydrant = catalog.exists("prop-hydrant")
-        let hasUmbrella = catalog.exists("prop-umbrella-table")
-        let hasHibiscus = catalog.exists("park-bush-hibiscus-hedge")
 
-        // Dense lush Miami tropical palms, street trees, lamps, and Ocean Drive café patios every 11 m
+        // Tall slender Miami royal palms and modern streetlamps along Biscayne Blvd
         var x = origin.x + 6
         while x < origin.x + CityMap.chunkSize {
             if !isNearCrossStreet(x, margin: 10.5) {
@@ -1045,38 +969,12 @@ enum VenueBuilder {
             if CityMap.boulevard.contains(
                 x: x, z: CityMap.boulevard.centreZ) && !isNearCrossStreet(x, margin: 11.2) {
                 if abs(x) > 13 {
-                    // North Ocean Drive lush palm & tropical tree canopy
-                    if hasStreetTree && (abs(Int(x)) % 33 < 11) {
-                        let tw = SIMD3<Float>(x + 3, 0, 2.8)
-                        if contains(origin: origin, x: tw.x, z: tw.z) {
-                            upgradeWithUSDZ(
-                                named: "city-tree-street",
-                                into: holder,
-                                at: SIMD3<Float>(tw.x - origin.x, 0, tw.z - origin.z),
-                                yaw: Float(abs(Int(x)) % 6),
-                                replacing: [])
-                        }
-                    } else {
-                        addPalm(
-                            to: holder, origin: origin,
-                            world: SIMD3<Float>(x + 3, 0, 2.8), bank: bank)
-                    }
-                    // South Brickell promenade lush palms & trees
-                    if hasStreetTree && (abs(Int(x)) % 22 < 11) {
-                        let treeWorld = SIMD3<Float>(x + 4, 0, 18.8)
-                        if contains(origin: origin, x: treeWorld.x, z: treeWorld.z) {
-                            upgradeWithUSDZ(
-                                named: "city-tree-street",
-                                into: holder,
-                                at: SIMD3<Float>(treeWorld.x - origin.x, 0, treeWorld.z - origin.z),
-                                yaw: Float(abs(Int(x)) % 6),
-                                replacing: [])
-                        }
-                    } else {
-                        addPalm(
-                            to: holder, origin: origin,
-                            world: SIMD3<Float>(x + 4, 0, 18.8), bank: bank)
-                    }
+                    addPalm(
+                        to: holder, origin: origin,
+                        world: SIMD3<Float>(x + 3, 0, 2.8), bank: bank)
+                    addPalm(
+                        to: holder, origin: origin,
+                        world: SIMD3<Float>(x + 4, 0, 18.8), bank: bank)
                     if hasHydrant && abs(Int(x)) % 44 == 6 {
                         let hw = SIMD3<Float>(x + 1, 0, 3.6)
                         if contains(origin: origin, x: hw.x, z: hw.z) {
@@ -1089,60 +987,7 @@ enum VenueBuilder {
                     }
                 }
             }
-            x += max(1, Float(VelvetPackStore.number("venue.furnitureSpacing", 11))
-                / max(Float(VelvetPackStore.number(
-                    "district.street.propDensity", 1)), 0.05))
-        }
-
-        // Ocean Drive sidewalk café patio umbrella tables + lush hibiscus planters along storefronts (clear of doorways)
-        let northDoorXs: [Float] = [-180, -100, -34, -3, 62, 142, 209]
-        let southDoorXs: [Float] = [-100, 142]
-        var hx = origin.x + 4
-        while hx < origin.x + CityMap.chunkSize {
-            if abs(hx) > 16 && !isNearCrossStreet(hx, margin: 12.0) {
-                let nearNorthDoor = northDoorXs.contains { abs(hx - $0) < 8.5 }
-                if !nearNorthDoor {
-                    if hasUmbrella && abs(Int(hx)) % 16 == 4 && contains(origin: origin, x: hx, z: -5.6) {
-                        upgradeWithUSDZ(
-                            named: "prop-umbrella-table",
-                            into: holder,
-                            at: SIMD3<Float>(hx - origin.x, 0, -5.6 - origin.z),
-                            yaw: Float(abs(Int(hx)) % 5) * 0.4,
-                            replacing: [])
-                    }
-                    let planterAsset = (hasHibiscus && abs(Int(hx)) % 16 == 12) ? "park-bush-hibiscus-hedge" : (hasHedge ? "city-hedge-wall" : nil)
-                    if let planterAsset, contains(origin: origin, x: hx, z: -9.2) {
-                        upgradeWithUSDZ(
-                            named: planterAsset,
-                            into: holder,
-                            at: SIMD3<Float>(hx - origin.x, 0, -9.2 - origin.z),
-                            yaw: 0,
-                            replacing: [])
-                    }
-                }
-                let inParkOpening = hx > -50 && hx < 12
-                let nearSouthDoor = southDoorXs.contains { abs(hx - $0) < 8.5 }
-                if !inParkOpening && !nearSouthDoor {
-                    if hasUmbrella && abs(Int(hx)) % 16 == 8 && contains(origin: origin, x: hx, z: 26.8) {
-                        upgradeWithUSDZ(
-                            named: "prop-umbrella-table",
-                            into: holder,
-                            at: SIMD3<Float>(hx - origin.x, 0, 26.8 - origin.z),
-                            yaw: Float.pi,
-                            replacing: [])
-                    }
-                    let southAsset = (hasHibiscus && abs(Int(hx)) % 16 == 0) ? "park-bush-hibiscus-hedge" : (hasHedge ? "city-hedge-wall" : nil)
-                    if let southAsset, contains(origin: origin, x: hx, z: 31.1) {
-                        upgradeWithUSDZ(
-                            named: southAsset,
-                            into: holder,
-                            at: SIMD3<Float>(hx - origin.x, 0, 31.1 - origin.z),
-                            yaw: Float.pi,
-                            replacing: [])
-                    }
-                }
-            }
-            hx += max(1, Float(VelvetPackStore.number("venue.hedgeSpacing", 8))
+            x += max(1, Float(VelvetPackStore.number("venue.furnitureSpacing", 14))
                 / max(Float(VelvetPackStore.number(
                     "district.street.propDensity", 1)), 0.05))
         }
@@ -1952,7 +1797,7 @@ enum VenueBuilder {
         let local = SIMD3<Float>(
             world.x - origin.x, 0, world.z - origin.z)
         let catalog = CityAssetCatalog.shared
-        let lampAsset = catalog.exists("city-lamp-banner") ? "city-lamp-banner" : "city-lamp"
+        let lampAsset = catalog.exists("prop-street-lamp-double") ? "prop-street-lamp-double" : "city-lamp"
         if catalog.exists(lampAsset) {
             upgradeWithUSDZ(
                 named: lampAsset,
@@ -2225,10 +2070,8 @@ enum VenueBuilder {
                                 let lampName: String
                                 if px >= 1460 && catalog.exists("prop-street-lamp-vintage") {
                                     lampName = "prop-street-lamp-vintage"
-                                } else if poly.kind == "boulevard" && catalog.exists("prop-street-lamp-double") {
+                                } else if catalog.exists("prop-street-lamp-double") {
                                     lampName = "prop-street-lamp-double"
-                                } else if catalog.exists("city-lamp-banner") {
-                                    lampName = "city-lamp-banner"
                                 } else {
                                     lampName = "city-lamp"
                                 }

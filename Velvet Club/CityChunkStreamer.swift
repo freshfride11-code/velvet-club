@@ -33,6 +33,7 @@ final class CityMeshBank {
     private var cylinders: [String: MeshResource] = [:]
 
     let asphalt: PhysicallyBasedMaterial
+    let roadSurface: RealityKit.Material
     let sidewalk: PhysicallyBasedMaterial
     let facadeWarm: PhysicallyBasedMaterial
     let facadeCool: PhysicallyBasedMaterial
@@ -86,7 +87,7 @@ final class CityMeshBank {
         // Wet road: roughness texture scaled down and
         // a thin clearcoat film, so neon and the low
         // sun smear across the asphalt like the reel.
-        asphalt = Self.texturedPBR(
+        let baseAsphalt = Self.texturedPBR(
             colorNames: ["tex-miami-asphalt-color",
                          "tex-asphalt-color"],
             roughnessNames: ["tex-miami-asphalt-rough",
@@ -94,12 +95,19 @@ final class CityMeshBank {
                              "tex-asphalt-rough"],
             normalNames: ["tex-miami-asphalt-normal",
                           "tex-asphalt-normal"],
-            fallbackColor: UIColor(red: 0.20, green: 0.21, blue: 0.23, alpha: 1),
-            fallbackRoughness: Float(VelvetPackStore.number("road.roughness", 0.34)),
+            fallbackColor: UIColor(red: 0.14, green: 0.15, blue: 0.17, alpha: 1),
+            fallbackRoughness: Float(VelvetPackStore.number("road.roughness", 0.32)),
             metallic: Float(VelvetPackStore.number("road.metallic", 0.04)),
+            tint: UIColor(red: 0.56, green: 0.58, blue: 0.62, alpha: 1),
             roughnessScale: Float(VelvetPackStore.number("road.wetRoughnessScale", 0.85)),
-            clearcoat: Float(VelvetPackStore.number("road.wetClearcoat", 0.58)),
-            clearcoatRoughness: Float(VelvetPackStore.number("road.wetClearcoatRoughness", 0.14)))
+            clearcoat: Float(VelvetPackStore.number("road.wetClearcoat", 0.62)),
+            clearcoatRoughness: Float(VelvetPackStore.number("road.wetClearcoatRoughness", 0.10)),
+            uvScale: 1.0)
+        asphalt = baseAsphalt
+        roadSurface = WorldSurfaceShaders.makeRoadMaterial(
+            from: baseAsphalt,
+            enabled: true,
+            pomDepth: 0.036)
         sidewalk = Self.texturedPBR(
             colorNames: ["tex-miami-sidewalk-color",
                          "tex-sidewalk-color"],
@@ -1020,34 +1028,9 @@ final class CityChunkStreamer {
                     origin.x + x + tile * 0.5, 0,
                     origin.z + z + tile * 0.5)
                 if isRoad(world) {
-                    // Wet patches: per-tile roughness
-                    // jitter in the wet band so some tiles
-                    // mirror the neon and some only sheen.
-                    // With a roughness map the jitter rides
-                    // its scale, keeping the map detail;
-                    // flat asphalt jitters the value.
-                    let wetMin = Float(VelvetPackStore.number(
-                        "road.wetRoughnessMin", 0.34))
-                    let wetMax = Float(VelvetPackStore.number(
-                        "road.wetRoughnessMax", 0.52))
-                    let jitter = abs(sin(
-                        world.x * 0.17 + world.z * 0.11))
-                    var material = bank.asphalt
-                    if material.roughness.texture != nil {
-                        let scaleMin = Float(VelvetPackStore.number(
-                            "road.wetScaleMin", 0.48))
-                        let scaleMax = Float(VelvetPackStore.number(
-                            "road.wetScaleMax", 0.78))
-                        material.roughness.scale = scaleMin
-                            + (scaleMax - scaleMin) * jitter
-                    } else {
-                        material.roughness = .init(
-                            floatLiteral: wetMin
-                                + (wetMax - wetMin) * jitter)
-                    }
                     let road = bank.entity(
                         mesh: bank.plane(width: tile, depth: tile),
-                        material: material,
+                        material: bank.roadSurface,
                         at: SIMD3<Float>(x + tile * 0.5, 0.015,
                                          z + tile * 0.5),
                         name: "asphaltTile")
@@ -1524,13 +1507,13 @@ final class CityChunkStreamer {
         holder.name = "duskHorizonHaze"
         var skyHaze = UnlitMaterial(
             color: UIColor(red: 0.98, green: 0.76, blue: 0.58, alpha: 1))
-        skyHaze.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeOpacity", 0.12))))
+        skyHaze.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeOpacity", 0.04))))
         skyHaze.opacityThreshold = 0
         skyHaze.faceCulling = .none
         skyHaze.readsDepth = true
         skyHaze.writesDepth = false
         let band = bank.entity(
-            mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.hazeHeight", 56)), radius: Float(VelvetPackStore.number("stream.hazeRadius", 540))),
+            mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.hazeHeight", 80)), radius: Float(VelvetPackStore.number("stream.hazeRadius", 2350))),
             material: skyHaze,
             at: SIMD3<Float>(0, 24, 0),
             name: "hazeBand")
@@ -1538,9 +1521,9 @@ final class CityChunkStreamer {
         hazeBand = band
         if VelvetPackStore.flag("stream.hazeInnerEnabled", true) {
             var innerHaze = skyHaze
-            innerHaze.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeInnerOpacity", 0.05))))
+            innerHaze.blending = .transparent(opacity: .init(floatLiteral: Float(VelvetPackStore.number("stream.hazeInnerOpacity", 0.02))))
             let inner = bank.entity(
-                mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.hazeInnerHeight", 28)), radius: Float(VelvetPackStore.number("stream.hazeInnerRadius", 340))),
+                mesh: bank.cylinder(height: Float(VelvetPackStore.number("stream.hazeInnerHeight", 44)), radius: Float(VelvetPackStore.number("stream.hazeInnerRadius", 1750))),
                 material: innerHaze,
                 at: SIMD3<Float>(0, 12, 0),
                 name: "hazeBandInner")

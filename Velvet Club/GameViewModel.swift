@@ -1241,7 +1241,7 @@ final class GameViewModel: NSObject, ObservableObject {
         cameraComponent.fieldOfViewInDegrees =
             CityCamera.fovDegrees
         cameraComponent.near = Float(VelvetPackStore.number("camera.near", 0.1))
-        cameraComponent.far = Float(VelvetPackStore.number("camera.far", 2800))
+        cameraComponent.far = Float(VelvetPackStore.number("camera.far", 4800))
         cameraEntity.components.set(cameraComponent)
         root.addChild(cameraEntity)
         camera = cameraEntity
