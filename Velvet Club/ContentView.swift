@@ -541,6 +541,12 @@ struct ContentView: View {
             actionButton(title: VelvetPackStore.text("text.hud.decorate", "Decorate"), symbol: VelvetPackStore.text("text.hud.icon.decorate", "sofa.fill"), width: CGFloat(VelvetPackStore.number("controls.decorateButtonWidth", 132))) {
                 activeSheet = .decor
             }
+        } else if viewModel.currentVenue == .street && !viewModel.isDriving {
+            enterButton(
+                title: VelvetPackStore.text("text.hud.driveCar", "Drive Car"),
+                symbol: VelvetPackStore.text("text.hud.icon.enterCar", "car.fill")) {
+                viewModel.summonAndDriveCar()
+            }
         }
     }
 

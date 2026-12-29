@@ -842,8 +842,9 @@ final class Google3DTilesStreamer {
         let xform = node.worldTransform
         let geoOrigin = self.origin
         let nodeGeoError = node.geometricError
-        // Only clip fine street-level tiles so coarse parent/far tiles stay intact.
-        let clipMask: GLBRoadClipMask? = (Google3DTilesConfig.isHybridActive && nodeGeoError <= 4.0)
+        // Clip near/street-level tiles so melted ground and jagged roadside
+        // shreds never poke through crisp foreground 3D storefronts.
+        let clipMask: GLBRoadClipMask? = (Google3DTilesConfig.isHybridActive && nodeGeoError <= 12.0)
             ? .miamiDefault : nil
 
         Task { @MainActor [weak self] in

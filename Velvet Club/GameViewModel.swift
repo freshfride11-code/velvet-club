@@ -4914,10 +4914,10 @@ extension GameViewModel {
         }
     }
 
-    func enterCar() {
+    func enterCar(bypassDistanceCheck: Bool = false) {
         guard currentVenue == .street, !isDriving,
               playerCar.activeKind != nil,
-              playerCar.isNearOwnedCar(playerPosition)
+              bypassDistanceCheck || playerCar.isNearOwnedCar(playerPosition)
         else { return }
         if isSeated { standUp() }
         isDriving = true
@@ -4942,6 +4942,20 @@ extension GameViewModel {
         showJobBanner(
             "Driving \(ownedCarName). Gas, brake and "
             + "steering on screen, horn and lights too.")
+    }
+
+    /// One-tap summon & drive: spawns the player's supercar right at their
+    /// street position and puts them straight behind the wheel.
+    func summonAndDriveCar() {
+        guard currentVenue == .street, !isDriving, !isSwitchingVenue else { return }
+        let heading = Float.pi * 0.5 - playerYaw
+        let pos = playerPosition
+        Task { @MainActor [weak self] in
+            guard let self, self.currentVenue == .street, !self.isDriving else { return }
+            await self.playerCar.summonNear(pos, heading: heading)
+            self.ownedCarName = self.playerCar.activeKind?.title ?? "Velvet Supercar"
+            self.enterCar(bypassDistanceCheck: true)
+        }
     }
 
     /// Park and get out. Only at a standstill, lands

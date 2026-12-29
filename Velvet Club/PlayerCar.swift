@@ -779,6 +779,34 @@ final class PlayerCarSystem {
         placeOwnedCar()
     }
 
+    /// Summons the player's active car (or grants a starter Velvet Supercar
+    /// if none is owned yet) directly to `destination` and ensures its 3D mesh
+    /// is loaded so the player can hop in and drive immediately.
+    func summonNear(
+        _ destination: SIMD3<Float>,
+        heading: Float,
+        defaultKind: PlayerCarKind = .supercar
+    ) async {
+        if activeKind == nil {
+            if !owns(defaultKind) {
+                state.ownedKinds.append(defaultKind.rawValue)
+            }
+            state.activeKind = defaultKind.rawValue
+        }
+        loadStarted = true
+        state.x = destination.x
+        state.z = destination.z
+        state.heading = heading
+        speed = 0
+        steeringAngle = 0
+        save()
+        if ownedEntity == nil {
+            await reloadOwnedCar()
+        } else {
+            placeOwnedCar()
+        }
+    }
+
     private func placeOwnedCar() {
         guard let ownedEntity else { return }
         ownedEntity.position = position

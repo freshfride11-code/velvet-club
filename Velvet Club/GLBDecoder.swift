@@ -118,8 +118,8 @@ struct GLBRoadClipMask: Sendable {
 
     static let miamiDefault: GLBRoadClipMask = GLBRoadClipMask(
         corridors: CityMap.roadPolylines,
-        sidewalkPad: 2.8,
-        maxRoadClipY: 4.5)
+        sidewalkPad: 14.0,
+        maxRoadClipY: 16.5)
 
     func shouldClip(x: Float, y: Float, z: Float) -> Bool {
         guard y <= maxRoadClipY else { return false }

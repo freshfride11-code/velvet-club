@@ -108,13 +108,16 @@ final class RealMiamiStreetLayer {
         }
     }
 
-    /// True if `(x, z)` lies on the driving asphalt of ANY real Miami road polyline.
+    /// True if `(x, z)` lies within `extraPad` metres of ANY real Miami road asphalt.
     private func isOnAnyRoadAsphalt(
-        x: Float, z: Float, polys: [CityRoadPolyline]
+        x: Float, z: Float, polys: [CityRoadPolyline], extraPad: Float = 0.45
     ) -> Bool {
-        for poly in polys where poly.bounds.contains(x: x, z: z) {
-            if poly.distanceToCenterline(x: x, z: z) <= poly.halfWidth + 0.45 {
-                return true
+        for poly in polys {
+            if x >= poly.bounds.minX - extraPad && x <= poly.bounds.maxX + extraPad
+                && z >= poly.bounds.minZ - extraPad && z <= poly.bounds.maxZ + extraPad {
+                if poly.distanceToCenterline(x: x, z: z) <= poly.halfWidth + extraPad {
+                    return true
+                }
             }
         }
         return false
@@ -209,7 +212,7 @@ final class RealMiamiStreetLayer {
                 }
             }
 
-            // 5. Flanking curbs, sidewalks & grounded 3D palms/streetlamps
+            // 5. Flanking curbs, sidewalks, grounded palms/lamps & Optical Illusion storefronts
             if !isCauseway {
                 for side: Float in [-1, 1] {
                     let curbOff = side * (halfW + 0.12)
@@ -269,6 +272,23 @@ final class RealMiamiStreetLayer {
                             }
                         }
                     }
+
+                    // Optical Illusion Foreground Occlusion: crisp 2-3 story 3D USDZ
+                    // Miami storefronts, cafes & Art Deco facades placed right behind
+                    // the sidewalk (0..15 m high) to hide melted photogrammetry mold
+                    // while real Google Miami skyscrapers tower cleanly above them.
+                    let frontOff = side * (halfW + 8.6)
+                    let fx = midX + rightX * frontOff
+                    let fz = midZ + rightZ * frontOff
+                    if !isOnAnyRoadAsphalt(x: fx, z: fz, polys: allPolys, extraPad: 6.2) {
+                        let faceYaw = yaw + (side > 0 ? -Float.pi * 0.5 : Float.pi * 0.5)
+                        let seed = abs(Int(fx * 29) ^ Int(fz * 67) ^ (segIdx * 13 + s))
+                        spawnStorefrontUSDZ(
+                            into: holder,
+                            worldPos: SIMD3<Float>(fx, 0.03, fz),
+                            yaw: faceYaw,
+                            seed: seed)
+                    }
                 }
 
                 // Zebra crosswalk every 6th sub-segment (~96 m)
@@ -292,6 +312,65 @@ final class RealMiamiStreetLayer {
         }
 
         return holder
+    }
+
+    /// Loads, scales to sleek eye-level storefront proportions (<= 16 m wide,
+    /// <= 10.5 m deep, <= 15 m tall), and grounds a crisp 3D USDZ Miami shop,
+    /// cafe, or Art Deco facade behind the sidewalk.
+    private func spawnStorefrontUSDZ(
+        into holder: Entity,
+        worldPos: SIMD3<Float>,
+        yaw: Float,
+        seed: Int
+    ) {
+        let catalog = CityAssetCatalog.shared
+        let pool: [String]
+        if worldPos.x >= 1460 && !catalog.miamiSouthBeachShops.isEmpty {
+            pool = catalog.miamiSouthBeachShops + catalog.miamiArtDeco
+        } else if worldPos.x < -260 && worldPos.z < -260 && !catalog.miamiWynwoodShops.isEmpty {
+            pool = catalog.miamiWynwoodShops + catalog.miamiArtDeco
+        } else if !catalog.miamiBrickellRetail.isEmpty {
+            pool = catalog.miamiBrickellRetail + catalog.miamiArtDeco
+        } else {
+            pool = catalog.miamiArtDeco.isEmpty ? catalog.buildings : catalog.miamiArtDeco
+        }
+        guard !pool.isEmpty else { return }
+        let chosen = pool[seed % pool.count]
+        guard catalog.exists(chosen) else { return }
+
+        let gen = streamGeneration
+        Task { @MainActor [weak self] in
+            guard let self, gen == self.streamGeneration else { return }
+            guard let clone = await AssetLoader.loadRigidClone(named: chosen),
+                  gen == self.streamGeneration,
+                  holder.parent != nil else { return }
+            let b = clone.visualBounds(relativeTo: nil)
+            let ex = b.extents.x
+            let ey = b.extents.y
+            let ez = b.extents.z
+            var sXZ: Float = 1.0
+            var sY: Float = 1.0
+            if ex.isFinite && ey.isFinite && ez.isFinite
+                && ex > 0.1 && ey > 0.1 && ez > 0.1 {
+                let maxW: Float = 16.0
+                let maxD: Float = 10.5
+                let maxH: Float = 14.8
+                sXZ = min(1.0, min(maxW / ex, maxD / ez))
+                sY = min(sXZ, maxH / ey)
+                if ey * sY < 6.5 {
+                    sY = min(maxH / ey, 6.5 / ey)
+                }
+                clone.scale = clone.scale * SIMD3<Float>(sXZ, sY, sXZ)
+            }
+            var placed = worldPos
+            if b.min.y.isFinite && abs(b.min.y) > 0.02 {
+                placed.y -= b.min.y * sY
+            }
+            clone.position = placed
+            clone.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+            clone.name = "illusionStorefront_\(chosen)"
+            holder.addChild(clone)
+        }
     }
 
     /// Loads and grounds a 3D USDZ palm or streetlamp cleanly at `pos.y`
