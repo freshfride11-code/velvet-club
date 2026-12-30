@@ -386,15 +386,12 @@ final class CityEnvironmentController {
 
     private func refreshVenueMaterials(force: Bool, dt: Float) {
         guard let holder = cachedVenueRoot else { return }
-        if cacheIsEmpty {
-            // Holder supplied before its USDZ landed.
-            // Retry about once a second, not per frame.
-            rescanTimer += dt
-            if force || rescanTimer >= 1 {
-                rescanTimer = 0
-                scanVenue(holder)
-                lastVenueBucket = -1
-            }
+        rescanTimer += dt
+        let rescanInterval: Float = cacheIsEmpty ? 1.0 : 2.0
+        if force || rescanTimer >= rescanInterval {
+            rescanTimer = 0
+            scanVenue(holder)
+            lastVenueBucket = -1
         }
         let bucket = Int(daylight * 40)
             + trafficState.rawValue * 100
@@ -536,15 +533,15 @@ final class CityEnvironmentController {
     private static func lensColour(key: String,
                                    active: Bool) -> SIMD3<Float> {
         if key.hasSuffix("Red") {
-            return active ? SIMD3<Float>(1.0, 0.08, 0.05)
-                : SIMD3<Float>(0.25, 0.03, 0.03)
+            return active ? SIMD3<Float>(1.0, 0.10, 0.06)
+                : SIMD3<Float>(0.07, 0.02, 0.02)
         }
         if key.hasSuffix("Yellow") {
-            return active ? SIMD3<Float>(1.0, 0.75, 0.05)
-                : SIMD3<Float>(0.28, 0.20, 0.02)
+            return active ? SIMD3<Float>(1.0, 0.80, 0.05)
+                : SIMD3<Float>(0.07, 0.05, 0.01)
         }
-        return active ? SIMD3<Float>(0.05, 0.95, 0.25)
-            : SIMD3<Float>(0.02, 0.22, 0.06)
+        return active ? SIMD3<Float>(0.06, 1.0, 0.28)
+            : SIMD3<Float>(0.01, 0.06, 0.02)
     }
 
     private func scanVenue(_ venueRoot: Entity) {
@@ -651,8 +648,12 @@ final class CityEnvironmentController {
             sin(sunAngle) * Float(VelvetPackStore.number("weather.sunHeight", 1350)),
             Self.centre.z - Float(VelvetPackStore.number("weather.sunNorthOffset", 240)))
         sunGroup.position = sunPosition
-        // Photographed 2K sunset sky dome already renders the real sun & clouds cleanly without banded sprite rings
-        sunGroup.isEnabled = false
+        let sunVisible = atmosphere.sunIntensity > 100 && sunSin > -0.06
+        sunGroup.isEnabled = sunVisible
+        sunRays?.isEnabled = false
+        sunGlow?.isEnabled = false
+        sunHalo?.isEnabled = sunVisible
+        sunCore?.isEnabled = sunVisible
         sunGroup.look(at: Self.centre, from: sunPosition,
                       relativeTo: nil)
 
@@ -816,29 +817,9 @@ final class CityEnvironmentController {
         lastVisualHours = clock.hours
 
         if let dome = skyDome {
-            if !photoSkyLoaded {
-                photoSkyLoaded = true
-                if let url = Bundle.main.url(forResource: "tex-miami-sky-2k", withExtension: "jpg", subdirectory: "AssetsLook")
-                    ?? Bundle.main.url(forResource: "tex-miami-sky-2k", withExtension: "jpg") {
-                    photoSkyTexture = try? TextureResource.load(
-                        contentsOf: url,
-                        withName: "tex-miami-sky-2k",
-                        options: .init(semantic: .color))
-                }
-            }
             var material = UnlitMaterial(
                 applyPostProcessToneMap: false)
-            if let photoSky = photoSkyTexture {
-                let warm = max(atmosphere.duskFactor, atmosphere.dawnFactor)
-                let dayTint = SIMD3<Float>(0.92, 0.97, 1.00)
-                let sunsetTint = SIMD3<Float>(1.00, 0.94, 0.88)
-                let nightTint = SIMD3<Float>(0.10, 0.13, 0.24)
-                let dayOrNight = Self.lerp(nightTint, dayTint, Self.clamp(daylight * 1.15, 0, 1))
-                let skyTint = Self.lerp(dayOrNight, sunsetTint, Self.clamp(warm * 0.92, 0, 1))
-                material.color = .init(
-                    tint: Self.uiColour(skyTint),
-                    texture: .init(photoSky))
-            } else if let gradient = makeSkyGradientTexture() {
+            if let gradient = makeSkyGradientTexture() {
                 material.color = .init(
                     tint: .white,
                     texture: .init(gradient))

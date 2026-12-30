@@ -60,10 +60,10 @@ enum GerstnerWater {
                      * speedScale)
         }
         return [
-            wave(0, SIMD2<Float>(1, 0.35), 0.16, 26, 1.05),
-            wave(1, SIMD2<Float>(0.7, -1), 0.14, 13, 1.35),
-            wave(2, SIMD2<Float>(-0.4, 1), 0.11, 6.5, 1.8),
-            wave(3, SIMD2<Float>(1, -0.6), 0.08, 3.2, 2.4)
+            wave(0, SIMD2<Float>(1, 0.35), 0.065, 24, 1.0),
+            wave(1, SIMD2<Float>(0.7, -1), 0.055, 13, 1.25),
+            wave(2, SIMD2<Float>(-0.4, 1), 0.045, 6.5, 1.6),
+            wave(3, SIMD2<Float>(1, -0.6), 0.035, 3.2, 2.0)
         ]
     }
 
@@ -219,9 +219,10 @@ enum GerstnerWater {
                 let world = SIMD2<Float>(
                     origin.x + local.x, origin.z + local.y)
                 let s = sample(at: world, time: time, waves: waveSet)
+                let clampedY = min(-0.55, origin.y + s.position.y)
                 positions.append(SIMD3<Float>(
                     origin.x + local.x + (s.position.x - world.x),
-                    origin.y + s.position.y,
+                    clampedY,
                     origin.z + local.y + (s.position.z - world.y)))
                 normals.append(s.normal)
                 uvs.append(SIMD2<Float>(u * width / Float(VelvetPackStore.number("water.uvScale", 4)), v * depth / Float(VelvetPackStore.number("water.uvScale", 4))))

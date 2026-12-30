@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageEnhance, ImageFilter
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -33,6 +33,109 @@ from glb_to_usdz import write_aligned_usdz
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS_DIR = ROOT / "Velvet Club" / "Assets3D"
 CITY_DEMO_ZIP = Path("/tmp/research_check/city_demo.zip")
+
+MIAMI_ADS = [
+    ("VELVET CLUB", "BRICKELL ROOFTOP  |  VIP TABLES NIGHTLY", (24, 14, 38), (225, 48, 138), (255, 212, 130)),
+    ("SOLARIS YACHTS", "BISCAYNE BAY PRIVATE CHARTERS  |  MIAMI", (10, 34, 48), (44, 178, 198), (242, 216, 152)),
+    ("AURELIA GENEVE", "FINE TIMEPIECES  |  BRICKELL CITY CENTRE", (16, 16, 20), (196, 158, 86), (248, 240, 224)),
+    ("THE RESIDENCE", "WATERFRONT SKY PENTHOUSES  |  BRICKELL AVE", (28, 32, 40), (210, 178, 128), (252, 248, 242)),
+    ("OCEAN DRIVE GRAND", "SOUTH BEACH LUXURY RESORT & ROOFTOP SPA", (22, 36, 54), (248, 122, 92), (112, 228, 232)),
+    ("MAISON RIVIERA", "RESORT COUTURE  |  MIAMI DESIGN DISTRICT", (34, 24, 22), (218, 184, 136), (250, 244, 236)),
+    ("APEX MOTORS MIAMI", "EXOTIC RENTALS  |  DELIVERED TO YOUR DOOR", (18, 20, 24), (218, 38, 48), (244, 246, 250)),
+    ("CAFE PALOMA", "ESPRESSO  |  BRUNCH  |  BISCAYNE BLVD", (40, 26, 20), (224, 142, 86), (254, 246, 232)),
+    ("MIAMI SKYLINE LIVE", "SUMMER CONCERT SERIES  |  BAYFRONT PARK", (16, 28, 56), (62, 164, 252), (255, 196, 88)),
+    ("VERDANT WELLNESS", "PRIVATE MEMBERS CLUB & SPA  |  BRICKELL", (16, 36, 32), (186, 162, 102), (242, 246, 240)),
+]
+
+
+def _load_font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont:
+    path = (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        if bold
+        else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    )
+    return ImageFont.truetype(path, size)
+
+
+def make_podium_stone_texture(color: tuple[float, float, float], seed: int) -> Image.Image:
+    """Crisp architectural ashlar granite/travertine stone cladding texture with panel joints."""
+    w, h = 512, 256
+    rng = np.random.default_rng(seed + 700)
+    base = np.zeros((h, w, 3), dtype=np.float32)
+    base[:, :, 0] = color[0]
+    base[:, :, 1] = color[1]
+    base[:, :, 2] = color[2]
+    # Subtle natural stone grain
+    grain = rng.normal(0.0, 0.022, size=(h, w, 1)).astype(np.float32)
+    base = np.clip(base + grain, 0.05, 0.98)
+
+    # Architectural stone panel courses (6 rows x 8 cols with staggered joints)
+    rows, cols = 6, 8
+    rh, cw = h // rows, w // cols
+    for r in range(rows):
+        y = r * rh
+        tone = float(rng.uniform(-0.028, 0.028))
+        base[y : y + rh, :, :] = np.clip(base[y : y + rh, :, :] + tone, 0.05, 0.98)
+        base[max(0, y) : min(h, y + 2), :, :] *= 0.72
+        offset = (cw // 2) if (r % 2 == 1) else 0
+        for c in range(cols + 1):
+            x = (c * cw + offset) % w
+            base[y : min(h, y + rh), max(0, x) : min(w, x + 2), :] *= 0.76
+    return Image.fromarray((base * 255).astype(np.uint8), mode="RGB")
+
+
+def make_lobby_interior_texture(seed: int) -> Image.Image:
+    """Warm backlit luxury lobby & boutique window interior depth texture."""
+    w, h = 512, 256
+    rng = np.random.default_rng(seed + 900)
+    y_grad = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+    img = np.zeros((h, w, 3), dtype=np.float32)
+    # Warm ceiling downlights fading into rich dark lobby interior floor
+    img[:, :, 0] = 0.78 * (1.0 - 0.55 * y_grad) + 0.14
+    img[:, :, 1] = 0.60 * (1.0 - 0.60 * y_grad) + 0.10
+    img[:, :, 2] = 0.38 * (1.0 - 0.66 * y_grad) + 0.08
+    # Add 4 vertical architectural storefront bays with warm pendant spotlights
+    for bay in range(4):
+        x0 = bay * 128
+        cx = x0 + 64
+        xs = np.arange(w, dtype=np.float32)[None, :]
+        spot = np.exp(-(((xs - cx) / 38.0) ** 2 + ((y_grad - 0.24) / 0.30) ** 2))
+        img[:, :, 0] += spot * 0.34
+        img[:, :, 1] += spot * 0.24
+        img[:, :, 2] += spot * 0.12
+        # Dark interior wall divider & display counter silhouette
+        img[:, x0 : x0 + 6, :] *= 0.32
+        img[int(h * 0.72) :, x0 + 18 : x0 + 110, :] *= 0.52 + 0.08 * float(rng.random())
+    return Image.fromarray((np.clip(img, 0.0, 1.0) * 255).astype(np.uint8), mode="RGB")
+
+
+def make_miami_billboard_texture(seed: int) -> Image.Image:
+    """Crisp modern Miami luxury digital LED billboard ad texture."""
+    title, subtitle, bg, accent, text_col = MIAMI_ADS[seed % len(MIAMI_ADS)]
+    w, h = 512, 256
+    arr = np.zeros((h, w, 3), dtype=np.float32)
+    xs = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
+    ys = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+    for c in range(3):
+        c0 = bg[c] / 255.0
+        c1 = min(1.0, (bg[c] * 0.65 + accent[c] * 0.42) / 255.0)
+        arr[:, :, c] = c0 * (1.0 - 0.65 * xs) + c1 * (0.65 * xs) * (1.0 - 0.25 * ys)
+    im = Image.fromarray((np.clip(arr, 0.0, 1.0) * 255).astype(np.uint8), mode="RGB")
+    draw = ImageDraw.Draw(im)
+
+    # Modern luxury architectural graphic accents (sleek right-edge diagonal bar + crisp border)
+    draw.polygon([(w - 86, 0), (w, 0), (w, h), (w - 42, h)], fill=accent)
+    draw.polygon([(w - 100, 0), (w - 90, 0), (w - 46, h), (w - 56, h)], fill=text_col)
+    draw.rectangle([10, 10, w - 11, h - 11], outline=accent, width=3)
+    draw.rectangle([28, 160, 290, 165], fill=accent)
+
+    f_title = _load_font(29, bold=True)
+    f_sub = _load_font(13, bold=False)
+    f_tag = _load_font(13, bold=True)
+    draw.text((28, 42), "MIAMI  •  FEATURED", fill=accent, font=f_tag)
+    draw.text((28, 92), title, fill=text_col, font=f_title)
+    draw.text((28, 184), subtitle, fill=text_col, font=f_sub)
+    return im
 
 
 # ---------------------------------------------------------------------------
@@ -525,43 +628,77 @@ SPECS: list[MiamiBuildingSpec] = [
 
 
 def add_podium_with_lobby(mb: MeshBuilder, spec: MiamiBuildingSpec) -> None:
-    """Real 3D double-height street podium with structural columns, recessed glass lobby,
-    warm lit interior depth plane, and projecting entrance canopy."""
+    """Real 3D double-height street podium with ashlar stone columns, storefront
+    mullions, warm backlit boutique/lobby glass, architectural frieze trim,
+    projecting entrance canopy, and flush-mounted Miami digital ad billboards."""
     w, d, ph = spec.width, spec.depth, spec.podium_h
 
     # Solid recessed core slightly inset so 3D columns & storefront glass have real depth
-    mb.add_box("podium_stone", 0, 0.0, 0, w - 0.9, ph, d - 0.9, top_mat="roof")
+    mb.add_box("podium_stone", 0, 0.0, 0, w - 0.9, ph, d - 0.9, top_mat="roof", uv_mode="world", uv_tile_x=6.0, uv_tile_y=3.5)
 
-    # Warm softly glowing interior lobby backing behind the storefront glass
-    mb.add_box("lobby_glow", 0, 0.4, 0, w - 0.55, ph - 1.2, d - 0.55, top_mat="podium_stone")
+    # Warm backlit luxury lobby & retail display interior behind the storefront glass
+    mb.add_box("lobby_glow", 0, 0.45, 0, w - 0.50, ph - 1.25, d - 0.50, top_mat="podium_stone", uv_tile_x=2.0, uv_tile_y=1.0)
 
-    # Outer reflective dark lobby glass panes recessed 0.20 m inside the structural columns
-    mb.add_box("glass_rail", 0, 0.35, 0, w - 0.38, ph - 1.0, d - 0.38, top_mat="podium_stone")
+    # Outer reflective dark lobby glass panes recessed inside the structural columns
+    mb.add_box("glass_rail", 0, 0.42, 0, w - 0.36, ph - 1.05, d - 0.36, top_mat="podium_stone")
 
-    # Crisp 3D ground-floor stone plinth & upper podium cornice ledge
-    mb.add_box("podium_stone", 0, 0.0, 0, w + 0.16, 0.45, d + 0.16, top_mat="podium_stone")
-    mb.add_box("trim", 0, ph - 0.65, 0, w + 0.48, 0.65, d + 0.48, top_mat="roof")
+    # Crisp 3D ground-floor stone plinth, dark-bronze horizontal storefront transom, & upper cornice
+    mb.add_box("podium_stone", 0, 0.0, 0, w + 0.16, 0.48, d + 0.16, top_mat="podium_stone", uv_mode="world", uv_tile_x=6.0, uv_tile_y=3.5)
+    mb.add_box("dark_metal", 0, 3.25, 0, w - 0.22, 0.14, d - 0.22, top_mat="dark_metal")
+    mb.add_box("dark_metal", 0, ph - 1.05, 0, w + 0.14, 0.24, d + 0.14, top_mat="dark_metal")
+    mb.add_box("trim", 0, ph - 0.72, 0, w + 0.52, 0.72, d + 0.52, top_mat="roof")
 
-    # 3D structural perimeter columns around all 4 sides
-    col_w = 0.72
+    # 3D structural perimeter columns around all 4 sides with subtle bronze cap bands
+    col_w = 0.76
     nx = max(4, int(round(w / 4.2)))
     nz = max(4, int(round(d / 4.2)))
     for i in range(nx + 1):
         x = -w * 0.5 + (w * i / nx)
-        mb.add_box("podium_stone", x, 0.4, d * 0.5 - 0.18, col_w, ph - 1.0, col_w)
-        mb.add_box("podium_stone", x, 0.4, -d * 0.5 + 0.18, col_w, ph - 1.0, col_w)
+        mb.add_box("podium_stone", x, 0.42, d * 0.5 - 0.16, col_w, ph - 1.08, col_w, uv_mode="world", uv_tile_x=4.0, uv_tile_y=3.5)
+        mb.add_box("podium_stone", x, 0.42, -d * 0.5 + 0.16, col_w, ph - 1.08, col_w, uv_mode="world", uv_tile_x=4.0, uv_tile_y=3.5)
+        mb.add_box("dark_metal", x, ph - 1.25, d * 0.5 - 0.16, col_w + 0.12, 0.16, col_w + 0.12)
+        mb.add_box("dark_metal", x, ph - 1.25, -d * 0.5 + 0.16, col_w + 0.12, 0.16, col_w + 0.12)
     for j in range(1, nz):
         z = -d * 0.5 + (d * j / nz)
-        mb.add_box("podium_stone", w * 0.5 - 0.18, 0.4, z, col_w, ph - 1.0, col_w)
-        mb.add_box("podium_stone", -w * 0.5 + 0.18, 0.4, z, col_w, ph - 1.0, col_w)
+        mb.add_box("podium_stone", w * 0.5 - 0.16, 0.42, z, col_w, ph - 1.08, col_w, uv_mode="world", uv_tile_x=4.0, uv_tile_y=3.5)
+        mb.add_box("podium_stone", -w * 0.5 + 0.16, 0.42, z, col_w, ph - 1.08, col_w, uv_mode="world", uv_tile_x=4.0, uv_tile_y=3.5)
 
     # Projecting modern entrance canopy on front (+Z) and back (-Z)
-    canopy_w = min(w * 0.56, 11.0)
-    canopy_y = min(ph - 1.4, 4.4)
-    mb.add_box("dark_metal", 0, canopy_y, d * 0.5 + 1.05, canopy_w, 0.32, 2.3, top_mat="dark_metal")
-    mb.add_box("dark_metal", 0, canopy_y, -d * 0.5 - 1.05, canopy_w, 0.32, 2.3, top_mat="dark_metal")
-    # Subtle warm under-canopy soffit light strip
-    mb.add_box("accent_glow", 0, canopy_y - 0.06, d * 0.5 + 0.95, canopy_w - 0.8, 0.08, 1.5)
+    canopy_w = min(w * 0.54, 10.6)
+    canopy_y = min(ph - 1.5, 4.15)
+    mb.add_box("dark_metal", 0, canopy_y, d * 0.5 + 1.05, canopy_w, 0.30, 2.25, top_mat="dark_metal")
+    mb.add_box("dark_metal", 0, canopy_y, -d * 0.5 - 1.05, canopy_w, 0.30, 2.25, top_mat="dark_metal")
+    mb.add_box("accent_glow", 0, canopy_y - 0.06, d * 0.5 + 0.95, canopy_w - 0.8, 0.08, 1.45)
+
+    # Flush-mounted Miami digital LED ad billboards in sleek dark-steel bezel frames
+    if (spec.seed % 3) != 0:
+        ad_w = min(w * 0.44, 8.2)
+        ad_h = ad_w * 0.50
+        ad_y0 = ph + 0.55
+        # Mount flush on front (+Z) lower tower podium band & side (+X) street face
+        fz = d * 0.5 - 0.35
+        mb.add_box("dark_metal", 0, ad_y0 - 0.18, fz + 0.16, ad_w + 0.36, ad_h + 0.36, 0.28)
+        mb.add_quad(
+            "ad_billboard",
+            (-ad_w * 0.5, ad_y0, fz + 0.32),
+            (ad_w * 0.5, ad_y0, fz + 0.32),
+            (ad_w * 0.5, ad_y0 + ad_h, fz + 0.32),
+            (-ad_w * 0.5, ad_y0 + ad_h, fz + 0.32),
+            (0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0),
+        )
+        # Matching side street digital ad screen on +X face
+        fx = w * 0.5 - 0.35
+        side_w = min(d * 0.44, 7.6)
+        side_h = side_w * 0.50
+        mb.add_box("dark_metal", fx + 0.16, ad_y0 - 0.18, 0, 0.28, side_h + 0.36, side_w + 0.36)
+        mb.add_quad(
+            "ad_billboard",
+            (fx + 0.32, ad_y0, side_w * 0.5),
+            (fx + 0.32, ad_y0, -side_w * 0.5),
+            (fx + 0.32, ad_y0 + side_h, -side_w * 0.5),
+            (fx + 0.32, ad_y0 + side_h, side_w * 0.5),
+            (0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0),
+        )
 
 
 def add_rooftop_mechanical(mb: MeshBuilder, cx: float, top_y: float, cz: float, w: float, d: float, tall: bool) -> None:
@@ -852,6 +989,52 @@ def define_roof_material(stage: Usd.Stage, path: str, roof_rel: str) -> UsdShade
     return mat
 
 
+def define_textured_simple_material(
+    stage: Usd.Stage,
+    path: str,
+    tex_rel: str,
+    roughness: float,
+    metallic: float,
+    emissive_tex_rel: str | None = None,
+) -> UsdShade.Material:
+    mat = UsdShade.Material.Define(stage, path)
+    pbr = UsdShade.Shader.Define(stage, f"{path}/PBR")
+    pbr.CreateIdAttr("UsdPreviewSurface")
+    pbr.CreateInput("useSpecularWorkflow", Sdf.ValueTypeNames.Int).Set(0)
+    pbr.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(float(roughness))
+    pbr.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(float(metallic))
+
+    st_reader = UsdShade.Shader.Define(stage, f"{path}/stReader")
+    st_reader.CreateIdAttr("UsdPrimvarReader_float2")
+    st_reader.CreateInput("varname", Sdf.ValueTypeNames.Token).Set("st")
+    st_out = st_reader.CreateOutput("result", Sdf.ValueTypeNames.Float2)
+
+    tex = UsdShade.Shader.Define(stage, f"{path}/ColorTex")
+    tex.CreateIdAttr("UsdUVTexture")
+    tex.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(tex_rel)
+    tex.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set("sRGB")
+    tex.CreateInput("wrapS", Sdf.ValueTypeNames.Token).Set("repeat")
+    tex.CreateInput("wrapT", Sdf.ValueTypeNames.Token).Set("repeat")
+    tex.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(st_out)
+    rgb_out = tex.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+    pbr.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(rgb_out)
+
+    if emissive_tex_rel is not None:
+        etex = UsdShade.Shader.Define(stage, f"{path}/EmissiveTex")
+        etex.CreateIdAttr("UsdUVTexture")
+        etex.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(emissive_tex_rel)
+        etex.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set("sRGB")
+        etex.CreateInput("wrapS", Sdf.ValueTypeNames.Token).Set("repeat")
+        etex.CreateInput("wrapT", Sdf.ValueTypeNames.Token).Set("repeat")
+        etex.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(st_out)
+        pbr.CreateInput("emissiveColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(
+            etex.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+        )
+
+    mat.CreateSurfaceOutput().ConnectToSource(pbr.ConnectableAPI(), "surface")
+    return mat
+
+
 def compile_building_usdz(zf: zipfile.ZipFile, spec: MiamiBuildingSpec) -> Path:
     mb = build_architecture(spec)
     tex_w = 512
@@ -861,6 +1044,10 @@ def compile_building_usdz(zf: zipfile.ZipFile, spec: MiamiBuildingSpec) -> Path:
         albedo, is_glass_heavy=spec.is_glass_heavy, seed=spec.seed
     )
     roof_img = load_real_facade_photo(zf, spec.roof_file, 256, 256)
+    podium_img = make_podium_stone_texture(spec.podium_color, spec.seed)
+    lobby_img = make_lobby_interior_texture(spec.seed)
+    ad_img = make_miami_billboard_texture(spec.seed)
+    ad_emis_img = ImageEnhance.Brightness(ad_img).enhance(0.45)
 
     dest = ASSETS_DIR / f"{spec.name}.usdz"
     with tempfile.TemporaryDirectory() as tmp:
@@ -873,6 +1060,10 @@ def compile_building_usdz(zf: zipfile.ZipFile, spec: MiamiBuildingSpec) -> Path:
         metal_img.save(tex_dir / "facade_metal.png", format="PNG", optimize=True)
         emissive_img.save(tex_dir / "facade_emissive.jpg", format="JPEG", quality=82, optimize=True)
         roof_img.save(tex_dir / "roof_albedo.jpg", format="JPEG", quality=82, optimize=True)
+        podium_img.save(tex_dir / "podium_albedo.jpg", format="JPEG", quality=85, optimize=True)
+        lobby_img.save(tex_dir / "lobby_albedo.jpg", format="JPEG", quality=85, optimize=True)
+        ad_img.save(tex_dir / "ad_albedo.jpg", format="JPEG", quality=88, optimize=True)
+        ad_emis_img.save(tex_dir / "ad_emissive.jpg", format="JPEG", quality=80, optimize=True)
 
         usdc_name = f"{spec.name}.usdc"
         stage = Usd.Stage.CreateNew(str(tmp_dir / usdc_name))
@@ -894,7 +1085,13 @@ def compile_building_usdz(zf: zipfile.ZipFile, spec: MiamiBuildingSpec) -> Path:
             ),
             "roof": define_roof_material(stage, "/Building/Materials/Roof", "textures/roof_albedo.jpg"),
             "trim": define_solid_material(stage, "/Building/Materials/Trim", spec.trim_color, 0.56, 0.12),
-            "podium_stone": define_solid_material(stage, "/Building/Materials/Podium", spec.podium_color, 0.64, 0.05),
+            "podium_stone": define_textured_simple_material(
+                stage,
+                "/Building/Materials/Podium",
+                "textures/podium_albedo.jpg",
+                0.68,
+                0.04,
+            ),
             "dark_metal": define_solid_material(stage, "/Building/Materials/DarkMetal", (0.14, 0.16, 0.19), 0.30, 0.72),
             "glass_rail": define_solid_material(
                 stage,
@@ -902,15 +1099,23 @@ def compile_building_usdz(zf: zipfile.ZipFile, spec: MiamiBuildingSpec) -> Path:
                 (spec.glass_tint[0] * 0.75, spec.glass_tint[1] * 0.78, spec.glass_tint[2] * 0.82),
                 0.06,
                 0.42,
-                opacity=0.56,
+                opacity=0.52,
             ),
-            "lobby_glow": define_solid_material(
+            "lobby_glow": define_textured_simple_material(
                 stage,
                 "/Building/Materials/LobbyGlow",
-                (0.82, 0.70, 0.54),
-                0.45,
+                "textures/lobby_albedo.jpg",
+                0.35,
                 0.0,
-                emissive=(0.42, 0.30, 0.18),
+                emissive_tex_rel="textures/lobby_albedo.jpg",
+            ),
+            "ad_billboard": define_textured_simple_material(
+                stage,
+                "/Building/Materials/AdBillboard",
+                "textures/ad_albedo.jpg",
+                0.22,
+                0.05,
+                emissive_tex_rel="textures/ad_emissive.jpg",
             ),
             "accent_glow": define_solid_material(
                 stage,

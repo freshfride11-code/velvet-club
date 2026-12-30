@@ -117,7 +117,7 @@ enum VenueBuilder {
             if wx2 - wx1 > 0.5 && wz2 - wz1 > 0.5 {
                 holder.addChild(GerstnerWater.makeSurface(
                     centre: SIMD3<Float>(
-                        (wx1 + wx2) * 0.5 - origin.x, 0.016,
+                        (wx1 + wx2) * 0.5 - origin.x, -1.15,
                         (wz1 + wz2) * 0.5 - origin.z),
                     width: wx2 - wx1, depth: wz2 - wz1,
                     name: "biscayneWater_\(wIdx)"))
@@ -1576,24 +1576,23 @@ enum VenueBuilder {
         let catalog = CityAssetCatalog.shared
         let b = CityMap.boulevard
 
-        // Realistic 3D traffic signals on boulevard intersections only when
-        // the high-detail prop-traffic-signal asset is available.
-        if VelvetPackStore.flag("strip.signalsEnabled", true),
-           catalog.exists("prop-traffic-signal") {
+        // Realistic Miami dark-steel cantilever traffic signals with live cycling Red/Yellow/Green LEDs.
+        if VelvetPackStore.flag("strip.signalsEnabled", true) {
             for roadX in CityMap.northSouthCentres {
-                let corners: [(Float, Float, Float)] = [
-                    (roadX - 8.6, b.minZ - 0.8, 0),
-                    (roadX + 8.6, b.maxZ + 0.8, Float.pi)
+                let corners: [(Float, Float, Float, Bool)] = [
+                    (roadX - 8.6, b.minZ - 0.8, 0, true),
+                    (roadX + 8.6, b.maxZ + 0.8, Float.pi, true)
                 ]
-                for (tx, tz, yaw) in corners {
+                for (tx, tz, yaw, isNS) in corners {
                     guard contains(origin: origin, x: tx, z: tz),
                           !CityMap.isWater(x: tx, z: tz) else { continue }
-                    let local = SIMD3<Float>(
-                        tx - origin.x, 0, tz - origin.z)
-                    upgradeWithUSDZ(
-                        named: "prop-traffic-signal",
-                        into: holder, at: local,
-                        yaw: yaw, replacing: [])
+                    addRealisticTrafficSignal(
+                        to: holder,
+                        origin: origin,
+                        world: SIMD3<Float>(tx, 0, tz),
+                        yaw: yaw,
+                        isNorthSouth: isNS,
+                        bank: bank)
                 }
             }
         }
@@ -1743,53 +1742,149 @@ enum VenueBuilder {
             width: width, depth: 0.5)
     }
 
-    /// Pole plus lit red/yellow/green head, used only
-    /// when no signal USDZ is bundled or downloaded,
-    /// so intersections are never bare.
-    private static func addProceduralSignal(
+    /// Realistic Miami-Dade galvanized dark-steel cantilever traffic signal
+    /// with overhead mast arm, black signal housings, 3D sun-visor hoods, and
+    /// live cycling Red / Yellow / Green LED lenses animated by CityEnvironment.
+    private static func addRealisticTrafficSignal(
         to holder: Entity,
         origin: SIMD3<Float>,
         world: SIMD3<Float>,
         yaw: Float,
+        isNorthSouth: Bool,
         bank: CityMeshBank
     ) {
         let root = Entity()
-        root.name = "trafficSignal"
+        root.name = "realisticTrafficSignal"
         root.position = SIMD3<Float>(
             world.x - origin.x, 0, world.z - origin.z)
         root.orientation = simd_quatf(
             angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+
+        var poleMat = PhysicallyBasedMaterial()
+        poleMat.baseColor = .init(tint: UIColor(red: 0.16, green: 0.18, blue: 0.21, alpha: 1))
+        poleMat.metallic = .init(floatLiteral: 0.78)
+        poleMat.roughness = .init(floatLiteral: 0.34)
+
+        var housingMat = PhysicallyBasedMaterial()
+        housingMat.baseColor = .init(tint: UIColor(red: 0.06, green: 0.07, blue: 0.08, alpha: 1))
+        housingMat.metallic = .init(floatLiteral: 0.25)
+        housingMat.roughness = .init(floatLiteral: 0.45)
+
+        var concreteMat = PhysicallyBasedMaterial()
+        concreteMat.baseColor = .init(tint: UIColor(red: 0.56, green: 0.56, blue: 0.55, alpha: 1))
+        concreteMat.roughness = .init(floatLiteral: 0.88)
+
+        var backplateTrim = PhysicallyBasedMaterial()
+        backplateTrim.baseColor = .init(tint: UIColor(red: 0.92, green: 0.72, blue: 0.10, alpha: 1))
+        backplateTrim.roughness = .init(floatLiteral: 0.42)
+
+        // Concrete pedestal + steel base flange
         root.addChild(bank.entity(
-            mesh: bank.cylinder(height: 4.6, radius: 0.09),
-            material: bank.metal,
-            at: SIMD3<Float>(0, 2.3, 0),
+            mesh: bank.box(SIMD3<Float>(0.54, 0.42, 0.54)),
+            material: concreteMat,
+            at: SIMD3<Float>(0, 0.21, 0),
+            name: "signalBase"))
+        root.addChild(bank.entity(
+            mesh: bank.cylinder(height: 0.12, radius: 0.22),
+            material: poleMat,
+            at: SIMD3<Float>(0, 0.46, 0),
+            name: "signalFlange"))
+
+        // Tall dark-steel vertical mast + overhead cantilever arm reaching over the traffic lane
+        root.addChild(bank.entity(
+            mesh: bank.cylinder(height: 6.1, radius: 0.115),
+            material: poleMat,
+            at: SIMD3<Float>(0, 3.45, 0),
             name: "signalPole"))
+        let arm = bank.entity(
+            mesh: bank.cylinder(height: 5.0, radius: 0.085),
+            material: poleMat,
+            at: SIMD3<Float>(2.45, 5.95, 0),
+            name: "signalMastArm")
+        arm.orientation = simd_quatf(angle: Float.pi * 0.5, axis: SIMD3<Float>(0, 0, 1))
+        root.addChild(arm)
+
+        // Collar bracket joining vertical mast and horizontal cantilever arm
         root.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(0.44, 1.16, 0.30)),
-            material: bank.railing,
-            at: SIMD3<Float>(0, 4.15, 0),
-            name: "signalHead"))
-        let lamps = [bank.signalRed, bank.signalYellow,
-                     bank.signalGreen]
-        for (i, lamp) in lamps.enumerated() {
-            let disc = bank.entity(
-                mesh: bank.cylinder(
-                    height: 0.06, radius: 0.13),
-                material: lamp,
-                at: SIMD3<Float>(
-                    0, 4.52 - Float(i) * 0.37, 0.17),
-                name: "signalLamp")
-            disc.orientation = simd_quatf(
-                angle: Float.pi / 2,
-                axis: SIMD3<Float>(1, 0, 0))
-            root.addChild(disc)
+            mesh: bank.box(SIMD3<Float>(0.42, 0.36, 0.30)),
+            material: poleMat,
+            at: SIMD3<Float>(0.12, 5.95, 0),
+            name: "signalCollar"))
+
+        let prefix = isNorthSouth ? "TrafficLightNS" : "TrafficLight"
+        let lensSpecs: [(suffix: String, dy: Float, initial: PhysicallyBasedMaterial)] = [
+            ("Red", 0.36, bank.signalRed),
+            ("Yellow", 0.0, bank.signalYellow),
+            ("Green", -0.36, bank.signalGreen)
+        ]
+
+        func attachHead(at pos: SIMD3<Float>, scale: Float) {
+            let head = Entity()
+            head.position = pos
+            head.scale = SIMD3<Float>(repeating: scale)
+
+            // Florida-DOT reflective yellow-bordered black backplate
+            head.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(0.54, 1.28, 0.04)),
+                material: backplateTrim,
+                at: SIMD3<Float>(0, 0, -0.14),
+                name: "signalBackplateBorder"))
+            head.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(0.48, 1.22, 0.05)),
+                material: housingMat,
+                at: SIMD3<Float>(0, 0, -0.13),
+                name: "signalBackplate"))
+            // Main black aluminum 3-section signal housing
+            head.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(0.36, 1.12, 0.28)),
+                material: housingMat,
+                at: SIMD3<Float>(0, 0, 0),
+                name: "signalHousing"))
+
+            for spec in lensSpecs {
+                // 3D sun-visor hood above each lens
+                head.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(0.26, 0.04, 0.22)),
+                    material: housingMat,
+                    at: SIMD3<Float>(0, spec.dy + 0.13, 0.20),
+                    name: "signalVisorTop"))
+                head.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(0.035, 0.16, 0.18)),
+                    material: housingMat,
+                    at: SIMD3<Float>(-0.125, spec.dy + 0.05, 0.18),
+                    name: "signalVisorLeft"))
+                head.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(0.035, 0.16, 0.18)),
+                    material: housingMat,
+                    at: SIMD3<Float>(0.125, spec.dy + 0.05, 0.18),
+                    name: "signalVisorRight"))
+
+                // Animated LED lens matched by CityEnvironment.trafficKey(_:)
+                let lens = bank.entity(
+                    mesh: bank.cylinder(height: 0.05, radius: 0.115),
+                    material: spec.initial,
+                    at: SIMD3<Float>(0, spec.dy, 0.145),
+                    name: "\(prefix)\(spec.suffix)")
+                lens.orientation = simd_quatf(
+                    angle: Float.pi * 0.5,
+                    axis: SIMD3<Float>(1, 0, 0))
+                head.addChild(lens)
+            }
+            root.addChild(head)
         }
+
+        // Primary overhead signal heads suspended on the cantilever mast arm
+        attachHead(at: SIMD3<Float>(2.55, 5.28, 0.16), scale: 1.05)
+        attachHead(at: SIMD3<Float>(4.35, 5.28, 0.16), scale: 1.05)
+        // Secondary eye-level signal head mounted on the vertical steel mast
+        attachHead(at: SIMD3<Float>(0, 3.85, 0.24), scale: 0.85)
+
         holder.addChild(root)
         registerDisc(
             holder: holder,
             worldCentre: SIMD2<Float>(world.x, world.z),
             radius: Float(VelvetPackStore.number(
-                "collision.signalRadius", 0.32)))
+                "collision.signalRadius", 0.34)))
     }
 
     private static func addProceduralCone(
@@ -2219,8 +2314,7 @@ enum VenueBuilder {
             }
         }
 
-        // 2. Realistic 3D traffic signals on dry non-boulevard EW x NS intersections
-        guard catalog.exists("prop-traffic-signal") else { return }
+        // 2. Realistic cycling Miami traffic signals on dry non-boulevard EW x NS intersections
         let blvdZ = CityMap.boulevard.centreZ
         for ew in CityMap.eastWestRoads {
             // Skip flagship boulevard (already covered by addStripDressing)
@@ -2235,20 +2329,23 @@ enum VenueBuilder {
                       CityMap.bridgeHeight(x: ns.x, z: ew.centreZ) <= 0.01
                 else { continue }
 
-                let corners: [(x: Float, z: Float, yaw: Float)] = [
-                    (ns.x + ns.halfWidth + 1.35, ew.minZ - 1.35, 0),
-                    (ns.x - ns.halfWidth - 1.35, ew.maxZ + 1.35, Float.pi)
+                let corners: [(x: Float, z: Float, yaw: Float, isNS: Bool)] = [
+                    (ns.x + ns.halfWidth + 1.35, ew.minZ - 1.35, Float.pi, true),
+                    (ns.x - ns.halfWidth - 1.35, ew.maxZ + 1.35, 0, true),
+                    (ns.x - ns.halfWidth - 1.35, ew.minZ - 1.35, Float.pi * 0.5, false),
+                    (ns.x + ns.halfWidth + 1.35, ew.maxZ + 1.35, -Float.pi * 0.5, false)
                 ]
                 for c in corners {
                     guard chunkRect.contains(x: c.x, z: c.z),
                           isClearSidewalkPropSpot(x: c.x, z: c.z, pad: 0.8)
                     else { continue }
-                    upgradeWithUSDZ(
-                        named: "prop-traffic-signal",
-                        into: holder,
-                        at: SIMD3<Float>(c.x - origin.x, 0.04, c.z - origin.z),
+                    addRealisticTrafficSignal(
+                        to: holder,
+                        origin: origin,
+                        world: SIMD3<Float>(c.x, 0, c.z),
                         yaw: c.yaw,
-                        replacing: [])
+                        isNorthSouth: c.isNS,
+                        bank: bank)
                 }
             }
         }
