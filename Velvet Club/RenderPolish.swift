@@ -325,6 +325,37 @@ enum RenderPolish {
                     alpha: 1)
         }
         let name = materialName.isEmpty ? entityName : materialName
+        // Cybertruck: grey steel body panels only.
+        // Glass, tyres, rims and trim keep their own
+        // slots and are never painted.
+        if carKind.lowercased().contains("cyber") {
+            if name.contains("glass") || name.contains("window") {
+                pbr.baseColor = .init(tint: UIColor(red: 0.03, green: 0.05, blue: 0.07, alpha: 1))
+                pbr.roughness = .init(floatLiteral: 0.08)
+                pbr.metallic = .init(floatLiteral: 0.1)
+                pbr.clearcoat = .init(floatLiteral: 1)
+                pbr.blending = .transparent(opacity: .init(scale: 0.85))
+                return pbr
+            }
+            if name.contains("tire") || name.contains("tyre") || entityName.contains("wheel") && !name.contains("rim") {
+                pbr.baseColor = .init(tint: UIColor(red: 0.015, green: 0.015, blue: 0.015, alpha: 1))
+                pbr.roughness = .init(floatLiteral: 0.94)
+                pbr.metallic = .init(floatLiteral: 0)
+                pbr.clearcoat = .init(floatLiteral: 0)
+                return pbr
+            }
+            if name.contains("rim") || name.contains("trim") {
+                return pbr
+            }
+            if name.contains("steel") || name.contains("body") || entityName.contains("body") {
+                pbr.baseColor = .init(tint: UIColor(red: 0.42, green: 0.44, blue: 0.46, alpha: 1))
+                pbr.roughness = .init(floatLiteral: 0.34)
+                pbr.metallic = .init(floatLiteral: 0.85)
+                pbr.clearcoat = .init(floatLiteral: 0.25)
+                return pbr
+            }
+            return pbr
+        }
         if name.contains("glass") || name.contains("window")
             || name.contains("windshield") {
             pbr.baseColor = .init(tint: colour(car.glassTint))

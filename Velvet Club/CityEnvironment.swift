@@ -166,6 +166,9 @@ final class CityEnvironmentController {
     private var windowCache: [String: [ModelEntity]] = [:]
     private var lampHeadCache: [ModelEntity] = []
     private var trafficCache: [String: [ModelEntity]] = [:]
+    private var ledAdCache: [ModelEntity] = []
+    private var ledAdTimer: Float = 0
+    private var ledAdPhase: Int = 0
     private var lastVenueBucket = -1
     private var rescanTimer: Float = 0
 
@@ -260,6 +263,7 @@ final class CityEnvironmentController {
         driftClouds(dt: step, playerPosition: playerPosition)
         updateStars()
         updateLights(venue: venue, playerPosition: playerPosition)
+        cycleLedAds(dt: dt)
         refreshVisuals(force: false)
         refreshVenueMaterials(force: false, dt: step)
         refreshImageBasedLighting(force: false)
@@ -548,6 +552,7 @@ final class CityEnvironmentController {
         windowCache = [:]
         lampHeadCache = []
         trafficCache = [:]
+        ledAdCache = []
         var seen = Set<ObjectIdentifier>()
 
         func collect(_ entity: Entity) -> [ModelEntity] {
@@ -570,6 +575,10 @@ final class CityEnvironmentController {
             }
             if Self.matches(entity.name, "StreetLampHeads") {
                 lampHeadCache.append(contentsOf: collect(entity))
+                return
+            }
+            if entity.name.hasPrefix("ledAdScreen_") {
+                ledAdCache.append(contentsOf: collect(entity))
                 return
             }
             if let key = Self.trafficKey(entity.name) {
@@ -666,6 +675,30 @@ final class CityEnvironmentController {
         moonGroup.isEnabled = moonSin > -0.07 && daylight < 0.35
         moonGroup.look(at: Self.centre, from: moonPosition,
                        relativeTo: nil)
+    }
+
+
+    /// LED ad screens cycle bright colour washes every
+    /// few seconds, offset per screen, like a video wall.
+    private func cycleLedAds(dt: Float) {
+        guard !ledAdCache.isEmpty else { return }
+        ledAdTimer += dt
+        let period = Float(VelvetPackStore.number("ads.ledCycleSeconds", 4))
+        guard ledAdTimer >= period else { return }
+        ledAdTimer = 0
+        ledAdPhase += 1
+        let hues: [UIColor] = [.systemPink, .cyan, .orange, .green, .purple, .red]
+        for (i, entity) in ledAdCache.enumerated() {
+            guard var component = entity.model else { continue }
+            component.materials = component.materials.map { material in
+                guard var pbr = material as? PhysicallyBasedMaterial else { return material }
+                pbr.emissiveColor = .init(color: hues[(i + ledAdPhase) % hues.count],
+                                          texture: pbr.emissiveColor.texture)
+                pbr.emissiveIntensity = Float(VelvetPackStore.number("ads.ledIntensity", 2.6))
+                return pbr
+            }
+            entity.model = component
+        }
     }
 
     private func updateLights(venue: Venue,

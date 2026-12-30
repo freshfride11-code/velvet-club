@@ -60,6 +60,7 @@ final class CityMeshBank {
     let lotPad: PhysicallyBasedMaterial
     let curb: PhysicallyBasedMaterial
     let lanePaint: PhysicallyBasedMaterial
+    let ledAds: [PhysicallyBasedMaterial]
     let yellowPaint: PhysicallyBasedMaterial
     let facadePastel: PhysicallyBasedMaterial
     let facadeGlass: PhysicallyBasedMaterial
@@ -98,9 +99,9 @@ final class CityMeshBank {
             fallbackColor: UIColor(red: 0.14, green: 0.15, blue: 0.17, alpha: 1),
             fallbackRoughness: Float(VelvetPackStore.number("road.roughness", 0.32)),
             metallic: Float(VelvetPackStore.number("road.metallic", 0.04)),
-            tint: UIColor(red: 0.56, green: 0.58, blue: 0.62, alpha: 1),
+            tint: UIColor(red: 0.34, green: 0.35, blue: 0.38, alpha: 1),
             roughnessScale: Float(VelvetPackStore.number("road.wetRoughnessScale", 0.85)),
-            clearcoat: Float(VelvetPackStore.number("road.wetClearcoat", 0.62)),
+            clearcoat: Float(VelvetPackStore.number("road.wetClearcoat", 0.28)),
             clearcoatRoughness: Float(VelvetPackStore.number("road.wetClearcoatRoughness", 0.10)),
             uvScale: 1.0)
         asphalt = baseAsphalt
@@ -119,7 +120,7 @@ final class CityMeshBank {
             fallbackColor: UIColor(red: 0.85, green: 0.83, blue: 0.79, alpha: 1),
             fallbackRoughness: Float(VelvetPackStore.number("sidewalk.roughness", 0.66)),
             metallic: 0.0,
-            tint: UIColor(red: 1.0, green: 0.98, blue: 0.94, alpha: 1),
+            tint: UIColor(red: 0.82, green: 0.80, blue: 0.76, alpha: 1),
             roughnessScale: Float(VelvetPackStore.number("sidewalk.roughnessScale", 0.9)))
         // Art Deco stucco relief on every facade
         // flavour. The texture carries the plaster
@@ -215,6 +216,21 @@ final class CityMeshBank {
             metallic: 0,
             clearcoat: Float(VelvetPackStore.number("road.paintClearcoat", 0.45)),
             clearcoatRoughness: 0.30)
+        ledAds = (0..<6).map { i in
+            var m = PhysicallyBasedMaterial()
+            m.roughness = .init(floatLiteral: 0.25)
+            m.metallic = .init(floatLiteral: 0)
+            if let tex = Self.packTexture(named: ["tex-led-ad-\(i)"], semantic: .color) {
+                m.baseColor = .init(tint: .white, texture: .init(tex))
+                m.emissiveColor = .init(color: .white, texture: .init(tex))
+            } else {
+                let hues: [UIColor] = [.systemPink, .cyan, .orange, .green, .purple, .red]
+                m.baseColor = .init(tint: hues[i])
+                m.emissiveColor = .init(color: hues[i])
+            }
+            m.emissiveIntensity = Float(VelvetPackStore.number("ads.ledIntensity", 2.6))
+            return m
+        }
         redCarpet = Self.pbr(
             UIColor(red: 0.68, green: 0.08, blue: 0.16, alpha: 1),
             roughness: 0.78, metallic: 0)

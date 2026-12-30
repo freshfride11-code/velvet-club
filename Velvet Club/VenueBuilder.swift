@@ -925,6 +925,14 @@ enum VenueBuilder {
                             fitFootprint: fitBox,
                             heightBoost: boost,
                             replacing: [])
+                        if seed % 2 == 0 {
+                            let out = SIMD3<Float>(sin(outwardYaw), 0, cos(outwardYaw))
+                            let edge = (abs(out.x) > 0.5 ? cellW : cellD) * 0.5 - 0.4
+                            addLedAdScreen(
+                                to: holder, bank: bank,
+                                at: SIMD3<Float>(posX, 0, posZ) + out * edge + SIMD3<Float>(0, 16, 0),
+                                yaw: outwardYaw, seed: seed)
+                        }
                     }
                 }
             } else {
@@ -1012,6 +1020,31 @@ enum VenueBuilder {
         return added
     }
 
+
+    /// Framed LED ad screen on a street-facing facade.
+    /// Bright original ads cycle via CityEnvironment
+    /// (name ledAdScreen_<seed>); frame keeps it from
+    /// reading as a blunt glowing slab.
+    private static func addLedAdScreen(
+        to holder: Entity, bank: CityMeshBank,
+        at pos: SIMD3<Float>, yaw: Float, seed: Int
+    ) {
+        guard VelvetPackStore.flag("ads.ledScreensEnabled", true) else { return }
+        let w: Float = 11, h: Float = 6.2
+        let frame = bank.entity(
+            mesh: bank.box(SIMD3<Float>(w + 0.5, h + 0.5, 0.28)),
+            material: bank.metal, at: pos, name: "ledAdFrame")
+        frame.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+        holder.addChild(frame)
+        let out = SIMD3<Float>(sin(yaw), 0, cos(yaw)) * 0.18
+        let screen = bank.entity(
+            mesh: bank.box(SIMD3<Float>(w, h, 0.1)),
+            material: bank.ledAds[abs(seed) % bank.ledAds.count],
+            at: pos + out, name: "ledAdScreen_\(abs(seed) % 6)")
+        screen.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+        holder.addChild(screen)
+    }
+
     // MARK: - Furniture and districts
 
     private static func isNearCrossStreet(_ x: Float, margin: Float = 11.0) -> Bool {
@@ -1073,9 +1106,9 @@ enum VenueBuilder {
         for road in CityMap.northSouthRoads {
             guard road.x + road.halfWidth + 4.0 >= origin.x,
                   road.x - road.halfWidth - 4.0 <= origin.x + CityMap.chunkSize else { continue }
-            var pz = floor(origin.z / 18.0) * 18.0 + 6.0
+            var pz = floor(origin.z / 13.0) * 13.0 + 6.0
             while pz < origin.z + CityMap.chunkSize {
-                defer { pz += 18.0 }
+                defer { pz += 13.0 }
                 guard pz >= road.minZ + 8.0 && pz <= road.maxZ - 8.0 else { continue }
                 let inEW = CityMap.eastWestRoads.contains {
                     road.x >= $0.minX - 6 && road.x <= $0.maxX + 6
@@ -2046,6 +2079,7 @@ enum VenueBuilder {
                 into: holder,
                 at: SIMD3<Float>(localX, 0, localZ),
                 yaw: Float(abs(Int(world.x * 7 + world.z * 3)) % 6),
+                heightBoost: 0.92 + Float(abs(seed) % 5) * 0.07,
                 replacing: [])
             return
         }
