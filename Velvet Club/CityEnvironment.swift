@@ -1076,6 +1076,7 @@ final class CityEnvironmentController {
                 color: UIColor(red: 0.46, green: 0.72, blue: 0.96, alpha: 1))])
         dome.name = "skyDome"
         dome.position = Self.centre
+        dome.orientation = simd_quatf(angle: -Float.pi * 0.45, axis: SIMD3<Float>(0, 1, 0))
         skyDome = dome
         root.addChild(dome)
     }

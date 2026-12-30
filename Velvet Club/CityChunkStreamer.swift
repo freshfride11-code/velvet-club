@@ -1458,22 +1458,50 @@ final class CityChunkStreamer {
         let catalog = CityAssetCatalog.shared
         let heightScale = Float(VelvetPackStore.number("stream.skylineScale", 1))
 
+        let skyscraperPool = catalog.miamiSkyscrapers.isEmpty
+            ? catalog.skyscrapers : catalog.miamiSkyscrapers
+
         // Far-horizon iconic Miami skyline towers (Brickell, Midtown, and
-        // South Beach) rendered with crisp 1024px PBR reflective glass &
-        // white-concrete curtain-wall towers (synchronous, zero pop-in).
+        // South Beach) rendered with real 3D USDZ skyscrapers (spires,
+        // balconies, stepped crowns, and 2K PBR textures).
         for (index, tower) in CityMap.skylineTowers.enumerated() {
             if abs(tower.x) < 260 && abs(tower.z) < 220 {
                 continue
             }
             let targetH = max(56, tower.h * heightScale)
-            RealisticMiamiArchitect.addSkylineTower(
-                to: holder,
-                at: SIMD3<Float>(tower.x, 0, tower.z),
-                width: tower.w,
-                depth: tower.d,
-                height: targetH,
-                seed: index * 37 + 11,
-                bank: bank)
+            if let asset = catalog.pick(from: skyscraperPool, seed: index * 37 + 11) {
+                let tx = tower.x
+                let tz = tower.z
+                let tw = tower.w
+                let td = tower.d
+                let yaw = Float(index % 4) * (Float.pi * 0.5)
+                Task { @MainActor in
+                    guard holder.parent != nil,
+                          let clone = await AssetLoader.loadRigidClone(named: asset),
+                          holder.parent != nil else { return }
+                    let b = clone.visualBounds(relativeTo: nil)
+                    let ex = max(b.extents.x, 0.1)
+                    let ey = max(b.extents.y, 0.1)
+                    let ez = max(b.extents.z, 0.1)
+                    if ex.isFinite && ey.isFinite && ez.isFinite {
+                        let sX = min(2.4, max(0.75, tw / ex))
+                        let sZ = min(2.4, max(0.75, td / ez))
+                        let sXZ = min(sX, sZ)
+                        let sY = min(3.2, max(1.0, targetH / ey))
+                        clone.scale = clone.scale * SIMD3<Float>(sXZ, sY, sXZ)
+                        var pos = SIMD3<Float>(tx, 0, tz)
+                        if b.min.y.isFinite && abs(b.min.y) > 0.02 {
+                            pos.y -= b.min.y * sY
+                        }
+                        clone.position = pos
+                    } else {
+                        clone.position = SIMD3<Float>(tx, 0, tz)
+                    }
+                    clone.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+                    clone.name = "skylineTower_\(index)"
+                    holder.addChild(clone)
+                }
+            }
         }
 
         // Offshore Atlantic cruise ship & Biscayne Bay superyacht landmarks

@@ -641,6 +641,54 @@ enum VenueBuilder {
                     name: "raisedCurb"))
             }
         }
+
+        // Raised stone curbs & white shoulder lines along North-South avenues (Brickell Ave, Ocean Dr, etc.)
+        let chunkMinZ = origin.z
+        let chunkMaxZ = origin.z + CityMap.chunkSize
+        for road in CityMap.northSouthRoads {
+            let zStart = max(chunkMinZ, road.minZ)
+            let zEnd = min(chunkMaxZ, road.maxZ)
+            guard zEnd - zStart > 0.5 else { continue }
+            var zSpans: [(Float, Float)] = [(zStart, zEnd)]
+            for ew in CityMap.eastWestRoads where road.x >= ew.minX - 2 && road.x <= ew.maxX + 2 {
+                let cutA = ew.minZ - 0.6
+                let cutB = ew.maxZ + 0.6
+                var next: [(Float, Float)] = []
+                for (a, b) in zSpans {
+                    if cutB <= a || cutA >= b {
+                        next.append((a, b))
+                    } else {
+                        if cutA > a + 0.2 { next.append((a, cutA)) }
+                        if cutB < b - 0.2 { next.append((cutB, b)) }
+                    }
+                }
+                zSpans = next
+            }
+            for side: Float in [-1, 1] {
+                let curbX = road.x + side * road.halfWidth
+                guard curbX >= origin.x && curbX < origin.x + CityMap.chunkSize else { continue }
+                let localX = curbX - origin.x
+                let shoulderX = (road.x + side * (road.halfWidth - 0.35)) - origin.x
+                for (sz1, sz2) in zSpans {
+                    let midZ = (sz1 + sz2) * 0.5
+                    guard !CityMap.isWater(x: road.x, z: midZ),
+                          CityMap.bridgeHeight(x: road.x, z: midZ) <= 0.01 else { continue }
+                    let len = sz2 - sz1
+                    guard len > 0.5 else { continue }
+                    let localMidZ = midZ - origin.z
+                    holder.addChild(bank.entity(
+                        mesh: bank.box(SIMD3<Float>(0.26, 0.13, len)),
+                        material: bank.curb,
+                        at: SIMD3<Float>(localX, 0.072, localMidZ),
+                        name: "nsRaisedCurb"))
+                    holder.addChild(bank.entity(
+                        mesh: bank.box(SIMD3<Float>(0.12, 0.014, len)),
+                        material: bank.lanePaint,
+                        at: SIMD3<Float>(shoulderX, 0.048, localMidZ),
+                        name: "nsShoulderLine"))
+                }
+            }
+        }
     }
 
     private static func addCrosswalks(
@@ -761,21 +809,22 @@ enum VenueBuilder {
             let worldCX = (lot.minX + lot.maxX) * 0.5
             let worldCZ = (lot.minZ + lot.maxZ) * 0.5
             if lot.style == .club {
-                RealisticMiamiArchitect.addBuilding(
-                    to: holder,
+                let clubAsset = catalog.exists("landmark-velvet-club")
+                    ? "landmark-velvet-club"
+                    : (catalog.miamiSkyscrapers.first ?? "city-skyscraper-grab-artdeco")
+                upgradeWithUSDZ(
+                    named: clubAsset,
+                    into: holder,
                     at: SIMD3<Float>(cx, 0, cz),
-                    width: safeFootprint.x,
-                    depth: safeFootprint.y,
-                    height: max(38.0, lot.height),
-                    isTower: true,
-                    seed: 707,
-                    bank: bank,
-                    isFlagshipClub: true)
+                    yaw: yaw,
+                    fitFootprint: safeFootprint,
+                    replacing: [])
                 return
             }
 
-            // Realistic PBR Miami architectural generation across Biscayne Blvd,
-            // Brickell, Downtown, South Beach, and Venetian Island villas.
+            // Real 3D USDZ Miami skyline & street architecture: 24 verified 2K-PBR
+            // Grab3D skyscrapers, aqua balcony condos, hotels, retro shops, cafes,
+            // plus authentic 3D neighborhood retail storefronts and island villas.
             let districtDef = VelvetPackStore.config
                 .districtDefs[String(describing: lot.style)]
                 ?? VelvetPackStore.config.districtDefs["street"]
@@ -794,93 +843,140 @@ enum VenueBuilder {
                 return Float(VelvetPackStore.number("district.street.propDensity", 1))
             }()
             let isBayIsland = CityMap.isIsland(x: worldCX, z: worldCZ) && worldCX < 1450
+            let isSouthBeach = worldCX >= 1460
+            let isWynwood = worldCX < -260 && worldCZ < -260
             let isBrickell = worldCX < 250 && worldCZ >= 336
 
-            let isDeepWaterfront = lot.style == .downtown && depth >= 36
-            let authoredMax = full
-                ? Int(VelvetPackStore.number("venue.maxBuildingsPerLot", 3))
-                : Int(VelvetPackStore.number("venue.maxShellBuildingsPerLot", 2))
-            let maxCount = max(1, Int(
-                (Float(authoredMax) * districtDensity).rounded()))
-            let count = max(1, min(maxCount, Int((width / Float(VelvetPackStore.number("venue.buildingSlotWidth", 15.0))).rounded(.down))))
-            let spacing = width / Float(count)
-            let startX = (lot.minX - origin.x) + spacing * 0.5
-            let lotSeed = Int(worldCX * 31) ^ Int(worldCZ * 131)
-            let slotDepth = isDeepWaterfront ? min(20.0, depth * 0.46) : safeFootprint.y
-            let slotBox = SIMD2<Float>(max(10, spacing - 1.0), slotDepth)
-
-            func slotHeightJitter(seed: Int) -> Float {
-                let bucket = abs(seed) % 9
-                // Deterministic -10%..+14% skyline rhythm so neighboring lots vary organically
-                return 0.90 + Float(bucket) * 0.03
+            let retailPool: [String]
+            if isSouthBeach {
+                retailPool = catalog.miamiSouthBeachShops
+            } else if isWynwood {
+                retailPool = catalog.miamiWynwoodShops
+            } else {
+                retailPool = catalog.miamiBrickellRetail
             }
 
-            if isDeepWaterfront {
-                // Two rows of realistic PBR Brickell glass & balcony waterfront towers
-                let zRows: [Float] = [
-                    (lot.minZ + depth * 0.26) - origin.z,
-                    (lot.maxZ - depth * 0.26) - origin.z
-                ]
-                for (rIdx, rz) in zRows.enumerated() {
-                    for i in 0..<count {
-                        let seed = lotSeed &+ rIdx * 409 &+ i * 977
-                        let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, rz)
+            let towerPool = catalog.miamiSkyscrapers.isEmpty ? catalog.buildings : catalog.miamiSkyscrapers
+            let urbanPool = catalog.miamiArtDeco.isEmpty ? catalog.buildings : catalog.miamiArtDeco
+            let primaryPool: [String]
+            let baseBoost: Float
+            switch lot.style {
+            case .downtown:
+                primaryPool = towerPool
+                let realScale = max(1.05, min(2.15, lot.height / 48.0))
+                baseBoost = Float(VelvetPackStore.number("venue.heightBoostDowntown", 1.15))
+                    * realScale * (isBrickell ? 1.12 : 1.0) * districtLight
+            case .brick, .venue:
+                primaryPool = urbanPool
+                baseBoost = Float(VelvetPackStore.number("venue.heightBoostBrick", 1.06)) * districtLight
+            default:
+                if isBayIsland && !catalog.miamiVillas.isEmpty {
+                    primaryPool = catalog.miamiVillas
+                    baseBoost = Float(VelvetPackStore.number("venue.heightBoostVilla", 1.05)) * districtLight
+                } else {
+                    primaryPool = urbanPool
+                    baseBoost = Float(VelvetPackStore.number("venue.heightBoostDefault", 1.05)) * districtLight
+                }
+            }
+
+            func distinctPick(from list: [String], seed: Int, avoiding previous: String?) -> String? {
+                guard !list.isEmpty else { return nil }
+                var picked = catalog.pick(from: list, seed: seed)
+                if list.count > 1, picked == previous {
+                    picked = catalog.pick(from: list, seed: seed &+ 733)
+                }
+                return picked
+            }
+
+            func slotHeightJitter(seed: Int) -> Float {
+                return 0.90 + Float(abs(seed) % 9) * 0.03
+            }
+
+            let lotSeed = Int(worldCX * 31) ^ Int(worldCZ * 131)
+
+            // Deep 2D urban blocks (such as Brickell's 80m x 112m blocks): line the
+            // street-facing perimeter along BOTH X and Z so Brickell Ave and cross-streets
+            // are framed curb-to-curb by crisp, naturally proportioned 3D skyscrapers & shops.
+            if depth >= 42.0 && width >= 36.0 && !isBayIsland {
+                let maxCols = full ? 4 : 3
+                let maxRows = full ? 4 : 3
+                let cols = max(2, min(maxCols, Int((width / 22.0).rounded())))
+                let rows = max(2, min(maxRows, Int((depth / 26.0).rounded())))
+                let cellW = width / Float(cols)
+                let cellD = depth / Float(rows)
+                let fitBox = SIMD2<Float>(min(24.0, max(12.0, cellW - 1.6)), min(24.0, max(12.0, cellD - 1.6)))
+                var lastPick: String?
+                for r in 0..<rows {
+                    for c in 0..<cols {
+                        // Perimeter ring only: every building faces outward onto an active street
+                        guard r == 0 || r == rows - 1 || c == 0 || c == cols - 1 else { continue }
+                        let seed = lotSeed &+ r * 503 &+ c * 977
+                        let posX = (lot.minX - origin.x) + (Float(c) + 0.5) * cellW
+                        let posZ = (lot.minZ - origin.z) + (Float(r) + 0.5) * cellD
+
+                        let outwardYaw: Float
+                        if c == 0 {
+                            outwardYaw = -Float.pi * 0.5
+                        } else if c == cols - 1 {
+                            outwardYaw = Float.pi * 0.5
+                        } else if r == 0 {
+                            outwardYaw = 0
+                        } else {
+                            outwardYaw = Float.pi
+                        }
+
+                        // Alternate soaring 3D skyscrapers with vibrant 3D street-level cafes/shops/buildings
+                        let mixMidrise = ((r + c) % 2 == 1) && !urbanPool.isEmpty
+                        let mixShop = ((abs(seed) % 5) == 0) && !retailPool.isEmpty
+                        let activePool = mixShop ? retailPool : (mixMidrise ? urbanPool : primaryPool)
+                        guard let pick = distinctPick(from: activePool, seed: seed, avoiding: lastPick) else { continue }
+                        lastPick = pick
                         let jitter = slotHeightJitter(seed: seed)
-                        let baseH = max(38.0, min(92.0, lot.height * (isBrickell ? 1.18 : 1.0)))
-                        let targetH = baseH * districtLight * jitter * (1.0 + Float((i + rIdx) % 2) * 0.14)
-                        RealisticMiamiArchitect.addBuilding(
-                            to: holder,
-                            at: pos,
-                            width: slotBox.x,
-                            depth: slotBox.y,
-                            height: targetH,
-                            isTower: true,
-                            seed: seed,
-                            bank: bank)
+                        let boost = (mixShop || mixMidrise)
+                            ? (1.06 * jitter)
+                            : (baseBoost * jitter)
+                        upgradeWithUSDZ(
+                            named: pick,
+                            into: holder,
+                            at: SIMD3<Float>(posX, 0, posZ),
+                            yaw: outwardYaw,
+                            fitFootprint: fitBox,
+                            heightBoost: boost,
+                            replacing: [])
                     }
                 }
             } else {
-                var lastVilla: String?
+                let authoredMax = full
+                    ? Int(VelvetPackStore.number("venue.maxBuildingsPerLot", 3))
+                    : Int(VelvetPackStore.number("venue.maxShellBuildingsPerLot", 2))
+                let maxCount = max(1, Int((Float(authoredMax) * districtDensity).rounded()))
+                let count = max(1, min(maxCount, Int((width / Float(VelvetPackStore.number("venue.buildingSlotWidth", 16.0))).rounded(.down))))
+                let spacing = width / Float(count)
+                let startX = (lot.minX - origin.x) + spacing * 0.5
+                let slotBox = SIMD2<Float>(max(10.0, min(24.0, spacing - 1.2)), min(24.0, safeFootprint.y))
+                var lastPick: String?
                 for i in 0..<count {
                     let seed = lotSeed &+ i * 977
+                    let useShop = !isBayIsland && !retailPool.isEmpty && ((abs(seed) % 4) == 1)
+                    let useUrban = !isBayIsland && lot.style == .downtown && !urbanPool.isEmpty && ((i % 3) == 1)
+                    let activePool = useShop ? retailPool : (useUrban ? urbanPool : primaryPool)
+                    guard let pick = distinctPick(from: activePool, seed: seed, avoiding: lastPick) else { continue }
+                    lastPick = pick
                     let pos = SIMD3<Float>(startX + Float(i) * spacing, 0, cz)
                     let jitter = slotHeightJitter(seed: seed)
-                    if isBayIsland && !catalog.miamiVillas.isEmpty {
-                        var picked = catalog.pick(from: catalog.miamiVillas, seed: seed)
-                        if catalog.miamiVillas.count > 1, picked == lastVilla {
-                            picked = catalog.pick(from: catalog.miamiVillas, seed: seed &+ 733)
-                        }
-                        if let pick = picked {
-                            lastVilla = pick
-                            let isSquareSlot = abs(slotBox.x - slotBox.y) < 6.0
-                            let slotYaw: Float = isSquareSlot
-                                ? Float(abs(seed) % 4) * (Float.pi * 0.5)
-                                : yaw
-                            upgradeWithUSDZ(
-                                named: pick,
-                                into: holder,
-                                at: pos,
-                                yaw: slotYaw,
-                                fitFootprint: slotBox,
-                                heightBoost: Float(VelvetPackStore.number("venue.heightBoostVilla", 1.05)) * districtLight * jitter,
-                                replacing: [])
-                        }
-                    } else {
-                        let isTower = lot.style == .downtown
-                        let rawH: Float = isTower
-                            ? max(32.0, min(88.0, lot.height * (isBrickell ? 1.16 : 1.0)))
-                            : max(12.5, min(24.0, lot.height))
-                        let targetH = rawH * districtLight * jitter * (isTower ? (1.0 + Float(i % 2) * 0.16) : 1.0)
-                        RealisticMiamiArchitect.addBuilding(
-                            to: holder,
-                            at: pos,
-                            width: slotBox.x,
-                            depth: slotBox.y,
-                            height: targetH,
-                            isTower: isTower,
-                            seed: seed,
-                            bank: bank)
-                    }
+                    let isSquareSlot = abs(slotBox.x - slotBox.y) < 6.0
+                    let slotYaw: Float = (isBayIsland && isSquareSlot)
+                        ? Float(abs(seed) % 4) * (Float.pi * 0.5)
+                        : yaw
+                    let boost = (useShop || useUrban) ? (1.05 * jitter) : (baseBoost * jitter)
+                    upgradeWithUSDZ(
+                        named: pick,
+                        into: holder,
+                        at: pos,
+                        yaw: slotYaw,
+                        fitFootprint: slotBox,
+                        heightBoost: boost,
+                        replacing: [])
                 }
             }
 
@@ -990,6 +1086,34 @@ enum VenueBuilder {
             x += max(1, Float(VelvetPackStore.number("venue.furnitureSpacing", 14))
                 / max(Float(VelvetPackStore.number(
                     "district.street.propDensity", 1)), 0.05))
+        }
+
+        // Tall Miami Royal Palms lining North-South avenues (Brickell Ave, Biscayne Waterfront, Ocean Dr)
+        for road in CityMap.northSouthRoads {
+            guard road.x + road.halfWidth + 4.0 >= origin.x,
+                  road.x - road.halfWidth - 4.0 <= origin.x + CityMap.chunkSize else { continue }
+            var pz = floor(origin.z / 18.0) * 18.0 + 6.0
+            while pz < origin.z + CityMap.chunkSize {
+                defer { pz += 18.0 }
+                guard pz >= road.minZ + 8.0 && pz <= road.maxZ - 8.0 else { continue }
+                let inEW = CityMap.eastWestRoads.contains {
+                    road.x >= $0.minX - 6 && road.x <= $0.maxX + 6
+                        && pz >= $0.minZ - 9.0 && pz <= $0.maxZ + 9.0
+                }
+                guard !inEW,
+                      !CityMap.isWater(x: road.x, z: pz),
+                      CityMap.bridgeHeight(x: road.x, z: pz) <= 0.01 else { continue }
+                for side: Float in [-1, 1] {
+                    let palmX = road.x + side * (road.halfWidth + 1.85)
+                    // Keep doorway at (-127.5, 460.0) completely unobstructed
+                    if abs(palmX + 127.5) < 4.5 && abs(pz - 460.0) < 6.0 { continue }
+                    addPalm(
+                        to: holder,
+                        origin: origin,
+                        world: SIMD3<Float>(palmX, 0, pz),
+                        bank: bank)
+                }
+            }
         }
 
         // Bus shelters neatly along the curb strip (clear of showroom signs and pedestrian paths).
@@ -1798,7 +1922,7 @@ enum VenueBuilder {
         let local = SIMD3<Float>(
             world.x - origin.x, 0, world.z - origin.z)
         let catalog = CityAssetCatalog.shared
-        let lampAsset = catalog.exists("prop-street-lamp-double") ? "prop-street-lamp-double" : "city-lamp"
+        let lampAsset = catalog.exists("prop-street-lamp-vintage") ? "prop-street-lamp-vintage" : "city-lamp"
         if catalog.exists(lampAsset) {
             upgradeWithUSDZ(
                 named: lampAsset,
@@ -2068,14 +2192,9 @@ enum VenueBuilder {
                                     name: "palmUplightDisc"))
                             } else if phase == 1 {
                                 // Glowing Art Deco / Boulevard streetlamp
-                                let lampName: String
-                                if px >= 1460 && catalog.exists("prop-street-lamp-vintage") {
-                                    lampName = "prop-street-lamp-vintage"
-                                } else if catalog.exists("prop-street-lamp-double") {
-                                    lampName = "prop-street-lamp-double"
-                                } else {
-                                    lampName = "city-lamp"
-                                }
+                                let lampName = catalog.exists("prop-street-lamp-vintage")
+                                    ? "prop-street-lamp-vintage"
+                                    : "city-lamp"
                                 let lampYaw = roadYaw + (side > 0 ? -Float.pi * 0.5 : Float.pi * 0.5)
                                 if catalog.exists(lampName) {
                                     upgradeWithUSDZ(

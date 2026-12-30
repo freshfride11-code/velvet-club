@@ -121,38 +121,39 @@ final class CityAssetCatalog {
 
         skyscrapers = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.skyscrapersPrefix", "city-skyscraper-")) }
 
-        // Bright white, aqua-glass, silver-glass, and limestone Brickell & Downtown towers
+        // Verified 2K-PBR 3D skyscrapers, aqua balcony condos, Art Deco spires, and luxury hotels
         let curatedSkyscrapers: [String] = VelvetPackStore.list(
             "catalog.miamiSkyscrapers", [
-            "city-skyscraper-grab-artdeco", "city-skyscraper-grab-office",
-            "city-skyscraper-grab-highrise", "city-skyscraper-grab-hotel",
-            "city-skyscraper-aj", "city-skyscraper-an", "city-skyscraper-ad",
-            "city-skyscraper-n", "city-skyscraper-at", "city-skyscraper-c",
-            "city-skyscraper-bc", "city-skyscraper-as", "city-skyscraper-k",
-            "city-skyscraper-al", "city-skyscraper-o", "city-skyscraper-ao",
-            "city-skyscraper-ab", "city-skyscraper-ap", "city-skyscraper-bb",
-            "city-skyscraper-aa", "city-skyscraper-ae", "city-skyscraper-af",
-            "city-skyscraper-ag", "city-skyscraper-ah", "city-skyscraper-ak",
-            "city-skyscraper-am", "city-skyscraper-aq", "city-skyscraper-ar",
-            "city-skyscraper-au", "city-skyscraper-av", "city-skyscraper-aw",
-            "city-skyscraper-ax"
+            "city-skyscraper-grab-highrise",
+            "city-skyscraper-grab-artdeco",
+            "city-skyscraper-grab-office",
+            "city-skyscraper-grab-modernoffice",
+            "city-skyscraper-grab-coralcondo",
+            "city-skyscraper-grab-classic",
+            "city-skyscraper-grab-hotel",
+            "city-skyscraper-grab-medtower"
         ]).filter { found.contains($0) }
         miamiSkyscrapers = curatedSkyscrapers.isEmpty ? skyscrapers : curatedSkyscrapers
 
-        // Bright crisp white, cream, seafoam-mint, peach, and coral Ocean Drive Art Deco blocks
+        // Verified 2K-PBR 3D Miami urban buildings, retro theaters, corner shops, cafes, and malls
         let curatedArtDeco: [String] = VelvetPackStore.list(
             "catalog.miamiArtDeco", [
-            "city-building-grab-mixed", "city-building-grab-theater",
-            "city-building-grab-deptstore", "city-building-grab-mall",
-            "city-building-bh", "city-building-an", "city-building-bb",
-            "city-building-as", "city-building-bk", "city-building-bd",
-            "city-building-ar", "city-building-ax", "city-building-bm",
-            "city-building-au", "city-building-aj", "city-building-ap",
-            "city-building-aq", "city-building-ak", "city-building-am",
-            "city-building-bl", "city-building-ac", "city-building-ad",
-            "city-building-ae", "city-building-af", "city-building-ag",
-            "city-building-ah", "city-building-ai", "city-building-al",
-            "city-building-ao", "city-building-at"
+            "city-building-grab-mixed",
+            "city-building-grab-shoprow",
+            "city-building-grab-cafe",
+            "city-building-grab-cornershop",
+            "city-building-grab-deptstore",
+            "city-building-grab-mall",
+            "city-building-grab-theater",
+            "city-building-grab-cinema",
+            "city-building-grab-pizzeria",
+            "city-building-grab-pharmacy",
+            "city-building-grab-walkup",
+            "city-building-grab-block",
+            "city-building-grab-bank",
+            "city-building-grab-fitness",
+            "city-building-grab-dealership",
+            "city-building-grab-markethall"
         ]).filter { found.contains($0) }
         miamiArtDeco = curatedArtDeco.isEmpty ? buildings : curatedArtDeco
 

@@ -59,96 +59,57 @@ inline float waveHeight(float2 p, float t) {
 
 } // namespace
 
-// #4 Road Parallax Occlusion Mapping (6-step mobile raymarch with distance fade)
+// #4 Smooth Dark Wet-Asphalt PBR Road Shader (micro-grain + clean rain puddles, zero lumpy hills)
 [[visible]]
 void roadParallaxSurface(realitykit::surface_parameters params) {
     constexpr sampler texSampler(filter::linear, mip_filter::linear, address::repeat);
 
-    // custom_parameter:
-    //   x = pomDepth (metres, e.g. 0.035)
-    //   y = hasColorTexture
-    //   z = hasNormalTexture
-    //   w = hasRoughnessTexture
     float4 custom = params.uniforms().custom_parameter();
-    float pomDepth = clamp(custom.x, 0.0f, 0.08f);
     bool hasColorTex = custom.y > 0.5f;
     bool hasNormalTex = custom.z > 0.5f;
     bool hasRoughTex = custom.w > 0.5f;
 
     float3 worldPos = params.geometry().world_position();
     float3 V = safeNormalize(params.geometry().view_direction(), float3(0.0f, 1.0f, 0.0f));
-    // World-space tiled UVs (1 tile per ~7.1 m) so asphalt grain and puddles never stretch
-    float2 baseUV = worldPos.xz * 0.14f;
+    // Fine world-space UV tiling (1 tile per ~4.5 m) for crisp asphalt micro-aggregate
+    float2 uv = worldPos.xz * 0.22f;
 
-    float grazing = clamp(abs(V.y), 0.18f, 1.0f);
-    float2 stepDir = (V.xz / grazing) * (pomDepth / 6.0f);
-
-    float2 sampleXZ = worldPos.xz;
-    float layerDepth = 1.0f / 6.0f;
-    float currentLayer = 0.0f;
-    float h = asphaltHeight(sampleXZ);
-
-    // 6-step parallax occlusion march
-    for (int i = 0; i < 6; ++i) {
-        if (currentLayer < (1.0f - h)) {
-            sampleXZ -= stepDir * 4.0f;
-            currentLayer += layerDepth;
-            h = asphaltHeight(sampleXZ);
-        }
-    }
-
-    float2 parallaxOffset = (sampleXZ - worldPos.xz) * 0.14f;
-    float2 uv = baseUV + parallaxOffset;
-
-    float3 baseTint = float3(params.material_constants().base_color_tint());
-    half3 color = half3(baseTint);
+    // Deep sleek dark charcoal asphalt base (never washed-out silver mud)
+    float3 finalColor = float3(0.13f, 0.135f, 0.148f);
     if (hasColorTex) {
-        half3 sampledRGB = (half3)params.textures().base_color().sample(texSampler, uv).rgb;
-        color = color * sampledRGB;
+        float3 sampledRGB = float3(params.textures().base_color().sample(texSampler, uv).rgb);
+        // Keep subtle aggregate contrast centered around rich dark charcoal
+        finalColor = mix(float3(0.12f, 0.125f, 0.138f), sampledRGB * 0.34f, 0.65f);
     }
 
-    // Organic world-space rain puddle mask (smooth mirror sheets across wet asphalt)
-    float pMacro = noise2D(worldPos.xz * 0.075f + float2(3.1f, 8.7f));
-    float pDetail = noise2D(worldPos.xz * 0.21f + float2(11.4f, 2.3f));
-    float puddleField = pMacro * 0.68f + pDetail * 0.32f;
-    float puddle = smoothstep(0.56f, 0.70f, puddleField);
+    // Subtle organic rain-puddle sheen zones along the street
+    float pMacro = noise2D(worldPos.xz * 0.055f + float2(3.1f, 8.7f));
+    float pDetail = noise2D(worldPos.xz * 0.16f + float2(11.4f, 2.3f));
+    float puddle = smoothstep(0.60f, 0.76f, pMacro * 0.70f + pDetail * 0.30f);
 
-    // Crevice ambient occlusion darkens deeper cracks; wet puddles darken porous asphalt
-    float creviceAO = mix(0.70f, 1.04f, h);
-    float wetDarken = mix(1.0f, 0.56f, puddle);
-    float3 finalColor = float3(color) * creviceAO * wetDarken;
+    finalColor *= mix(1.0f, 0.72f, puddle);
 
-    float eps = 0.08f;
-    float hL = asphaltHeight(sampleXZ - float2(eps, 0.0f));
-    float hR = asphaltHeight(sampleXZ + float2(eps, 0.0f));
-    float hD = asphaltHeight(sampleXZ - float2(0.0f, eps));
-    float hU = asphaltHeight(sampleXZ + float2(0.0f, eps));
-    float3 pomNormal = normalize(float3((hL - hR) * 2.8f, (hD - hU) * 2.8f, 1.0f));
-
+    // Flat paved road normal with only subtle fine aggregate grain (zero lumpy mud waves)
+    float3 surfaceNormal = float3(0.0f, 0.0f, 1.0f);
     if (hasNormalTex) {
         float3 texN = (float3)params.textures().normal().sample(texSampler, uv).rgb * 2.0f - 1.0f;
-        pomNormal = normalize(float3(pomNormal.xy * 0.50f + texN.xy * 0.70f, 1.0f));
+        surfaceNormal = normalize(float3(texN.xy * 0.16f * (1.0f - puddle * 0.90f), 1.0f));
     }
-    // Standing water fills aggregate bumps so reflections read crisp and mirror-smooth
-    float3 finalNormal = normalize(mix(pomNormal, float3(0.0f, 0.0f, 1.0f), puddle * 0.92f));
 
-    float baseRough = clamp(float(params.material_constants().roughness_scale()), 0.08f, 0.92f);
-    float roughness = clamp(baseRough, 0.45f, 0.85f);
+    float roughness = 0.62f;
     if (hasRoughTex) {
         float texR = float(params.textures().roughness().sample(texSampler, uv).r);
-        roughness = clamp(texR * baseRough, 0.05f, 0.88f);
+        roughness = clamp(0.46f + texR * 0.28f, 0.44f, 0.78f);
     }
-    // Blend dry bumpy asphalt into mirror-like rain puddles (0.045 roughness)
-    roughness = mix(roughness, 0.045f, puddle);
-    roughness = mix(max(0.045f, roughness - 0.08f), roughness, smoothstep(0.18f, 0.72f, h));
+    // Smooth damp sheen inside rain puddles without harsh tin-foil spikes
+    roughness = mix(roughness, 0.09f, puddle);
 
-    // Grazing Fresnel specular boost inside wet puddles for sunset/skyline reflections
     float ndotv = clamp(abs(V.y), 0.0f, 1.0f);
     float fresnel = pow(1.0f - ndotv, 3.0f);
-    float metallic = mix(0.02f, 0.24f, puddle * (0.35f + 0.65f * fresnel));
+    float metallic = mix(0.02f, 0.14f, puddle * fresnel);
 
     params.surface().set_base_color(half3(clamp(finalColor, 0.0f, 1.0f)));
-    params.surface().set_normal(finalNormal);
+    params.surface().set_normal(surfaceNormal);
     params.surface().set_roughness(half(roughness));
     params.surface().set_metallic(half(metallic));
 }
