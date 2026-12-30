@@ -86,6 +86,30 @@ struct CityVenueSpot: Sendable, Identifiable {
     let district: CityDistrict
 }
 
+/// Walk-in dining venue geometry (v77). The Mint
+/// cafe/restaurant USDZ in the server pack are native
+/// ~1.9 m models; uniformScale brings each to full lot
+/// size with authored proportions intact. Width, depth
+/// and height are the resulting metres. The door is the
+/// centre of the south (plaza) front; the order counter
+/// stands inside near the back wall.
+struct DiningVenueGeometry: Sendable {
+    let asset: String
+    let uniformScale: Float
+    let width: Float
+    let depth: Float
+    let height: Float
+
+    func doorPoint(centre: SIMD3<Float>) -> SIMD3<Float> {
+        SIMD3<Float>(centre.x, 0, centre.z + depth * 0.5)
+    }
+
+    func counterPoint(centre: SIMD3<Float>) -> SIMD3<Float> {
+        SIMD3<Float>(centre.x, 0,
+                     centre.z - depth * 0.5 + 5)
+    }
+}
+
 struct CitySignpost: Sendable {
     let position: SIMD3<Float>
     let yaw: Float
@@ -670,17 +694,52 @@ enum CityMap {
         return .downtown
     }
 
+    /// Walk-in dining geometry by venue id, nil for
+    /// venues without a walk-in building (arena).
+    static func diningGeometry(
+        for venueID: String) -> DiningVenueGeometry? {
+        switch venueID {
+        case "cafe":
+            return DiningVenueGeometry(
+                asset: "dining-cafe-building",
+                uniformScale: 13.5,
+                width: 25.61, depth: 23.07, height: 24.58)
+        case "bistro", "burger":
+            return DiningVenueGeometry(
+                asset: "dining-restaurant-building",
+                uniformScale: 15,
+                width: 28.74, depth: 20.66, height: 15.57)
+        default:
+            return nil
+        }
+    }
+
+    /// Order prompt anchors: the manifest counter on
+    /// the plaza, the building door, and the interior
+    /// counter, so Order appears where a player
+    /// naturally stands. Radius is pack-tunable.
     static func nearestVenue(to position: SIMD3<Float>,
-                             radius: Float = 3.4) -> CityVenueSpot? {
+                             radius: Float? = nil) -> CityVenueSpot? {
+        let limit = radius ?? Float(VelvetPackStore.number(
+            "venue.promptRadius", 5))
         var best: CityVenueSpot?
-        var bestDistance = radius
+        var bestDistance = limit
         let here = SIMD2<Float>(position.x, position.z)
         for venue in venues {
-            let d = simd_distance(
-                here, SIMD2<Float>(venue.counter.x, venue.counter.z))
-            if d < bestDistance {
-                bestDistance = d
-                best = venue
+            var anchors = [venue.counter]
+            if let geo = diningGeometry(for: venue.id) {
+                anchors.append(
+                    geo.doorPoint(centre: venue.buildingCentre))
+                anchors.append(
+                    geo.counterPoint(centre: venue.buildingCentre))
+            }
+            for anchor in anchors {
+                let d = simd_distance(
+                    here, SIMD2<Float>(anchor.x, anchor.z))
+                if d < bestDistance {
+                    bestDistance = d
+                    best = venue
+                }
             }
         }
         return best

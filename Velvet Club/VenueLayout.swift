@@ -618,6 +618,11 @@ enum VenueLayout {
             NPCPlacement(npc: NPCData.streetStarIsland, behaviour: .wander, waypoints: [SIMD3<Float>(1049.5, 0, -98), SIMD3<Float>(1049.5, 0, -18)], scale: 1.0),
             // Collins Avenue Nightlife Strip
             NPCPlacement(npc: NPCData.streetCollins, behaviour: .wander, waypoints: [SIMD3<Float>(1931, 0, -155), SIMD3<Float>(1931, 0, -15)], scale: 1.02),
+            // Downtown Dining Plaza cashiers, idle
+            // behind the interior order counters.
+            NPCPlacement(npc: NPCData.cafeCashier, behaviour: .idle, waypoints: [], scale: 1),
+            NPCPlacement(npc: NPCData.bistroCashier, behaviour: .idle, waypoints: [], scale: 1.02),
+            NPCPlacement(npc: NPCData.burgerCashier, behaviour: .idle, waypoints: [], scale: 0.99),
         ])
 
     // MARK: - Rooftop, 36 by 24

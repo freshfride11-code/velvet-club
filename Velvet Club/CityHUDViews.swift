@@ -48,9 +48,7 @@ struct VenueOrderSheet: View {
                     Text("\(VelvetPackStore.text("text.hud.wallet", "Wallet")): \(viewModel.coins) \(VelvetPackStore.text("text.hud.coins", "coins"))")
                         .font(.subheadline.weight(.semibold))
                     ForEach(CityVenueCatalog.items(for: venue.id)) { item in
-                        let itemPrice = VelvetPackStore.price(
-                            "venue.\(item.id).price",
-                            VelvetPackStore.price(item.id, item.price))
+                        let itemPrice = CityVenueCatalog.price(for: item)
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(VelvetPackStore.text("text.venueItem.\(item.id).name", item.name))

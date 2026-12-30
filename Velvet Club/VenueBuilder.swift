@@ -39,7 +39,7 @@ enum VenueBuilder {
                 "venue.furnitureEnabled", true) {
                 addFurniture(to: holder, origin: origin, bank: bank)
             }
-            addVenues(to: holder, origin: origin, bank: bank)
+            addVenues(to: holder, origin: origin, bank: bank, full: true)
             addPark(to: holder, origin: origin, bank: bank)
             addDiningCourt(to: holder, origin: origin, bank: bank)
             addArena(to: holder, origin: origin, bank: bank)
@@ -51,6 +51,11 @@ enum VenueBuilder {
                 addSignposts(to: holder, origin: origin, bank: bank)
             }
         } else {
+            // Dining buildings and their door-gap
+            // colliders exist in shell chunks too, so a
+            // restaurant never pops in or loses its
+            // walls at the full-chunk boundary.
+            addVenues(to: holder, origin: origin, bank: bank, full: false)
             addBeachfront(to: holder, origin: origin, bank: bank)
         }
     }
@@ -803,6 +808,16 @@ enum VenueBuilder {
         let cx = (lot.minX + lot.maxX) * 0.5 - origin.x
         let cz = (lot.minZ + lot.maxZ) * 0.5 - origin.z
 
+        // Dining venue lots carry exactly one building:
+        // the walk-in cafe/restaurant addVenues spawns.
+        // Generic deco here triple-overlapped the lot.
+        if lot.style == .venue,
+           CityMap.diningCourt.contains(
+               x: (lot.minX + lot.maxX) * 0.5,
+               z: (lot.minZ + lot.maxZ) * 0.5) {
+            return
+        }
+
         let catalog = CityAssetCatalog.shared
         if !catalog.buildings.isEmpty || !catalog.shops.isEmpty {
             let yaw: Float = (lot.minZ + lot.maxZ) * 0.5 < 0 ? 0 : Float.pi
@@ -1187,24 +1202,10 @@ enum VenueBuilder {
                     into: holder,
                     at: local,
                     replacing: [])
-            } else {
-                holder.addChild(bank.entity(
-                    mesh: bank.cylinder(height: 0.5, radius: 3.1),
-                    material: bank.plazaStone,
-                    at: SIMD3<Float>(local.x, 0.25, local.z),
-                    name: "fountainBasin"))
-                holder.addChild(bank.entity(
-                    mesh: bank.cylinder(height: 0.16, radius: 2.4),
-                    material: bank.water,
-                    at: SIMD3<Float>(local.x, 0.52, local.z),
-                    name: "fountainWater"))
-                registerDisc(
-                    holder: holder,
-                    worldCentre: SIMD2<Float>(
-                        origin.x + local.x,
-                        origin.z + local.z),
-                    radius: 3.2)
             }
+            // No primitive fountain fallback: a stone
+            // disc and water cylinder read as blobs.
+            // Missing asset means open plaza circle.
         }
 
         // Tropical Bayfront Park landmarks anchored around CityMap.plazaDanceCentre
@@ -1292,106 +1293,227 @@ enum VenueBuilder {
             }
         }
 
-        let tableAsset = catalog.exists("prop-umbrella-table") ? "prop-umbrella-table"
-            : (catalog.exists("city-cafe-table") ? "city-cafe-table" : nil)
-        let tables: [SIMD2<Float>] = [
-            SIMD2<Float>(-18, -118), SIMD2<Float>(-8, -118),
-            SIMD2<Float>(6, -118), SIMD2<Float>(40, -118),
-            SIMD2<Float>(4, -122)
-        ]
-        for table in tables {
-            guard contains(origin: origin, x: table.x, z: table.y)
-            else { continue }
-            let local = SIMD3<Float>(table.x - origin.x, 0, table.y - origin.z)
-            if let tableAsset {
-                upgradeWithUSDZ(
-                    named: tableAsset,
-                    into: holder,
-                    at: local,
-                    replacing: [])
-            } else {
-                holder.addChild(bank.entity(
-                    mesh: bank.cylinder(height: 0.72, radius: 0.55),
-                    material: bank.bark,
-                    at: SIMD3<Float>(local.x, 0.36, local.z),
-                    name: "patioTable"))
-                registerDisc(
-                    holder: holder,
-                    worldCentre: SIMD2<Float>(table.x, table.y),
-                    radius: 0.85)
-            }
+        // Plaza dressing at the real court, around
+        // (-215, -378): downloaded bench, planter,
+        // table and chair props from the server pack,
+        // uniform scale, no primitive furniture. The
+        // delivery pickup at (-215, -370) stays clear.
+        func prop(_ name: String, _ wx: Float, _ wz: Float,
+                  yaw: Float, scale: Float) {
+            guard catalog.exists(name),
+                  contains(origin: origin, x: wx, z: wz),
+                  !CityMap.isRoad(x: wx, z: wz) else { return }
+            upgradeWithUSDZ(
+                named: name, into: holder,
+                at: SIMD3<Float>(wx - origin.x, 0, wz - origin.z),
+                yaw: yaw, uniformScale: scale,
+                replacing: [])
         }
-        if catalog.exists("prop-food-truck") {
-            let fx: Float = -32
-            let fz: Float = -114
-            if contains(origin: origin, x: fx, z: fz) {
-                upgradeWithUSDZ(
-                    named: "prop-food-truck",
-                    into: holder,
-                    at: SIMD3<Float>(fx - origin.x, 0, fz - origin.z),
-                    yaw: 0.35,
-                    replacing: [])
-            }
+        // Planters flanking each restaurant door.
+        for (wx, wz) in [(-266, -384), (-250, -384),
+                         (-223, -389), (-207, -389),
+                         (-180, -384), (-164, -384)] as [(Float, Float)] {
+            prop("prop-planter", wx, wz, yaw: 0, scale: 0.5)
         }
-        if catalog.exists("park-pergola") && contains(origin: origin, x: -2, z: -132) {
+        // Benches facing the restaurant fronts.
+        for (wx, wz) in [(-240, -372), (-190, -372),
+                         (-240, -362), (-190, -362)] as [(Float, Float)] {
+            prop("prop-park-bench", wx, wz,
+                 yaw: wz < -367 ? Float.pi : 0, scale: 0.8481)
+        }
+        // Outdoor tables with patio chairs.
+        for (wx, wz) in [(-232, -377), (-198, -377)] as [(Float, Float)] {
+            prop("prop-outdoor-table", wx, wz, yaw: 0, scale: 0.8524)
+            prop("prop-patio-chair", wx - 1.3, wz,
+                 yaw: Float.pi * 0.5, scale: 0.8471)
+            prop("prop-patio-chair", wx + 1.3, wz,
+                 yaw: -Float.pi * 0.5, scale: 0.8471)
+        }
+        prop("prop-cafe-table", -215, -358, yaw: 0, scale: 0.5011)
+        prop("prop-patio-chair", -215, -356.8,
+             yaw: Float.pi, scale: 0.8471)
+        prop("prop-patio-chair", -215, -359.2,
+             yaw: 0, scale: 0.8471)
+        if catalog.exists("prop-food-truck"),
+           contains(origin: origin, x: -242, z: -354),
+           !CityMap.isRoad(x: -242, z: -354) {
+            upgradeWithUSDZ(
+                named: "prop-food-truck",
+                into: holder,
+                at: SIMD3<Float>(-242 - origin.x, 0, -354 - origin.z),
+                yaw: 0.35,
+                replacing: [])
+        }
+        if catalog.exists("park-pergola"),
+           contains(origin: origin, x: -188, z: -354),
+           !CityMap.isRoad(x: -188, z: -354) {
             upgradeWithUSDZ(
                 named: "park-pergola",
                 into: holder,
-                at: SIMD3<Float>(-2 - origin.x, 0, -132 - origin.z),
+                at: SIMD3<Float>(-188 - origin.x, 0, -354 - origin.z),
                 replacing: [])
         }
     }
 
+    /// Walk-in dining venues. One downloaded building
+    /// per lot at uniform full size, open front with a
+    /// door gap in the collider segments, interior
+    /// floor, downloaded tables and chairs, an order
+    /// counter inside with the cashier behind it, and
+    /// the venue name on the front. The primitive
+    /// venueCounter/venueCounterGlow boxes are gone
+    /// for good, and no shop- model or generic deco
+    /// shares the lot.
     private static func addVenues(
         to holder: Entity,
         origin: SIMD3<Float>,
-        bank: CityMeshBank
+        bank: CityMeshBank,
+        full: Bool
     ) {
         let catalog = CityAssetCatalog.shared
         for venue in CityMap.venues where venue.id != "arena" {
-            guard contains(origin: origin,
-                           x: venue.counter.x,
-                           z: venue.counter.z) else { continue }
-            let shopAsset: String = {
-                if let asset = VelvetPackStore.config
-                    .venueDefs[venue.id]?.asset, !asset.isEmpty {
-                    return asset
-                }
-                return VelvetPackStore.text(
-                    "venue.\(venue.id).asset",
-                    "shop-\(venue.id)")
-            }()
-            if catalog.exists(shopAsset) {
-                upgradeWithUSDZ(
-                    named: shopAsset,
-                    into: holder,
-                    at: SIMD3<Float>(
-                        venue.buildingCentre.x - origin.x, 0,
-                        venue.buildingCentre.z - origin.z),
-                    yaw: venue.yaw,
-                    replacing: [])
-            }
-            let glow = venue.id == "bistro" ? bank.neonPink : bank.neonGold
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(4.6, 1.05, 1.1)),
-                material: bank.metal,
-                at: SIMD3<Float>(
-                    venue.counter.x - origin.x, 0.52,
-                    venue.counter.z - origin.z),
-                name: "venueCounter_\(venue.id)"))
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(4.6, 0.08, 1.1)),
-                material: glow,
-                at: SIMD3<Float>(
-                    venue.counter.x - origin.x, 1.08,
-                    venue.counter.z - origin.z),
-                name: "venueCounterGlow_\(venue.id)"))
+            guard let geo = CityMap.diningGeometry(for: venue.id),
+                  catalog.exists(geo.asset),
+                  contains(origin: origin,
+                           x: venue.buildingCentre.x,
+                           z: venue.buildingCentre.z)
+            else { continue }
+            let cx = venue.buildingCentre.x
+            let cz = venue.buildingCentre.z
+            let local = SIMD3<Float>(cx - origin.x, 0, cz - origin.z)
+            upgradeWithUSDZ(
+                named: geo.asset,
+                into: holder,
+                at: local,
+                yaw: venue.yaw,
+                uniformScale: geo.uniformScale,
+                skipCollider: true,
+                replacing: [])
+
+            // Collider segments: back and side walls
+            // solid, front wall in two segments leaving
+            // a 4 m door gap at the centre.
+            let frontZ = cz + geo.depth * 0.5
+            let backZ = cz - geo.depth * 0.5
+            let doorHalf: Float = 2
+            let segW = (geo.width - doorHalf * 2) * 0.5
             registerBox(
                 holder: holder,
-                worldCentre: SIMD2<Float>(
-                    venue.counter.x, venue.counter.z),
-                width: 4.6, depth: 1.1)
+                worldCentre: SIMD2<Float>(cx, backZ),
+                width: geo.width, depth: 0.6)
+            registerBox(
+                holder: holder,
+                worldCentre: SIMD2<Float>(cx - geo.width * 0.5, cz),
+                width: 0.6, depth: geo.depth)
+            registerBox(
+                holder: holder,
+                worldCentre: SIMD2<Float>(cx + geo.width * 0.5, cz),
+                width: 0.6, depth: geo.depth)
+            for side: Float in [-1, 1] {
+                registerBox(
+                    holder: holder,
+                    worldCentre: SIMD2<Float>(
+                        cx + side * (doorHalf + segW * 0.5), frontZ),
+                    width: segW, depth: 0.6)
+            }
+
+            addVenueNameSign(
+                to: holder, origin: origin, bank: bank,
+                title: venue.name.uppercased(),
+                world: SIMD3<Float>(cx, 5.6, frontZ + 0.35),
+                pink: venue.id == "bistro",
+                name: "diningSign_\(venue.id)")
+
+            guard full else { continue }
+
+            // Interior floor over the plaza pad.
+            holder.addChild(bank.entity(
+                mesh: bank.plane(width: geo.width - 1.2,
+                                 depth: geo.depth - 1.2),
+                material: bank.plazaStone,
+                at: SIMD3<Float>(local.x, 0.045, local.z),
+                name: "diningFloor_\(venue.id)"))
+
+            func prop(_ name: String, _ wx: Float, _ wz: Float,
+                      yaw: Float, scale: Float) {
+                guard catalog.exists(name) else { return }
+                upgradeWithUSDZ(
+                    named: name, into: holder,
+                    at: SIMD3<Float>(wx - origin.x, 0, wz - origin.z),
+                    yaw: yaw, uniformScale: scale,
+                    replacing: [])
+            }
+            // Downloaded cafe tables and patio chairs,
+            // clear of the door-to-counter walk line.
+            for (dx, dz) in [(-7.5, 2.5), (7.5, 2.5),
+                             (-7.5, -2.5)] as [(Float, Float)] {
+                prop("prop-cafe-table", cx + dx, cz + dz,
+                     yaw: 0, scale: 0.5011)
+                prop("prop-patio-chair", cx + dx, cz + dz + 1.1,
+                     yaw: Float.pi, scale: 0.8471)
+                prop("prop-patio-chair", cx + dx, cz + dz - 1.1,
+                     yaw: 0, scale: 0.8471)
+            }
+            // Order counter inside: a run of downloaded
+            // outdoor tables, cashier NPC behind it
+            // (VenueLayout street placements), ORDER
+            // sign above. Prompt anchor is this point.
+            let counter = geo.counterPoint(
+                centre: venue.buildingCentre)
+            for dx: Float in [-1.7, 0, 1.7] {
+                prop("prop-outdoor-table", cx + dx, counter.z,
+                     yaw: 0, scale: 0.8524)
+            }
+            registerBox(
+                holder: holder,
+                worldCentre: SIMD2<Float>(cx, counter.z),
+                width: 5.2, depth: 1.6)
+            addVenueNameSign(
+                to: holder, origin: origin, bank: bank,
+                title: "ORDER",
+                world: SIMD3<Float>(cx, 2.7, counter.z + 0.4),
+                pink: venue.id == "bistro",
+                name: "diningOrderSign_\(venue.id)")
         }
+    }
+
+    /// Venue name board: dark backing plus neon text,
+    /// the addSignposts technique at building scale.
+    private static func addVenueNameSign(
+        to holder: Entity,
+        origin: SIMD3<Float>,
+        bank: CityMeshBank,
+        title: String,
+        world: SIMD3<Float>,
+        pink: Bool,
+        name: String
+    ) {
+        let root = Entity()
+        root.name = name
+        root.position = SIMD3<Float>(
+            world.x - origin.x, world.y, world.z - origin.z)
+        let textMesh = MeshResource.generateText(
+            title,
+            extrusionDepth: 0.08,
+            font: .systemFont(ofSize: 0.62, weight: .heavy),
+            containerFrame: .zero,
+            alignment: .center,
+            lineBreakMode: .byClipping)
+        let bounds = textMesh.bounds
+        let board = bank.entity(
+            mesh: bank.box(SIMD3<Float>(
+                max(4.2, bounds.extents.x + 1.4), 1.18, 0.16)),
+            material: bank.railing,
+            at: SIMD3<Float>(0, 0, -0.06),
+            name: "signBacking")
+        root.addChild(board)
+        let textEntity = ModelEntity(
+            mesh: textMesh,
+            materials: [pink ? bank.neonPink : bank.neonGold])
+        textEntity.position = SIMD3<Float>(
+            -bounds.center.x, -bounds.center.y, 0.04)
+        root.addChild(textEntity)
+        holder.addChild(root)
     }
 
     private static func addArena(
@@ -1412,13 +1534,9 @@ enum VenueBuilder {
                 at: local,
                 yaw: Float.pi,
                 replacing: [])
-        } else {
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(54, 1.2, 8)),
-                material: bank.neonPink,
-                at: SIMD3<Float>(local.x, 18.2, local.z + 22),
-                name: "arenaMarquee"))
         }
+        // No neon slab marquee fallback; the arena
+        // name sign in addSignposts carries the label.
         let cheer = CityMap.arenaCheerSpot
         holder.addChild(bank.entity(
             mesh: bank.plane(width: 72, depth: 38),
@@ -2248,10 +2366,10 @@ enum VenueBuilder {
             ("VELVET SPA", SIMD3<Float>(209, 5.2, -9.6), 0, true),
             ("PALMS PLAZA", SIMD3<Float>(-19, 4.4, 34.5), Float.pi, false),
             ("BISCAYNE MARINA", SIMD3<Float>(-19, 4.4, 83.2), Float.pi, false),
-            ("SUNSET CAFE", SIMD3<Float>(-52, 4.4, -124.0), 0, false),
-            ("VELVET BISTRO", SIMD3<Float>(4, 4.4, -131.5), 0, true),
-            ("VELVET BURGER", SIMD3<Float>(58, 4.4, -124.0), 0, false),
-            ("VELVET ARENA", SIMD3<Float>(176, 6.2, -88.0), Float.pi, true),
+            // Dining venue signs live on their
+            // buildings in addVenues, at the real
+            // plaza fronts, not the pre-Miami row.
+            ("VELVET ARENA", SIMD3<Float>(144, 6.2, -262.0), 0, true),
         ]
         for sign in signs {
             guard contains(origin: origin, x: sign.pos.x, z: sign.pos.z) else { continue }
@@ -2372,23 +2490,9 @@ enum VenueBuilder {
                 replacing: [])
             return
         }
-        let trunk = bank.entity(
-            mesh: bank.cylinder(height: palmTarget, radius: 0.22),
-            material: bank.bark,
-            at: SIMD3<Float>(localX, palmTarget / 2, localZ),
-            name: "palmTrunk")
-        let crown = bank.entity(
-            mesh: bank.cylinder(height: 0.5, radius: 2.6),
-            material: bank.foliage,
-            at: SIMD3<Float>(localX, palmTarget, localZ),
-            name: "palmCrown")
-        holder.addChild(trunk)
-        holder.addChild(crown)
-        registerDisc(
-            holder: holder,
-            worldCentre: SIMD2<Float>(world.x, world.z),
-            radius: Float(VelvetPackStore.number(
-                "collision.treeRadius", 0.55)))
+        // No primitive palm fallback: a bark cylinder
+        // with a flat disc crown is a blob. Missing
+        // palm asset means no palm at this spot.
     }
 
     private static func addBench(
@@ -2400,6 +2504,18 @@ enum VenueBuilder {
         guard contains(origin: origin, x: world.x, z: world.z) else { return }
         let local = SIMD3<Float>(world.x - origin.x, 0, world.z - origin.z)
         let catalog = CityAssetCatalog.shared
+        // Downloaded park bench (server pack) at
+        // uniform scale, then the older bench assets.
+        // No bark box fallback.
+        if catalog.exists("prop-park-bench") {
+            upgradeWithUSDZ(
+                named: "prop-park-bench",
+                into: holder,
+                at: local,
+                uniformScale: 0.8481,
+                replacing: [])
+            return
+        }
         let benchAsset = catalog.exists("prop-bench-modern") ? "prop-bench-modern" : "city-bench"
         if catalog.exists(benchAsset) {
             upgradeWithUSDZ(
@@ -2409,16 +2525,8 @@ enum VenueBuilder {
                 replacing: [])
             return
         }
-        let fallback = bank.entity(
-            mesh: bank.box(SIMD3<Float>(1.8, 0.38, 0.48)),
-            material: bank.bark,
-            at: SIMD3<Float>(local.x, 0.22, local.z),
-            name: "plazaBench")
-        holder.addChild(fallback)
-        registerBox(
-            holder: holder,
-            worldCentre: SIMD2<Float>(world.x, world.z),
-            width: 1.8, depth: 0.55)
+        // No bench asset, no bench and no invisible
+        // collider where the bark box used to sit.
     }
 
 
@@ -2584,11 +2692,6 @@ enum VenueBuilder {
                                     to: holder, origin: origin,
                                     world: SIMD3<Float>(px, 0, pz),
                                     bank: bank)
-                                holder.addChild(bank.entity(
-                                    mesh: bank.cylinder(height: 0.02, radius: 0.72),
-                                    material: bank.lampGlow,
-                                    at: SIMD3<Float>(lx, 0.056, lz),
-                                    name: "palmUplightDisc"))
                             } else if phase == 1 {
                                 // Glowing Art Deco / Boulevard streetlamp
                                 let lampName = catalog.exists("prop-street-lamp-vintage")
@@ -2608,12 +2711,8 @@ enum VenueBuilder {
                                         world: SIMD3<Float>(px, 0, pz),
                                         bank: bank)
                                 }
-                                // Emissive night glow head tracked by CityChunkStreamer
-                                holder.addChild(bank.entity(
-                                    mesh: bank.box(SIMD3<Float>(0.28, 0.14, 0.28)),
-                                    material: bank.lampGlow,
-                                    at: SIMD3<Float>(lx, 5.15, lz),
-                                    name: "StreetLampHeads"))
+                                // No duplicate primitive lamp
+                                // head over the USDZ lamp.
                             } else if slot % 2 == 0 {
                                 // Sidewalk bench aligned neatly to curb.
                                 // No small planter palms on avenues.
@@ -3103,6 +3202,10 @@ enum VenueBuilder {
     /// surfboard rack on the promenade (full only).
     /// When the USDZ exists, addBeachfront already
     /// places it and this pass adds nothing there.
+    /// Beach dressing from downloaded assets only.
+    /// The primitive lifeguard hut, umbrella canopy,
+    /// towel and surfboard rack builds are deleted:
+    /// missing asset means open sand, not blobs.
     private static func addMiamiBeachProps(
         to holder: Entity,
         origin: SIMD3<Float>,
@@ -3110,165 +3213,43 @@ enum VenueBuilder {
         full: Bool
     ) {
         let catalog = CityAssetCatalog.shared
-        if !catalog.exists("beach-lifeguard-tower") {
-            for (i, spot) in [(-36, 174), (78, 174)]
-                .enumerated() {
-                let wx = Float(spot.0)
-                let wz = Float(spot.1)
-                guard contains(origin: origin,
-                               x: wx, z: wz)
-                else { continue }
-                let lx = wx - origin.x
-                let lz = wz - origin.z
-                for side: Float in [-1, 1] {
-                    holder.addChild(bank.entity(
-                        mesh: bank.box(SIMD3<Float>(
-                            0.18, 2.6, 1.6)),
-                        material: miamiPastel(bank, i),
-                        at: SIMD3<Float>(
-                            lx + side * 1.0, 1.3, lz),
-                        name: "miamiLifeguardLeg"))
-                }
-                holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        2.6, 0.18, 2.0)),
-                    material: bank.lanePaint,
-                    at: SIMD3<Float>(lx, 2.65, lz),
-                    name: "miamiLifeguardDeck"))
-                holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        2.3, 1.7, 1.8)),
-                    material: miamiPastel(bank, i + 1),
-                    at: SIMD3<Float>(lx, 3.6, lz),
-                    name: "miamiLifeguardHut"))
-                holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        2.34, 0.55, 0.08)),
-                    material: bank.storefront,
-                    at: SIMD3<Float>(lx, 3.85, lz - 0.92),
-                    name: "miamiLifeguardWindow"))
-                holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        1.8, 0.4, 0.08)),
-                    material: bank.neonPink,
-                    at: SIMD3<Float>(lx, 3.05, lz - 0.96),
-                    name: "miamiLifeguardSign"))
-                let roof = bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        2.9, 0.16, 2.3)),
-                    material: miamiPastel(bank, i + 3),
-                    at: SIMD3<Float>(lx, 4.62, lz),
-                    name: "miamiLifeguardRoof")
-                roof.orientation = simd_quatf(
-                    angle: 0.18, axis: SIMD3<Float>(1, 0, 0))
-                holder.addChild(roof)
-                let ramp = bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        0.9, 0.12, 3.2)),
-                    material: bank.lanePaint,
-                    at: SIMD3<Float>(lx, 1.3, lz + 2.2),
-                    name: "miamiLifeguardRamp")
-                ramp.orientation = simd_quatf(
-                    angle: -0.62,
-                    axis: SIMD3<Float>(1, 0, 0))
-                holder.addChild(ramp)
-                registerBox(
-                    holder: holder,
-                    worldCentre: SIMD2<Float>(wx, wz + 1.1),
-                    width: 2.6, depth: 4.2)
-            }
+        func place(_ name: String, _ wx: Float, _ wz: Float,
+                   yaw: Float = 0) {
+            guard catalog.exists(name),
+                  contains(origin: origin, x: wx, z: wz)
+            else { return }
+            upgradeWithUSDZ(
+                named: name, into: holder,
+                at: SIMD3<Float>(wx - origin.x, 0, wz - origin.z),
+                yaw: yaw, replacing: [])
+        }
+        for (wx, wz) in [(-36, 174), (78, 174)] as [(Float, Float)] {
+            place("beach-lifeguard-tower", wx, wz)
+            place("prop-miami-lifeguard-chair", wx + 4, wz,
+                  yaw: -Float.pi * 0.5)
         }
         guard full else { return }
-        if !catalog.exists("beach-umbrella-set") {
-            let spacing = min(40, max(16, Float(
-                VelvetPackStore.number(
-                    "miami.beachPropSpacing", 24))))
-            for cx in miamiLattice(
-                spacing: spacing, offset: 0) {
-                guard contains(origin: origin,
-                               x: cx, z: 176.5),
-                      !isNearCrossStreet(cx, margin: 11),
-                      abs(cx + 36) > 8, abs(cx - 78) > 8,
-                      abs(cx) > 10, abs(cx - 58) > 8
-                else { continue }
-                let index = Int((cx + 256) / spacing)
-                let lx = cx - origin.x
-                let lz: Float = 176.5 - origin.z
-                holder.addChild(bank.entity(
-                    mesh: bank.cylinder(
-                        height: 2.2, radius: 0.05),
-                    material: bank.metal,
-                    at: SIMD3<Float>(lx, 1.1, lz),
-                    name: "miamiUmbrellaPole"))
-                holder.addChild(bank.entity(
-                    mesh: bank.cylinder(
-                        height: 0.22, radius: 1.7),
-                    material: miamiPastel(bank, index),
-                    at: SIMD3<Float>(lx, 2.25, lz),
-                    name: "miamiUmbrellaCanopy"))
-                holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        1.0, 0.04, 2.0)),
-                    material: miamiPastel(bank, index + 2),
-                    at: SIMD3<Float>(lx + 1.4, 0.06, lz),
-                    name: "miamiBeachTowel"))
-                holder.addChild(bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        1.0, 0.045, 0.35)),
-                    material: bank.lanePaint,
-                    at: SIMD3<Float>(lx + 1.4, 0.065, lz),
-                    name: "miamiBeachTowelStripe"))
-                registerDisc(
-                    holder: holder,
-                    worldCentre: SIMD2<Float>(cx, 176.5),
-                    radius: 0.22)
-            }
+        let spacing = min(40, max(16, Float(
+            VelvetPackStore.number(
+                "miami.beachPropSpacing", 24))))
+        for cx in miamiLattice(spacing: spacing, offset: 0) {
+            guard contains(origin: origin, x: cx, z: 176.5),
+                  !isNearCrossStreet(cx, margin: 11),
+                  abs(cx + 36) > 8, abs(cx - 78) > 8,
+                  abs(cx) > 10, abs(cx - 58) > 8
+            else { continue }
+            place("beach-umbrella-set", cx, 176.5)
+            place("prop-miami-beach-umbrella", cx + 3, 176.5,
+                  yaw: cx * 0.37)
         }
-        // Surfboard rack leaning on the promenade edge.
         for cx in miamiLattice(spacing: 40, offset: 20) {
             guard contains(origin: origin, x: cx, z: 167.2),
                   !isNearCrossStreet(cx, margin: 11)
             else { continue }
-            let index = Int((cx + 256) / 40)
-            let lx = cx - origin.x
-            let lz: Float = 167.2 - origin.z
-            for (i, side) in [Float(-0.45), Float(0.45)]
-                .enumerated() {
-                let board = bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        0.58, 2.3, 0.09)),
-                    material: miamiPastel(
-                        bank, index + i * 2),
-                    at: SIMD3<Float>(
-                        lx + side, 1.05, lz),
-                    name: "miamiSurfboard")
-                board.orientation = simd_quatf(
-                    angle: -0.28,
-                    axis: SIMD3<Float>(1, 0, 0))
-                holder.addChild(board)
-                let stripe = bank.entity(
-                    mesh: bank.box(SIMD3<Float>(
-                        0.58, 0.3, 0.10)),
-                    material: bank.lanePaint,
-                    at: SIMD3<Float>(
-                        lx + side, 1.55, lz - 0.14),
-                    name: "miamiSurfboardStripe")
-                stripe.orientation = simd_quatf(
-                    angle: -0.28,
-                    axis: SIMD3<Float>(1, 0, 0))
-                holder.addChild(stripe)
-            }
-            holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(
-                    1.6, 0.08, 0.08)),
-                material: bank.metal,
-                at: SIMD3<Float>(lx, 0.55, lz + 0.28),
-                name: "miamiSurfboardRack"))
-            registerBox(
-                holder: holder,
-                worldCentre: SIMD2<Float>(cx, 167.2),
-                width: 1.6, depth: 0.7)
+            place("prop-miami-surfboard", cx, 167.2, yaw: 0.4)
+            place("prop-miami-surfboard", cx + 1.2, 167.2, yaw: -0.3)
         }
+        _ = bank
     }
 
     /// Skyline silhouette towers just inside the far
@@ -3427,8 +3408,10 @@ enum VenueBuilder {
                     || name.contains("shelter") {
             collider = box(num("collision.busStopWidth", 4.2),
                            num("collision.busStopDepth", 1.7))
+        } else if name.contains("planter") {
+            collider = box(num("collision.planterWidth", 1.0),
+                           num("collision.planterDepth", 1.0))
         } else if name.contains("hedge")
-                    || name.contains("planter")
                     || name.contains("bush") {
             collider = box(num("collision.hedgeWidth", 3.0),
                            num("collision.hedgeDepth", 0.8))
@@ -3505,6 +3488,8 @@ enum VenueBuilder {
         fitFootprint: SIMD2<Float>? = nil,
         heightBoost: Float = 1.0,
         targetHeight: Float? = nil,
+        uniformScale: Float = 1.0,
+        skipCollider: Bool = false,
         replacing fallbacks: [Entity]
     ) {
         guard CityAssetCatalog.shared.exists(assetName) else {
@@ -3515,7 +3500,7 @@ enum VenueBuilder {
         // their actual loaded bounds below: the slot
         // box is wider than most buildings, and the
         // margin blocked open pavement invisibly.
-        if fitFootprint == nil {
+        if fitFootprint == nil && !skipCollider {
             registerCollider(assetName: assetName,
                              holder: holder, local: local,
                              yaw: yaw, fitFootprint: nil)
@@ -3533,7 +3518,10 @@ enum VenueBuilder {
                     let sXZ: Float = (ex > limit.x || ez > limit.y)
                         ? max(Float(VelvetPackStore.number("venue.fitMinScale", 0.35)), min(1.0, min(limit.x / ex, limit.y / ez)))
                         : 1.0
-                    let sY: Float = max(sXZ, 1.0) * heightBoost
+                    // Uniform fit: height scales with
+                    // footprint, never stretched back
+                    // to native while XZ shrinks.
+                    let sY: Float = sXZ * heightBoost
                     clone.scale = clone.scale * SIMD3<Float>(sXZ, sY, sXZ)
                     if b.min.y.isFinite && abs(b.min.y) > 0.02 {
                         placed.y -= b.min.y * sY
@@ -3547,6 +3535,16 @@ enum VenueBuilder {
                     clone.scale = clone.scale
                         * SIMD3<Float>(uniform, uniform, uniform)
                     placed.y -= b.min.y * uniform
+                }
+            } else if uniformScale != 1.0 {
+                // One factor on every axis: native
+                // Mint models reach full size with
+                // authored proportions intact.
+                let b = clone.visualBounds(relativeTo: nil)
+                clone.scale = clone.scale
+                    * SIMD3<Float>(repeating: uniformScale)
+                if b.min.y.isFinite && abs(b.min.y) > 0.02 {
+                    placed.y -= b.min.y * uniformScale
                 }
             } else if heightBoost != 1.0 {
                 let b = clone.visualBounds(relativeTo: nil)

@@ -5265,30 +5265,38 @@ extension GameViewModel {
                          CityMap.arenaCheerSpot.z))
         nearbyCheerLabel = cheerDistance <= CityMap.arenaCheerRadius
             ? "Cheer" : ""
-        nearbyDeliveryLabel = deliveryPrompt()
+        // An informational delivery label never
+        // shadows the venue Order prompt: at a venue,
+        // only an actionable delivery step (start,
+        // pick up, drop off in range) keeps the button.
+        let deliveryState = deliveryPrompt()
+        nearbyDeliveryLabel = nearbyVenue != nil
+            && !deliveryState.actionable
+            ? "" : deliveryState.label
     }
 
-    private func deliveryPrompt() -> String {
+    private func deliveryPrompt()
+        -> (label: String, actionable: Bool) {
         let here = SIMD2<Float>(playerPosition.x, playerPosition.z)
         if !delivery.active {
             let pickup = CityMap.deliveryPickup
             if simd_distance(here, SIMD2<Float>(pickup.x, pickup.z)) < Float(configNumber("delivery.pickupRadius", 4)) {
-                return "Start Delivery"
+                return ("Start Delivery", true)
             }
-            return ""
+            return ("", false)
         }
         if !delivery.carrying {
             let pickup = CityMap.deliveryPickup
             if simd_distance(here, SIMD2<Float>(pickup.x, pickup.z)) < Float(configNumber("delivery.pickupRadius", 4)) {
-                return "Pick Up Order"
+                return ("Pick Up Order", true)
             }
-            return "Pickup on Dining Row"
+            return ("Pickup on Dining Row", false)
         }
         let drop = delivery.dropoffPosition
         if simd_distance(here, SIMD2<Float>(drop.x, drop.z)) < Float(configNumber("delivery.dropoffRadius", 4.5)) {
-            return "Drop Off"
+            return ("Drop Off", true)
         }
-        return "Deliver to \(delivery.dropoffName)"
+        return ("Deliver to \(delivery.dropoffName)", false)
     }
 
     func openNearbyVenue() {
@@ -5296,7 +5304,8 @@ extension GameViewModel {
     }
 
     func buyCityItem(_ item: CityMenuItem) {
-        let itemPrice = VelvetPackStore.price(item.id, item.price)
+        // Charge exactly what the order sheet shows.
+        let itemPrice = CityVenueCatalog.price(for: item)
         guard spendCoins(itemPrice, label: "Bought \(item.name)") else {
             showCityToast("Need \(itemPrice) coins for \(item.name).")
             return

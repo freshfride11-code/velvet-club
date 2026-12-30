@@ -133,6 +133,16 @@ enum CityVenueCatalog {
         }
     }
 
+    /// The one price both the order sheet displays
+    /// and buyCityItem charges. Pack layers, outermost
+    /// first: venue.<id>.price, then <id>, then the
+    /// tuned menu price on the item itself.
+    static func price(for item: CityMenuItem) -> Int {
+        VelvetPackStore.price(
+            "venue.\(item.id).price",
+            VelvetPackStore.price(item.id, item.price))
+    }
+
     static func items(for venueID: String) -> [CityMenuItem] {
         guard VelvetPackStore.flag("venue.menuEnabled", true)
         else { return [] }

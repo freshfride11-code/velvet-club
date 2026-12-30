@@ -27,6 +27,12 @@
 //    transform, move, scale, rotate
 //                   position, offset, rotationDeg,
 //                   yawDeg, scale, scaleXYZ on target
+//                   Asset and target scaleXYZ is
+//                   collapsed to one uniform factor
+//                   (geometric mean) so a pack can
+//                   never squash a model; only bare
+//                   shapes may stretch, and shapes
+//                   already carry size.
 //    material       color, emissive, emissiveIntensity,
 //                   opacity, roughness, metallic,
 //                   clearcoat, texture, normalTexture,
@@ -1005,9 +1011,25 @@ enum ServerSceneDSL {
         -> SIMD3<Float> {
         if let xyz = op.scaleXYZ {
             let v = vec(xyz, fallback: SIMD3<Float>(1, 1, 1))
-            return SIMD3<Float>(max(0.001, v.x),
-                                max(0.001, v.y),
-                                max(0.001, v.z))
+            let clamped = SIMD3<Float>(
+                max(0.001, v.x),
+                max(0.001, v.y),
+                max(0.001, v.z))
+            // Uniform guard: asset spawns and targeted
+            // transforms keep authored proportions. A
+            // non-uniform scaleXYZ collapses to its
+            // geometric mean, preserving volume. Bare
+            // shapes keep stretch; size encodes their
+            // dimensions already.
+            let isAsset = !(op.asset ?? "").isEmpty
+            let isTarget = !(op.target ?? "").isEmpty
+            if isAsset || isTarget {
+                let uniform = Float(pow(
+                    Double(clamped.x * clamped.y * clamped.z),
+                    1.0 / 3.0))
+                return SIMD3<Float>(repeating: uniform)
+            }
+            return clamped
         }
         let s = max(0.001, op.scale ?? 1)
         return SIMD3<Float>(s, s, s)

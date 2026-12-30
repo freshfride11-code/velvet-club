@@ -80,7 +80,7 @@ final class CityAudio: @unchecked Sendable {
     private static let clubDoor = SIMD2<Float>(0, -4)
     private static let muteKey = "velvetcity.audioMuted"
 
-    private static let diningCentre = SIMD2<Float>(4, -118)
+    private static let diningCentre = SIMD2<Float>(-215, -378)
     private static let plazaCentre = SIMD2<Float>(
         CityMap.plazaDanceCentre.x, CityMap.plazaDanceCentre.z)
     private static let stadiumCentre = SIMD2<Float>(176, -90)

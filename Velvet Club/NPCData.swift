@@ -450,6 +450,48 @@ enum NPCData {
             "Sit anywhere. The aisle seats go first."
         ])
 
+    // Dining cashiers, idle behind the interior
+    // counters (CityMap.diningGeometry counter points,
+    // cashier 1.7 m behind, facing the door).
+    private static let baseCafeCashier = NPC(
+        id: "rosa_cafe", name: "Rosa", role: "Velvet Cafe cashier",
+        bodyColor: UIColor(red: 0.12, green: 0.45, blue: 0.38, alpha: 1),
+        skinColor: UIColor(red: 0.62, green: 0.42, blue: 0.28, alpha: 1),
+        hairColor: UIColor(red: 0.08, green: 0.05, blue: 0.05, alpha: 1),
+        homePosition: SIMD3<Float>(-258, 0, -410.2), facingYaw: 0,
+        model: .f2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Welcome in. Order at the counter and I will sort the rest.",
+            "The cafe tables by the front get the plaza breeze.",
+            "Coffee first, then the city. That is the order."
+        ])
+
+    private static let baseBistroCashier = NPC(
+        id: "marco_bistro", name: "Marco", role: "Velvet Bistro cashier",
+        bodyColor: UIColor(red: 0.55, green: 0.16, blue: 0.22, alpha: 1),
+        skinColor: UIColor(red: 0.85, green: 0.62, blue: 0.45, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.06, blue: 0.05, alpha: 1),
+        homePosition: SIMD3<Float>(-215, 0, -413.0), facingYaw: 0,
+        model: .m2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Good evening. The bistro menu is on the counter.",
+            "Take a table inside, the plaza is loud tonight.",
+            "Order here and I will bring it to the pass."
+        ])
+
+    private static let baseBurgerCashier = NPC(
+        id: "jade_burger", name: "Jade", role: "Velvet Burger cashier",
+        bodyColor: UIColor(red: 0.92, green: 0.55, blue: 0.12, alpha: 1),
+        skinColor: UIColor(red: 0.56, green: 0.36, blue: 0.22, alpha: 1),
+        hairColor: UIColor(red: 0.08, green: 0.06, blue: 0.05, alpha: 1),
+        homePosition: SIMD3<Float>(-172, 0, -409.0), facingYaw: 0,
+        model: .f1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Hey. Burgers, fries, shakes, all at this counter.",
+            "Grab a chair inside if the plaza benches are full.",
+            "Order now, eat hot. Simple."
+        ])
+
     // Venue cast with pack overrides applied, same
     // names and types the layouts already read.
     static var streetWalkerA: NPC {
@@ -524,6 +566,18 @@ enum NPCData {
         applyingOverride(baseChapelOfficiant)
     }
 
+    static var cafeCashier: NPC {
+        applyingOverride(baseCafeCashier)
+    }
+
+    static var bistroCashier: NPC {
+        applyingOverride(baseBistroCashier)
+    }
+
+    static var burgerCashier: NPC {
+        applyingOverride(baseBurgerCashier)
+    }
+
     /// Every venue NPC, for relationship score loading.
     static var venueAll: [NPC] {
         [
@@ -534,7 +588,8 @@ enum NPCData {
             rooftopLoungerA, rooftopLoungerB,
             boutiqueShopper, boutiqueStaff,
             apartmentResident,
-            chapelPartnerA, chapelPartnerB, chapelOfficiant
+            chapelPartnerA, chapelPartnerB, chapelOfficiant,
+            cafeCashier, bistroCashier, burgerCashier
         ]
     }
 }
