@@ -309,6 +309,44 @@ struct CityMinimapView: View {
                                 y: point.y - pinDiameter))
             }
         }
+        // Waypoint route and marker. The marker clamps to
+        // the radar edge when the target is off-window.
+        if viewModel.mapRoutePoints.count >= 2 {
+            var routeLine = Path()
+            for (index, point) in viewModel.mapRoutePoints.enumerated() {
+                let screen = mapPoint(
+                    SIMD3<Float>(point.x, 0, point.y), size: size)
+                if index == 0 {
+                    routeLine.move(to: screen)
+                } else {
+                    routeLine.addLine(to: screen)
+                }
+            }
+            context.stroke(
+                routeLine,
+                with: .color(Color(
+                    red: 0.62, green: 0.25, blue: 0.95)),
+                style: StrokeStyle(lineWidth: 3, lineCap: .round,
+                                   lineJoin: .round))
+        }
+        if let waypoint = viewModel.mapWaypoint {
+            let raw = mapPoint(waypoint.position, size: size)
+            let clamped = CGPoint(
+                x: min(max(raw.x, 9), size.width - 9),
+                y: min(max(raw.y, 9), size.height - 9))
+            var diamond = Path()
+            diamond.move(to: CGPoint(x: clamped.x, y: clamped.y - 7))
+            diamond.addLine(to: CGPoint(x: clamped.x + 5.5, y: clamped.y))
+            diamond.addLine(to: CGPoint(x: clamped.x, y: clamped.y + 7))
+            diamond.addLine(to: CGPoint(x: clamped.x - 5.5, y: clamped.y))
+            diamond.closeSubpath()
+            context.fill(
+                diamond,
+                with: .color(Color(
+                    red: 0.62, green: 0.25, blue: 0.95)))
+            context.stroke(diamond, with: .color(.white),
+                           lineWidth: 1.2)
+        }
         if viewModel.delivery.active {
             let target = viewModel.delivery.carrying
                 ? viewModel.delivery.dropoffPosition
@@ -1051,59 +1089,8 @@ struct CityMapOverlay: View {
     @ObservedObject var viewModel: GameViewModel
     var onClose: () -> Void
 
-    private static let fastTravelStops: [(label: String, pos: SIMD3<Float>, yaw: Float)] = [
-        ("Velvet Club", SIMD3<Float>(0, 0, 1.5), Float.pi),
-        ("Bayfront Park", SIMD3<Float>(158, 0, 125), 0),
-        ("Brickell", SIMD3<Float>(-140, 0, 560), Float.pi * 0.5),
-        ("MacArthur I-395", SIMD3<Float>(340, 0, 12.7), 0),
-        ("Star Island", SIMD3<Float>(1060, 0, 12.7), 0),
-        ("South Beach", SIMD3<Float>(2088, 0, -60), -Float.pi * 0.5),
-        ("Wynwood", SIMD3<Float>(-700, 0, -560), 0),
-        ("Velvet Arena", SIMD3<Float>(144, 0, -245), 0)
-    ]
-
     var body: some View {
-        ZStack {
-            Color.black.opacity(VelvetPackStore.number("map.overlayScrimOpacity", 0.45))
-                .ignoresSafeArea()
-                .onTapGesture(perform: onClose)
-            VStack(spacing: CGFloat(VelvetPackStore.number("map.overlaySpacing", 10))) {
-                Text(VelvetPackStore.text("text.map.title", "Velvet City · Miami (3.6 x 2.6 km)"))
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                CityMinimapView(
-                    viewModel: viewModel, expanded: true,
-                    onTap: onClose)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(Self.fastTravelStops, id: \.label) { stop in
-                            Button {
-                                viewModel.fastTravelOnStreet(
-                                    to: stop.pos,
-                                    yaw: stop.yaw,
-                                    label: stop.label)
-                            } label: {
-                                Text(stop.label)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(HUDTheme.surfaceFill)
-                                    .overlay(
-                                        Capsule().stroke(HUDTheme.borderGold, lineWidth: 1)
-                                    )
-                                    .clipShape(Capsule())
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 6)
-                }
-                .frame(maxWidth: 420)
-                Button(VelvetPackStore.text("text.common.close", "Close"), action: onClose)
-                    .foregroundStyle(.white)
-            }
-            .padding(16)
-        }
+        CityFullMapView(viewModel: viewModel, onClose: onClose)
     }
 }
 
@@ -1152,6 +1139,14 @@ struct EagleHUD: View {
             .padding(.bottom, CGFloat(VelvetPackStore.number("hud.paddingBottom", 8)))
             .shadow(color: .black.opacity(VelvetPackStore.number("hud.shadowOpacity", 0.75)),
                     radius: CGFloat(VelvetPackStore.number("hud.shadowRadius", 3)), y: 1)
+
+            if viewModel.mapWaypoint != nil {
+                VStack {
+                    WaypointHUDChip(viewModel: viewModel, onTap: onMap)
+                    Spacer()
+                }
+                .padding(.top, 52)
+            }
 
             // Off by default; see hud.showMinimap note above.
             if VelvetPackStore.flag("hud.showMinimap", false) {

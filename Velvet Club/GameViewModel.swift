@@ -321,6 +321,13 @@ final class GameViewModel: NSObject, ObservableObject {
     @Published var playerMapYaw: Float = .pi
     @Published var cameraMapYaw: Float = 0
     @Published var showCityMap: Bool = false
+    /// Player-set map waypoint and its road route. Route
+    /// points are world xz, refreshed as the player moves.
+    @Published var mapWaypoint: MapWaypoint?
+    @Published var mapRoutePoints: [SIMD2<Float>] = []
+    @Published var mapRouteDistance: Float = 0
+    private var mapRouteOrigin = SIMD2<Float>(0, 0)
+    private var mapRouteRefreshedAt: Float = -10
     @Published var cityClockTime: String = ""
     @Published var cityClockPhase: String = ""
     @Published var cityClockSymbol: String = "sun.max.fill"
@@ -2715,6 +2722,7 @@ final class GameViewModel: NSObject, ObservableObject {
         playerMapPosition = playerPosition
         playerMapYaw = playerYaw
         cameraMapYaw = cameraYaw
+        updateMapWaypoint()
         updatePlayer(dt: dt)
         updateNPCs(dt: dt)
         updateEffects()
@@ -4072,6 +4080,67 @@ extension GameViewModel {
         playerRig.root.orientation = simd_quatf(
             angle: yaw, axis: SIMD3<Float>(0, 1, 0))
         updateCamera()
+    }
+
+    // MARK: - Map waypoint
+
+    func setMapWaypoint(name: String, position: SIMD3<Float>) {
+        mapWaypoint = MapWaypoint(name: name, position: position)
+        refreshMapRoute(force: true)
+        showCityToast("Waypoint set: \(name)")
+    }
+
+    func clearMapWaypoint() {
+        mapWaypoint = nil
+        mapRoutePoints = []
+        mapRouteDistance = 0
+    }
+
+    /// Arrival check and throttled route refresh, called
+    /// every frame from the main update. Arrival only
+    /// counts on the street, where positions are city
+    /// coordinates; indoors the route starts at the
+    /// venue's street door.
+    private func updateMapWaypoint() {
+        guard let waypoint = mapWaypoint else { return }
+        if currentVenue == .street {
+            let dx = playerPosition.x - waypoint.position.x
+            let dz = playerPosition.z - waypoint.position.z
+            let distance = sqrt(dx * dx + dz * dz)
+            if distance <= 12 {
+                let name = waypoint.name
+                clearMapWaypoint()
+                showCityToast("Arrived: \(name)")
+                return
+            }
+        }
+        refreshMapRoute(force: false)
+    }
+
+    private func refreshMapRoute(force: Bool) {
+        guard let waypoint = mapWaypoint else { return }
+        let origin = mapRouteStartPoint()
+        let moved = simd_distance(origin, mapRouteOrigin)
+        let stale = elapsed - mapRouteRefreshedAt > 2
+        guard force || moved > 25 || stale else { return }
+        let target = SIMD2<Float>(
+            waypoint.position.x, waypoint.position.z)
+        let result = CityRouter.route(from: origin, to: target)
+        mapRoutePoints = result.points
+        mapRouteDistance = result.distance
+        mapRouteOrigin = origin
+        mapRouteRefreshedAt = elapsed
+    }
+
+    private func mapRouteStartPoint() -> SIMD2<Float> {
+        if currentVenue == .street {
+            return SIMD2<Float>(playerPosition.x, playerPosition.z)
+        }
+        let doors = VenueLayout.layout(for: .street).doors
+        for door in doors where door.destination == currentVenue {
+            return SIMD2<Float>(door.position.x, door.position.z)
+        }
+        return SIMD2<Float>(playerPosition.x, playerPosition.z)
     }
 
     /// Instant GPS jump to any Miami district from the expanded City Map.
