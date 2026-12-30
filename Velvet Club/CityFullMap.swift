@@ -518,12 +518,12 @@ enum CityRouter {
     static func route(
         from start: SIMD2<Float>, to target: SIMD2<Float>
     ) -> (points: [SIMD2<Float>], distance: Float) {
-        let graph = graph
-        let startSnap = snap(start, graph: graph)
-        let targetSnap = snap(target, graph: graph)
+        let roadGraph = graph
+        let startSnap = snap(start, graph: roadGraph)
+        let targetSnap = snap(target, graph: roadGraph)
 
-        var nodes = graph.nodes
-        var adjacency = graph.adjacency
+        var nodes = roadGraph.nodes
+        var adjacency = roadGraph.adjacency
         let startIndex = nodes.count
         nodes.append(startSnap.point)
         adjacency.append([])
