@@ -13,6 +13,7 @@
 //  north is -z, so map y grows with z and north is up.
 //
 
+import Foundation
 import SwiftUI
 import simd
 
@@ -44,6 +45,23 @@ enum CityMapPlaces {
     /// venue so the marker sits on the real entrance.
     @MainActor
     static var all: [MapPlace] {
+        let packPlaces = CityMapDataSource.packData.places
+        if !packPlaces.isEmpty {
+            return packPlaces.map { place in
+                let pin = SIMD3<Float>(place.pin[0], 0, place.pin[1])
+                let target = place.target.count >= 2
+                    ? SIMD3<Float>(place.target[0], 0, place.target[1])
+                    : pin
+                let color = place.color.count >= 3
+                    ? Color(red: Double(place.color[0]),
+                            green: Double(place.color[1]),
+                            blue: Double(place.color[2]))
+                    : Color.cyan
+                return MapPlace(
+                    id: place.id, name: place.name,
+                    pin: pin, target: target, color: color)
+            }
+        }
         var places: [MapPlace] = []
         let doors = VenueLayout.layout(for: .street).doors
         for door in doors where door.destination != .street {
@@ -88,34 +106,198 @@ enum CityMapPlaces {
     }
 }
 
+// MARK: - Map data source (server pack, bundled fallback)
+
+/// Map places, labels, road segments and bounds come
+/// from the server pack (config.mapData) when present,
+/// so they can change without a build. Empty pack fields
+/// fall back to the bundled city manifest. The map UI
+/// and routing code itself ships in the build.
+enum CityMapDataSource {
+
+    struct SegmentSpec: Sendable {
+        let name: String
+        let kind: String
+        let halfWidth: Float
+        let points: [SIMD2<Float>]
+    }
+
+    struct LabelSpec: Sendable {
+        let name: String
+        let at: SIMD2<Float>
+        let major: Bool
+        let isWater: Bool
+    }
+
+    static var packData: VelvetPackStore.Config.MapData {
+        VelvetPackStore.config.mapData
+    }
+
+    static var bounds: CityRect {
+        let packBounds = packData.bounds
+        if packBounds.count >= 4,
+           packBounds[1] > packBounds[0],
+           packBounds[3] > packBounds[2] {
+            return CityRect(
+                minX: packBounds[0], maxX: packBounds[1],
+                minZ: packBounds[2], maxZ: packBounds[3])
+        }
+        return CityRect(
+            minX: CityMap.minX, maxX: CityMap.maxX,
+            minZ: CityMap.minZ, maxZ: CityMap.maxZ)
+    }
+
+    static var roadSegments: [SegmentSpec] {
+        let packSegments = packData.roadSegments
+        if !packSegments.isEmpty {
+            return packSegments.map { segment in
+                SegmentSpec(
+                    name: segment.name,
+                    kind: segment.kind,
+                    halfWidth: max(2, segment.halfWidth),
+                    points: segment.points.compactMap { pair in
+                        guard pair.count >= 2 else { return nil }
+                        return SIMD2<Float>(pair[0], pair[1])
+                    })
+            }.filter { $0.points.count >= 2 }
+        }
+        return bundledRoadSegments
+    }
+
+    private static var bundledRoadSegments: [SegmentSpec] {
+        var segments: [SegmentSpec] = []
+        for spec in CityMap.manifest.eastWestRoads {
+            let centreZ = (spec.minZ + spec.maxZ) / 2
+            segments.append(SegmentSpec(
+                name: spec.name ?? "",
+                kind: "eastWest",
+                halfWidth: (spec.maxZ - spec.minZ) / 2,
+                points: [
+                    SIMD2<Float>(spec.minX, centreZ),
+                    SIMD2<Float>(spec.maxX, centreZ)
+                ]))
+        }
+        for road in CityMap.northSouthRoads {
+            segments.append(SegmentSpec(
+                name: road.name,
+                kind: "northSouth",
+                halfWidth: road.halfWidth,
+                points: [
+                    SIMD2<Float>(road.x, road.minZ),
+                    SIMD2<Float>(road.x, road.maxZ)
+                ]))
+        }
+        for poly in CityMap.roadPolylines {
+            segments.append(SegmentSpec(
+                name: poly.name,
+                kind: "polyline",
+                halfWidth: poly.halfWidth,
+                points: poly.points))
+        }
+        return segments
+    }
+
+    static var labels: [LabelSpec] {
+        let packLabels = packData.districtLabels
+        if !packLabels.isEmpty {
+            return packLabels.map { label in
+                LabelSpec(
+                    name: label.name,
+                    at: SIMD2<Float>(label.at[0], label.at[1]),
+                    major: label.major,
+                    isWater: label.style == "water")
+            }
+        }
+        return bundledLabels
+    }
+
+    private static let bundledLabels: [LabelSpec] = [
+        LabelSpec(name: "Biscayne Bay",
+                  at: SIMD2<Float>(855, -700),
+                  major: true, isWater: true),
+        LabelSpec(name: "Atlantic Ocean",
+                  at: SIMD2<Float>(2330, -300),
+                  major: true, isWater: true),
+        LabelSpec(name: "Miami River",
+                  at: SIMD2<Float>(-500, 300),
+                  major: false, isWater: true),
+        LabelSpec(name: "Wynwood",
+                  at: SIMD2<Float>(-700, -900),
+                  major: true, isWater: false),
+        LabelSpec(name: "Midtown Miami",
+                  at: SIMD2<Float>(-500, -560),
+                  major: false, isWater: false),
+        LabelSpec(name: "Downtown Miami",
+                  at: SIMD2<Float>(-350, -80),
+                  major: true, isWater: false),
+        LabelSpec(name: "Velvet Strip",
+                  at: SIMD2<Float>(0, -60),
+                  major: false, isWater: false),
+        LabelSpec(name: "Bayfront Park",
+                  at: SIMD2<Float>(158, 160),
+                  major: false, isWater: false),
+        LabelSpec(name: "Brickell",
+                  at: SIMD2<Float>(-250, 700),
+                  major: true, isWater: false),
+        LabelSpec(name: "MacArthur Causeway",
+                  at: SIMD2<Float>(855, 60),
+                  major: false, isWater: false),
+        LabelSpec(name: "Star & Watson Islands",
+                  at: SIMD2<Float>(830, -220),
+                  major: false, isWater: false),
+        LabelSpec(name: "South Beach",
+                  at: SIMD2<Float>(1850, -500),
+                  major: true, isWater: false),
+        LabelSpec(name: "Ocean Drive",
+                  at: SIMD2<Float>(2088, 350),
+                  major: false, isWater: false)
+    ]
+}
+
 // MARK: - Road graph routing
 
 struct CityRoadGraph: Sendable {
     struct RoadNodeRef: Sendable {
+        /// Distance along the segment from its start.
         let along: Float
         let index: Int
     }
-    struct Segment: Sendable {
-        let a: Int
-        let b: Int
+    struct RoutableSegment: Sendable {
+        let a: SIMD2<Float>
+        let b: SIMD2<Float>
+        let refs: [RoadNodeRef]
     }
 
     var nodes: [SIMD2<Float>] = []
     var adjacency: [[Int]] = []
-    /// Node refs along each east-west road, sorted by x.
-    var eastWestNodes: [[RoadNodeRef]] = []
-    /// Node refs along each north-south road, sorted by z.
-    var northSouthNodes: [[RoadNodeRef]] = []
-    /// Polyline segments kept for routing (land only).
-    var polylineSegments: [Segment] = []
+    var routable: [RoutableSegment] = []
 }
 
 enum CityRouter {
 
-    static let graph: CityRoadGraph = buildGraph()
+    private static let cacheLock = NSLock()
+    private nonisolated(unsafe) static var cachedGraph: CityRoadGraph?
+    private nonisolated(unsafe) static var cachedGeneration = -1
+
+    /// Graph rebuilt whenever a new pack applies, so a
+    /// server road change takes effect without a build.
+    static var graph: CityRoadGraph {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        let generation = VelvetPackStore.generation
+        if let cachedGraph, cachedGeneration == generation {
+            return cachedGraph
+        }
+        let built = buildGraph()
+        cachedGraph = built
+        cachedGeneration = generation
+        return built
+    }
 
     private static func buildGraph() -> CityRoadGraph {
         var graph = CityRoadGraph()
+        let bounds = CityMapDataSource.bounds
+        let segments = CityMapDataSource.roadSegments
 
         func addNode(_ point: SIMD2<Float>) -> Int {
             graph.nodes.append(point)
@@ -132,62 +314,72 @@ enum CityRouter {
             }
         }
 
-        let eastWest = CityMap.eastWestRoads
-        let northSouth = CityMap.northSouthRoads
-
-        // East-west centrelines: endpoints plus a node at
-        // every north-south road that crosses the span.
-        for road in eastWest {
-            let centreZ = road.centreZ
-            var xs: [Float] = [road.minX, road.maxX]
-            for ns in northSouth
-            where ns.x >= road.minX && ns.x <= road.maxX
-                && centreZ >= ns.minZ && centreZ <= ns.maxZ {
-                xs.append(ns.x)
-            }
-            xs.sort()
-            var refs: [CityRoadGraph.RoadNodeRef] = []
-            for x in xs {
-                if let last = refs.last, abs(last.along - x) < 0.01 {
+        // Axis-aligned two-point segments form the grid.
+        // Everything else is a curved polyline road.
+        var grid: [CityMapDataSource.SegmentSpec] = []
+        var curved: [CityMapDataSource.SegmentSpec] = []
+        for segment in segments {
+            if segment.points.count == 2 {
+                let a = segment.points[0]
+                let b = segment.points[1]
+                if abs(a.x - b.x) < 0.01 || abs(a.y - b.y) < 0.01 {
+                    grid.append(segment)
                     continue
                 }
-                let index = addNode(SIMD2<Float>(x, centreZ))
-                refs.append(CityRoadGraph.RoadNodeRef(
-                    along: x, index: index))
             }
-            graph.eastWestNodes.append(refs)
+            curved.append(segment)
+        }
+
+        // Grid nodes: segment endpoints plus a node at
+        // every crossing with a perpendicular segment.
+        for segment in grid {
+            let a = segment.points[0]
+            let b = segment.points[1]
+            let horizontal = abs(a.y - b.y) < 0.01
+            var alongs: [Float] = [0, simd_distance(a, b)]
+            for other in grid {
+                let c = other.points[0]
+                let d = other.points[1]
+                let otherHorizontal = abs(c.y - d.y) < 0.01
+                guard horizontal != otherHorizontal else { continue }
+                let crossX = horizontal ? c.x : a.x
+                let crossZ = horizontal ? a.y : c.y
+                let inThis = crossX >= min(a.x, b.x) - 0.01
+                    && crossX <= max(a.x, b.x) + 0.01
+                    && crossZ >= min(a.y, b.y) - 0.01
+                    && crossZ <= max(a.y, b.y) + 0.01
+                let inOther = crossX >= min(c.x, d.x) - 0.01
+                    && crossX <= max(c.x, d.x) + 0.01
+                    && crossZ >= min(c.y, d.y) - 0.01
+                    && crossZ <= max(c.y, d.y) + 0.01
+                if inThis && inOther {
+                    let cross = SIMD2<Float>(crossX, crossZ)
+                    alongs.append(simd_distance(a, cross))
+                }
+            }
+            alongs.sort()
+            let direction = b - a
+            let length = max(0.01, simd_length(direction))
+            let unit = direction / length
+            var refs: [CityRoadGraph.RoadNodeRef] = []
+            for along in alongs {
+                if let last = refs.last,
+                   abs(last.along - along) < 0.01 {
+                    continue
+                }
+                let index = addNode(a + unit * along)
+                refs.append(CityRoadGraph.RoadNodeRef(
+                    along: along, index: index))
+            }
             for i in 0..<(refs.count - 1) {
                 addEdge(refs[i].index, refs[i + 1].index)
             }
+            graph.routable.append(CityRoadGraph.RoutableSegment(
+                a: a, b: b, refs: refs))
         }
 
-        // North-south centrelines, same construction.
-        for road in northSouth {
-            var zs: [Float] = [road.minZ, road.maxZ]
-            for ew in eastWest
-            where road.x >= ew.minX && road.x <= ew.maxX
-                && ew.centreZ >= road.minZ
-                && ew.centreZ <= road.maxZ {
-                zs.append(ew.centreZ)
-            }
-            zs.sort()
-            var refs: [CityRoadGraph.RoadNodeRef] = []
-            for z in zs {
-                if let last = refs.last, abs(last.along - z) < 0.01 {
-                    continue
-                }
-                let index = addNode(SIMD2<Float>(road.x, z))
-                refs.append(CityRoadGraph.RoadNodeRef(
-                    along: z, index: index))
-            }
-            graph.northSouthNodes.append(refs)
-            for i in 0..<(refs.count - 1) {
-                addEdge(refs[i].index, refs[i + 1].index)
-            }
-        }
-
-        // Intersection nodes were created once per road, so
-        // link coincident nodes with zero-length edges.
+        // Intersection nodes were created once per segment,
+        // so link coincident nodes with zero-length edges.
         var byKey: [String: [Int]] = [:]
         for (index, point) in graph.nodes.enumerated() {
             let key = "\(Int((point.x * 10).rounded())):"
@@ -202,31 +394,42 @@ enum CityRouter {
             }
         }
 
-        // Road polylines. Points outside the city bounds
-        // are dropped (the east polylines are stored in a
-        // wider OSM frame), and a segment only joins the
+        // Curved roads. Points outside the map bounds are
+        // dropped (the east polylines are stored in a wider
+        // OSM frame), and a sub-segment only joins the
         // graph if it stays on land or a bridge deck, so a
         // route never crosses the river or bay off a deck.
         let gridNodeCount = graph.nodes.count
-        for poly in CityMap.roadPolylines {
+        for segment in curved {
             var indices: [Int] = []
-            for point in poly.points
-            where point.x >= CityMap.minX && point.x <= CityMap.maxX
-                && point.y >= CityMap.minZ && point.y <= CityMap.maxZ {
+            var keptPoints: [SIMD2<Float>] = []
+            for point in segment.points
+            where point.x >= bounds.minX && point.x <= bounds.maxX
+                && point.y >= bounds.minZ && point.y <= bounds.maxZ {
                 indices.append(addNode(point))
+                keptPoints.append(point)
             }
             guard indices.count >= 2 else { continue }
             for i in 0..<(indices.count - 1) {
-                let a = indices[i]
-                let b = indices[i + 1]
-                if segmentStaysOnLand(graph.nodes[a], graph.nodes[b]) {
-                    addEdge(a, b)
-                    graph.polylineSegments.append(
-                        CityRoadGraph.Segment(a: a, b: b))
+                let a = keptPoints[i]
+                let b = keptPoints[i + 1]
+                if segmentStaysOnLand(a, b) {
+                    addEdge(indices[i], indices[i + 1])
+                    let length = simd_distance(a, b)
+                    graph.routable.append(
+                        CityRoadGraph.RoutableSegment(
+                            a: a, b: b,
+                            refs: [
+                                CityRoadGraph.RoadNodeRef(
+                                    along: 0, index: indices[i]),
+                                CityRoadGraph.RoadNodeRef(
+                                    along: length,
+                                    index: indices[i + 1])
+                            ]))
                 }
             }
-            // Tie each polyline point into the grid so the
-            // curved roads connect to the avenues.
+            // Tie each curved-road point into the grid so
+            // the curved roads connect to the avenues.
             for index in indices {
                 var bestIndex = -1
                 var bestDistance: Float = 90
@@ -264,51 +467,28 @@ enum CityRouter {
     }
 
     /// Nearest point on any road centreline, with the
-    /// graph nodes that bracket it on that road.
+    /// graph nodes that bracket it on that segment.
     private static func snap(
-        _ point: SIMD2<Float>
+        _ point: SIMD2<Float>, graph: CityRoadGraph
     ) -> (point: SIMD2<Float>, connectors: [Int]) {
         var bestPoint = point
         var bestDistance = Float.greatestFiniteMagnitude
         var bestConnectors: [Int] = []
-
-        for (roadIndex, road) in CityMap.eastWestRoads.enumerated() {
-            let clampedX = min(max(point.x, road.minX), road.maxX)
-            let candidate = SIMD2<Float>(clampedX, road.centreZ)
-            let d = simd_distance(point, candidate)
-            if d < bestDistance {
-                bestDistance = d
-                bestPoint = candidate
-                bestConnectors = bracketing(
-                    graph.eastWestNodes[roadIndex], along: clampedX)
-            }
-        }
-        for (roadIndex, road) in CityMap.northSouthRoads.enumerated() {
-            let clampedZ = min(max(point.y, road.minZ), road.maxZ)
-            let candidate = SIMD2<Float>(road.x, clampedZ)
-            let d = simd_distance(point, candidate)
-            if d < bestDistance {
-                bestDistance = d
-                bestPoint = candidate
-                bestConnectors = bracketing(
-                    graph.northSouthNodes[roadIndex], along: clampedZ)
-            }
-        }
-        for segment in graph.polylineSegments {
-            let a = graph.nodes[segment.a]
-            let b = graph.nodes[segment.b]
-            let ab = b - a
+        for segment in graph.routable {
+            let ab = segment.b - segment.a
             let lengthSq = simd_length_squared(ab)
             var t: Float = 0
             if lengthSq > 0.0001 {
-                t = min(1, max(0, simd_dot(point - a, ab) / lengthSq))
+                t = min(1, max(
+                    0, simd_dot(point - segment.a, ab) / lengthSq))
             }
-            let candidate = a + ab * t
+            let candidate = segment.a + ab * t
             let d = simd_distance(point, candidate)
             if d < bestDistance {
                 bestDistance = d
                 bestPoint = candidate
-                bestConnectors = [segment.a, segment.b]
+                let along = t * sqrt(lengthSq)
+                bestConnectors = bracketing(segment.refs, along: along)
             }
         }
         return (bestPoint, bestConnectors)
@@ -338,8 +518,9 @@ enum CityRouter {
     static func route(
         from start: SIMD2<Float>, to target: SIMD2<Float>
     ) -> (points: [SIMD2<Float>], distance: Float) {
-        let startSnap = snap(start)
-        let targetSnap = snap(target)
+        let graph = graph
+        let startSnap = snap(start, graph: graph)
+        let targetSnap = snap(target, graph: graph)
 
         var nodes = graph.nodes
         var adjacency = graph.adjacency
@@ -458,7 +639,11 @@ enum CityRouter {
 
     /// Rough ETA at city driving speed or on foot.
     static func etaText(_ metres: Float, driving: Bool) -> String {
-        let speed: Float = driving ? 11 : 2.2
+        let driveSpeed = Float(VelvetPackStore.number(
+            "map.driveSpeedMps", 11))
+        let walkSpeed = Float(VelvetPackStore.number(
+            "map.walkSpeedMps", 2.2))
+        let speed: Float = driving ? driveSpeed : walkSpeed
         let seconds = metres / speed
         if seconds < 60 {
             return "under 1 min"
@@ -475,8 +660,8 @@ struct CityFullMapView: View {
     var onClose: () -> Void
 
     @State private var centre = SIMD2<Float>(
-        (CityMap.minX + CityMap.maxX) / 2,
-        (CityMap.minZ + CityMap.maxZ) / 2)
+        CityMapDataSource.bounds.centreX,
+        CityMapDataSource.bounds.centreZ)
     @State private var zoom: CGFloat = 1
     @State private var dragStartCentre: SIMD2<Float>?
     @State private var dragMoved = false
@@ -523,8 +708,9 @@ struct CityFullMapView: View {
     }
 
     private func fitScale(_ size: CGSize) -> CGFloat {
-        let worldWidth = CGFloat(CityMap.width)
-        let worldDepth = CGFloat(CityMap.depth)
+        let bounds = CityMapDataSource.bounds
+        let worldWidth = CGFloat(bounds.width)
+        let worldDepth = CGFloat(bounds.depth)
         let scaleX = size.width / worldWidth
         let scaleY = size.height / worldDepth
         return min(scaleX, scaleY)
@@ -535,11 +721,11 @@ struct CityFullMapView: View {
     @MainActor private var topBar: some View {
         HStack {
             VStack(alignment: .leading, spacing: 1) {
-                Text("Velvet City")
+                Text(VelvetPackStore.text("text.map.fullTitle", "Velvet City"))
                     .font(.system(size: 20, weight: .heavy,
                                   design: .rounded))
                     .foregroundStyle(.white)
-                Text("Miami · tap the map to set a waypoint")
+                Text(VelvetPackStore.text("text.map.fullSubtitle", "Miami · tap the map to set a waypoint"))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.75))
             }
@@ -796,8 +982,9 @@ struct CityFullMapView: View {
                 name: place.name, position: place.target)
             return
         }
-        let clampedX = min(max(world.x, CityMap.minX), CityMap.maxX)
-        let clampedZ = min(max(world.y, CityMap.minZ), CityMap.maxZ)
+        let bounds = CityMapDataSource.bounds
+        let clampedX = min(max(world.x, bounds.minX), bounds.maxX)
+        let clampedZ = min(max(world.y, bounds.minZ), bounds.maxZ)
         let target = SIMD3<Float>(clampedX, 0, clampedZ)
         let district = CityMap.district(at: target)
         viewModel.setMapWaypoint(
@@ -869,8 +1056,10 @@ struct CityFullMapView: View {
         // the bay, river and ocean read correctly.
         context.fill(
             Path(CGRect(origin: .zero, size: size)),
-            with: .color(Color(red: 0.10, green: 0.42, blue: 0.60)))
-        let landColor = Color(red: 0.16, green: 0.20, blue: 0.17)
+            with: .color(HUDTheme.uiColor(
+                "map.ocean", [0.10, 0.42, 0.60])))
+        let landColor = HUDTheme.uiColor(
+            "map.land", [0.16, 0.20, 0.17])
         for area in CityMap.landAreas {
             let rect = CityRect(
                 minX: area.minX, maxX: area.maxX,
@@ -880,8 +1069,8 @@ struct CityFullMapView: View {
         for water in CityMap.waterRects {
             context.fill(
                 rectPath(water),
-                with: .color(Color(
-                    red: 0.12, green: 0.50, blue: 0.70)))
+                with: .color(HUDTheme.uiColor(
+                    "map.water", [0.12, 0.50, 0.70])))
         }
         // Islands and causeway decks back above the water.
         for area in CityMap.manifest.landAreas
@@ -891,27 +1080,27 @@ struct CityFullMapView: View {
                 minX: area.minX, maxX: area.maxX,
                 minZ: area.minZ, maxZ: area.maxZ)
             let color = area.kind == "island"
-                ? Color(red: 0.19, green: 0.24, blue: 0.20)
-                : Color(red: 0.42, green: 0.42, blue: 0.45)
+                ? HUDTheme.uiColor("map.island", [0.19, 0.24, 0.20])
+                : HUDTheme.uiColor("map.causeway", [0.42, 0.42, 0.45])
             context.fill(rectPath(rect), with: .color(color))
         }
         for beach in CityMap.beaches {
             context.fill(
                 rectPath(beach),
-                with: .color(Color(
-                    red: 0.85, green: 0.76, blue: 0.50)))
+                with: .color(HUDTheme.uiColor(
+                    "map.beach", [0.85, 0.76, 0.50])))
         }
         for park in CityMap.parks {
             context.fill(
                 rectPath(park),
-                with: .color(Color(
-                    red: 0.20, green: 0.50, blue: 0.26)))
+                with: .color(HUDTheme.uiColor(
+                    "map.park", [0.20, 0.50, 0.26])))
         }
         for promenade in CityMap.promenades {
             context.fill(
                 rectPath(promenade),
-                with: .color(Color(
-                    red: 0.55, green: 0.52, blue: 0.45)))
+                with: .color(HUDTheme.uiColor(
+                    "map.promenade", [0.55, 0.52, 0.45])))
         }
         if zoom >= 1.8 {
             for lot in CityMap.lots {
@@ -924,52 +1113,19 @@ struct CityFullMapView: View {
             }
         }
 
-        // Roads: dark casing first, then the surface, so
-        // the network reads at full-city zoom.
-        let casing = Color(red: 0.08, green: 0.09, blue: 0.10)
-        let surface = Color(red: 0.78, green: 0.78, blue: 0.80)
-        for road in CityMap.eastWestRoads {
-            let a = pt(SIMD2<Float>(road.minX, road.centreZ))
-            let b = pt(SIMD2<Float>(road.maxX, road.centreZ))
-            var line = Path()
-            line.move(to: a)
-            line.addLine(to: b)
-            let width = max(1.6, CGFloat(road.depth) * scale)
-            context.stroke(
-                line, with: .color(casing),
-                style: StrokeStyle(lineWidth: width + 1.4,
-                                   lineCap: .round))
-            context.stroke(
-                line, with: .color(surface),
-                style: StrokeStyle(lineWidth: width,
-                                   lineCap: .round))
-        }
-        for road in CityMap.northSouthRoads {
-            let a = pt(SIMD2<Float>(road.x, road.minZ))
-            let b = pt(SIMD2<Float>(road.x, road.maxZ))
-            var line = Path()
-            line.move(to: a)
-            line.addLine(to: b)
-            let width = max(1.6, CGFloat(road.halfWidth * 2) * scale)
-            context.stroke(
-                line, with: .color(casing),
-                style: StrokeStyle(lineWidth: width + 1.4,
-                                   lineCap: .round))
-            context.stroke(
-                line, with: .color(surface),
-                style: StrokeStyle(lineWidth: width,
-                                   lineCap: .round))
-        }
-        // Curved roads from the manifest, clipped to the
-        // city bounds by the canvas edge.
-        for poly in CityMap.roadPolylines {
+        // Roads from the pack segment list (bundled
+        // manifest when the pack has none): dark casing
+        // first, then the surface, so the network reads
+        // at full-city zoom.
+        let casing = HUDTheme.uiColor(
+            "map.roadCasing", [0.08, 0.09, 0.10])
+        let surface = HUDTheme.uiColor(
+            "map.road", [0.78, 0.78, 0.80])
+        let segments = CityMapDataSource.roadSegments
+        for segment in segments {
             var line = Path()
             var started = false
-            for point in poly.points
-            where point.x >= CityMap.minX - 200
-                && point.x <= CityMap.maxX + 200
-                && point.y >= CityMap.minZ - 200
-                && point.y <= CityMap.maxZ + 200 {
+            for point in segment.points {
                 let screen = pt(point)
                 if started {
                     line.addLine(to: screen)
@@ -978,44 +1134,42 @@ struct CityFullMapView: View {
                     started = true
                 }
             }
-            if started {
-                let width = max(
-                    1.2, CGFloat(poly.halfWidth * 2) * scale * 0.8)
-                context.stroke(
-                    line, with: .color(surface.opacity(0.85)),
-                    style: StrokeStyle(lineWidth: width,
-                                       lineCap: .round,
-                                       lineJoin: .round))
-            }
+            guard started else { continue }
+            let width = max(
+                1.6, CGFloat(segment.halfWidth * 2) * scale)
+            context.stroke(
+                line, with: .color(casing),
+                style: StrokeStyle(lineWidth: width + 1.4,
+                                   lineCap: .round,
+                                   lineJoin: .round))
+            context.stroke(
+                line, with: .color(surface),
+                style: StrokeStyle(lineWidth: width,
+                                   lineCap: .round,
+                                   lineJoin: .round))
         }
 
-        // Water and district names.
-        label("Biscayne Bay", at: SIMD2<Float>(855, -700),
-              fontSize: 13, color: .white.opacity(0.85))
-        label("Atlantic Ocean", at: SIMD2<Float>(2330, -300),
-              fontSize: 11, color: .white.opacity(0.85))
-        label("Miami River", at: SIMD2<Float>(-500, 300),
-              fontSize: 10, color: .white.opacity(0.8))
-        for entry in Self.districtLabels {
-            if entry.major || zoom >= 2.2 {
+        // Water, district and road names from the pack
+        // label list (bundled anchors as fallback).
+        for entry in CityMapDataSource.labels {
+            if entry.isWater {
+                if entry.major || zoom >= 1.5 {
+                    label(entry.name, at: entry.at,
+                          fontSize: 12,
+                          color: .white.opacity(0.85))
+                }
+            } else if entry.major || zoom >= 2.2 {
                 label(entry.name, at: entry.at,
                       fontSize: entry.major ? 13 : 11,
                       color: .white.opacity(0.92))
             }
         }
         if zoom >= 2.5 {
-            for spec in CityMap.manifest.eastWestRoads {
-                guard let name = spec.name else { continue }
-                let midX = (spec.minX + spec.maxX) / 2
-                let midZ = (spec.minZ + spec.maxZ) / 2
-                label(name, at: SIMD2<Float>(midX, midZ - 26),
-                      fontSize: 9, color: .white.opacity(0.75),
-                      bold: false)
-            }
-            for road in CityMap.northSouthRoads {
-                let midZ = (road.minZ + road.maxZ) / 2
-                label(road.name,
-                      at: SIMD2<Float>(road.x, midZ),
+            for segment in segments where !segment.name.isEmpty {
+                let midIndex = segment.points.count / 2
+                let mid = segment.points[midIndex]
+                label(segment.name,
+                      at: SIMD2<Float>(mid.x, mid.y - 26),
                       fontSize: 9, color: .white.opacity(0.75),
                       bold: false)
             }
@@ -1038,8 +1192,8 @@ struct CityFullMapView: View {
                                    lineJoin: .round))
             context.stroke(
                 line,
-                with: .color(Color(
-                    red: 0.62, green: 0.25, blue: 0.95)),
+                with: .color(HUDTheme.uiColor(
+                    "map.route", [0.62, 0.25, 0.95])),
                 style: StrokeStyle(lineWidth: 4.5, lineCap: .round,
                                    lineJoin: .round))
         }
@@ -1087,8 +1241,8 @@ struct CityFullMapView: View {
                 width: 26, height: 26)
             context.stroke(
                 Path(ellipseIn: ring),
-                with: .color(Color(
-                    red: 0.62, green: 0.25, blue: 0.95)),
+                with: .color(HUDTheme.uiColor(
+                    "map.route", [0.62, 0.25, 0.95])),
                 lineWidth: 3)
             var diamond = Path()
             diamond.move(to: CGPoint(x: point.x, y: point.y - 9))
@@ -1098,8 +1252,8 @@ struct CityFullMapView: View {
             diamond.closeSubpath()
             context.fill(
                 diamond,
-                with: .color(Color(
-                    red: 0.62, green: 0.25, blue: 0.95)))
+                with: .color(HUDTheme.uiColor(
+                    "map.route", [0.62, 0.25, 0.95])))
             context.stroke(diamond, with: .color(.white),
                            lineWidth: 1.5)
         }
@@ -1141,36 +1295,6 @@ struct CityFullMapView: View {
                        lineWidth: 1)
     }
 
-    private struct DistrictLabel {
-        let name: String
-        let at: SIMD2<Float>
-        let major: Bool
-    }
-
-    /// Label anchors inside each district's real bounds
-    /// (see CityMap.district(at:)).
-    private static let districtLabels: [DistrictLabel] = [
-        DistrictLabel(name: "Wynwood",
-                      at: SIMD2<Float>(-700, -900), major: true),
-        DistrictLabel(name: "Midtown Miami",
-                      at: SIMD2<Float>(-500, -560), major: false),
-        DistrictLabel(name: "Downtown Miami",
-                      at: SIMD2<Float>(-350, -80), major: true),
-        DistrictLabel(name: "Velvet Strip",
-                      at: SIMD2<Float>(0, -60), major: false),
-        DistrictLabel(name: "Bayfront Park",
-                      at: SIMD2<Float>(158, 160), major: false),
-        DistrictLabel(name: "Brickell",
-                      at: SIMD2<Float>(-250, 700), major: true),
-        DistrictLabel(name: "MacArthur Causeway",
-                      at: SIMD2<Float>(855, 60), major: false),
-        DistrictLabel(name: "Star & Watson Islands",
-                      at: SIMD2<Float>(830, -220), major: false),
-        DistrictLabel(name: "South Beach",
-                      at: SIMD2<Float>(1850, -500), major: true),
-        DistrictLabel(name: "Ocean Drive",
-                      at: SIMD2<Float>(2088, 350), major: false)
-    ]
 }
 
 // MARK: - HUD waypoint chip

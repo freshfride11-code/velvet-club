@@ -4107,7 +4107,9 @@ extension GameViewModel {
             let dx = playerPosition.x - waypoint.position.x
             let dz = playerPosition.z - waypoint.position.z
             let distance = sqrt(dx * dx + dz * dz)
-            if distance <= 12 {
+            let arrivalRadius = Float(VelvetPackStore.number(
+                "map.arrivalRadius", 12))
+            if distance <= arrivalRadius {
                 let name = waypoint.name
                 clearMapWaypoint()
                 showCityToast("Arrived: \(name)")
@@ -4122,7 +4124,9 @@ extension GameViewModel {
         let origin = mapRouteStartPoint()
         let moved = simd_distance(origin, mapRouteOrigin)
         let stale = elapsed - mapRouteRefreshedAt > 2
-        guard force || moved > 25 || stale else { return }
+        let refreshMetres = Float(VelvetPackStore.number(
+            "map.routeRefreshMetres", 25))
+        guard force || moved > refreshMetres || stale else { return }
         let target = SIMD2<Float>(
             waypoint.position.x, waypoint.position.z)
         let result = CityRouter.route(from: origin, to: target)

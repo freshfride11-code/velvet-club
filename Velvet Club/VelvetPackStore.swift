@@ -1080,6 +1080,97 @@ enum VelvetPackStore {
             }
         }
 
+        /// Server-driven full-screen map data. Places,
+        /// district labels, road segments and bounds live
+        /// in the pack so they can change without a build;
+        /// empty fields fall back to the bundled manifest.
+        /// Coordinates are world xz metres, north is -z.
+        struct MapPlaceDef: Decodable, Equatable {
+            var id: String = ""
+            var name: String = ""
+            /// Marker point [x, z] (door or building centre).
+            var pin: [Float] = []
+            /// Route end point [x, z] (door or counter).
+            var target: [Float] = []
+            /// Pin colour [r, g, b] in 0...1.
+            var color: [Float] = []
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = c.velvetValue(String.self, forKey: .id, default: "")
+                name = c.velvetValue(String.self, forKey: .name, default: "")
+                pin = c.velvetValue([Float].self, forKey: .pin, default: [])
+                target = c.velvetValue([Float].self, forKey: .target, default: [])
+                color = c.velvetValue([Float].self, forKey: .color, default: [])
+            }
+            enum CodingKeys: String, CodingKey {
+                case id, name, pin, target, color
+            }
+        }
+
+        struct MapLabelDef: Decodable, Equatable {
+            var name: String = ""
+            /// Anchor point [x, z].
+            var at: [Float] = []
+            /// Major labels show at full-city zoom.
+            var major: Bool = false
+            /// "district" or "water".
+            var style: String = "district"
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                name = c.velvetValue(String.self, forKey: .name, default: "")
+                at = c.velvetValue([Float].self, forKey: .at, default: [])
+                major = c.velvetValue(Bool.self, forKey: .major, default: false)
+                style = c.velvetValue(String.self, forKey: .style, default: "district")
+            }
+            enum CodingKeys: String, CodingKey {
+                case name, at, major, style
+            }
+        }
+
+        struct MapRoadSegmentDef: Decodable, Equatable {
+            var name: String = ""
+            /// "eastWest", "northSouth" or "polyline".
+            var kind: String = "polyline"
+            var halfWidth: Float = 6
+            /// Centreline points [[x, z], ...].
+            var points: [[Float]] = []
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                name = c.velvetValue(String.self, forKey: .name, default: "")
+                kind = c.velvetValue(String.self, forKey: .kind, default: "polyline")
+                halfWidth = c.velvetValue(Float.self, forKey: .halfWidth, default: 6)
+                points = c.velvetValue([[Float]].self, forKey: .points, default: [])
+            }
+            enum CodingKeys: String, CodingKey {
+                case name, kind, halfWidth, points
+            }
+        }
+
+        struct MapData: Decodable, Equatable {
+            /// [minX, maxX, minZ, maxZ]. Empty = bundled.
+            var bounds: [Float] = []
+            var places: [MapPlaceDef] = []
+            var districtLabels: [MapLabelDef] = []
+            var roadSegments: [MapRoadSegmentDef] = []
+            init() {}
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                bounds = c.velvetValue([Float].self, forKey: .bounds, default: [])
+                places = c.velvetValue([MapPlaceDef].self, forKey: .places, default: [])
+                    .filter { !$0.id.isEmpty && $0.pin.count >= 2 }
+                districtLabels = c.velvetValue([MapLabelDef].self, forKey: .districtLabels, default: [])
+                    .filter { !$0.name.isEmpty && $0.at.count >= 2 }
+                roadSegments = c.velvetValue([MapRoadSegmentDef].self, forKey: .roadSegments, default: [])
+                    .filter { $0.points.count >= 2 }
+            }
+            enum CodingKeys: String, CodingKey {
+                case bounds, places, districtLabels, roadSegments
+            }
+        }
+
         struct Catalog: Decodable, Equatable {
             var additions: [String] = []
             var buildings: [String] = []
@@ -1164,6 +1255,7 @@ enum VelvetPackStore {
         var sceneOps: [SceneOp] = []
         var uiOverrides: [String: UIOverride] = [:]
         var venueLayoutOverrides: [String: VenueLayoutOverride] = [:]
+        var mapData: MapData = MapData()
         /// All scene ops, section first then top level.
         var allSceneOps: [SceneOp] {
             (scene.enabled ? scene.ops : []) + sceneOps
@@ -1244,6 +1336,7 @@ enum VelvetPackStore {
             sceneOps = c.velvetValue([SceneOp].self, forKey: .sceneOps, default: [])
             uiOverrides = c.velvetValue([String: UIOverride].self, forKey: .uiOverrides, default: [:])
             venueLayoutOverrides = c.velvetValue([String: VenueLayoutOverride].self, forKey: .venueLayoutOverrides, default: [:])
+            mapData = c.velvetValue(MapData.self, forKey: .mapData, default: MapData())
         }
         enum CodingKeys: String, CodingKey {
             case id, name, version, schema, minBuild
@@ -1258,7 +1351,7 @@ enum VelvetPackStore {
             case shopItems, carDefs, venueDefs, districtDefs
             case outfitDefs, uiColors, dialogue, animations
             case sounds, rules, scene, sceneOps, uiOverrides
-            case venueLayoutOverrides
+            case venueLayoutOverrides, mapData
         }
     }
 
