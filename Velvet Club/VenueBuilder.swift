@@ -1069,7 +1069,7 @@ enum VenueBuilder {
         while x < origin.x + CityMap.chunkSize {
             if !isNearCrossStreet(x, margin: 10.5) {
                 if abs(Int(x)) % 22 < 11 {
-                    for zOff: Float in [3.4, 17.6, -101.2, 82.8, 151.0] {
+                    for zOff: Float in [3.4, 17.6] {
                         let world = SIMD3<Float>(x, 0, zOff)
                         guard contains(origin: origin, x: world.x, z: world.z)
                         else { continue }
@@ -1661,7 +1661,7 @@ enum VenueBuilder {
         // strip, clear of the last lots (x > 224).
         if VelvetPackStore.flag("ferris.enabled", true) {
             let fx = Float(VelvetPackStore.number(
-                "ferris.x", 242))
+                "ferris.x", 236))
             let fz = Float(VelvetPackStore.number(
                 "ferris.z", 44))
             if contains(origin: origin, x: fx, z: fz) {
@@ -2236,7 +2236,7 @@ enum VenueBuilder {
         bank: CityMeshBank
     ) {
         let signs: [(title: String, pos: SIMD3<Float>, yaw: Float, pink: Bool)] = [
-            ("VELVET CLUB", SIMD3<Float>(-3, 4.9, -9.6), 0, true),
+            ("VELVET CLUB", SIMD3<Float>(0, 5.2, -9.6), 0, true),
             ("THE RESIDENCE", SIMD3<Float>(-126.4, 5.2, 460.0), -Float.pi * 0.5, false),
             ("VELVET MALL", SIMD3<Float>(62, 5.2, -9.6), 0, false),
             ("ROYAL HOTEL", SIMD3<Float>(-34, 5.2, -9.6), 0, false),

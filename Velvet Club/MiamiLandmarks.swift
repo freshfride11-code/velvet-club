@@ -542,7 +542,7 @@ enum MiamiLandmarks {
             }
             if !inEW && z >= origin.z {
                 for side: Float in [-1, 1] {
-                    let tx: Float = brickellX + side * 11.2
+                    let tx: Float = brickellX + side * 9.8
                     if contains(origin: origin, x: tx, z: z) {
                         let lx: Float = tx - origin.x
                         let lz: Float = z - origin.z
