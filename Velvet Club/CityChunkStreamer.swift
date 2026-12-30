@@ -1151,7 +1151,7 @@ final class CityChunkStreamer {
                                     origin: SIMD3<Float>) {
         var x = origin.x + 8
         while x < origin.x + CityMap.chunkSize {
-            for zOff: Float in [-96, 92, 4.4] {
+            for zOff: Float in [-96, 92, 2.6] {
                 let world = SIMD3<Float>(x, 0, zOff)
                 guard contains(origin: origin, x: world.x, z: world.z)
                 else { continue }
@@ -1170,6 +1170,8 @@ final class CityChunkStreamer {
     private func addLamp(to holder: Entity,
                          origin: SIMD3<Float>,
                          world: SIMD3<Float>) {
+        guard !CityMap.isRoad(x: world.x, z: world.z),
+              !CityMap.isWater(x: world.x, z: world.z) else { return }
         let local = SIMD3<Float>(
             world.x - origin.x, 0, world.z - origin.z)
         let pole = bank.entity(
@@ -1411,7 +1413,9 @@ final class CityChunkStreamer {
         for post in CityMap.signposts {
             guard contains(origin: origin,
                            x: post.position.x,
-                           z: post.position.z) else { continue }
+                           z: post.position.z),
+                  !CityMap.isRoad(x: post.position.x,
+                                  z: post.position.z) else { continue }
             let local = SIMD3<Float>(
                 post.position.x - origin.x, 0,
                 post.position.z - origin.z)

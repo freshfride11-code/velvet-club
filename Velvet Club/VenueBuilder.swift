@@ -44,6 +44,7 @@ enum VenueBuilder {
             addDiningCourt(to: holder, origin: origin, bank: bank)
             addArena(to: holder, origin: origin, bank: bank)
             addClubForecourt(to: holder, origin: origin, bank: bank)
+            addStreetDetails(to: holder, origin: origin, bank: bank)
             addBeachfront(to: holder, origin: origin, bank: bank)
             if VelvetPackStore.flag(
                 "venue.signpostsEnabled", true) {
@@ -1446,6 +1447,32 @@ enum VenueBuilder {
                 yaw: 0,
                 replacing: [])
         }
+        // Neon marquee, entrance canopy, queue posts
+        // and rope tailoring the downloaded club front.
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(11, 0.28, 2.6)),
+            material: bank.neonPink,
+            at: SIMD3<Float>(-origin.x, 4.55, -8.2 - origin.z),
+            name: "clubMarqueeCanopy"))
+        for sx: Float in [-5.2, 5.2] {
+            holder.addChild(bank.entity(
+                mesh: bank.cylinder(height: 4.5, radius: 0.09),
+                material: bank.metal,
+                at: SIMD3<Float>(sx - origin.x, 2.25, -7.1 - origin.z),
+                name: "clubCanopyPost"))
+        }
+        for qx: Float in [-3.6, -1.2, 1.2, 3.6] {
+            holder.addChild(bank.entity(
+                mesh: bank.cylinder(height: 0.95, radius: 0.055),
+                material: bank.neonGold,
+                at: SIMD3<Float>(qx - origin.x, 0.48, -3.4 - origin.z),
+                name: "clubQueuePost"))
+        }
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(7.4, 0.07, 0.07)),
+            material: bank.neonPurple,
+            at: SIMD3<Float>(-origin.x, 0.88, -3.4 - origin.z),
+            name: "clubQueueRope"))
         if catalog.exists("prop-velvet-ropes") {
             for sx: Float in [-4.6, 4.6] {
                 upgradeWithUSDZ(
@@ -1632,24 +1659,14 @@ enum VenueBuilder {
 
         // Ferris wheel closing the east vista of the
         // strip, clear of the last lots (x > 224).
-        if VelvetPackStore.flag("ferris.enabled", true),
-           catalog.exists("landmark-ferris-wheel") {
+        if VelvetPackStore.flag("ferris.enabled", true) {
             let fx = Float(VelvetPackStore.number(
                 "ferris.x", 242))
             let fz = Float(VelvetPackStore.number(
                 "ferris.z", 44))
             if contains(origin: origin, x: fx, z: fz) {
-                let fit = Float(VelvetPackStore.number(
-                    "ferris.fitFootprint", 32))
-                upgradeWithUSDZ(
-                    named: "landmark-ferris-wheel",
-                    into: holder,
-                    at: SIMD3<Float>(
-                        fx - origin.x, 0, fz - origin.z),
-                    yaw: Float(VelvetPackStore.number(
-                        "ferris.yaw", -Double.pi / 2)),
-                    fitFootprint: SIMD2<Float>(fit, fit),
-                    replacing: [])
+                addFerrisWheel(to: holder, origin: origin,
+                               bank: bank, cx: fx, cz: fz)
             }
         }
 
@@ -1670,15 +1687,8 @@ enum VenueBuilder {
                         roadX + dx, b.maxZ - 0.8))
                 }
             }
-            var mx: Float = -228
-            while mx <= 228 {
-                if !isNearCrossStreet(mx, margin: 13) {
-                    coneSpots.append(SIMD2<Float>(
-                        mx, b.centreZ))
-                }
-                mx += Float(VelvetPackStore.number(
-                    "strip.coneMedianSpacing", 24))
-            }
+            // No median cones: nothing sits in the
+            // middle of the road.
             for spot in coneSpots {
                 guard contains(
                     origin: origin, x: spot.x, z: spot.y)
@@ -1950,6 +1960,276 @@ enum VenueBuilder {
                 "collision.coneRadius", 0.22)))
     }
 
+    /// Detailed rotating Bayfront wheel. Rotor and
+    /// cabin pivots are named for CityEnvironment,
+    /// which turns the rotor and counter-turns cabins
+    /// so they stay upright. Plane is YZ, axle X,
+    /// facing the strip from the east.
+    private static func addFerrisWheel(
+        to holder: Entity, origin: SIMD3<Float>,
+        bank: CityMeshBank, cx: Float, cz: Float
+    ) {
+        let hubY: Float = 17
+        let radius: Float = 15
+        let lx = cx - origin.x
+        let lz = cz - origin.z
+        // Plaza, entrance booth and queue rails.
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(12, 0.24, 36)),
+            material: bank.plazaStone,
+            at: SIMD3<Float>(lx, 0.12, lz), name: "ferrisPlaza"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(4.5, 3.0, 5)),
+            material: bank.facadeCool,
+            at: SIMD3<Float>(lx - 6.5, 1.5, lz), name: "ferrisBooth"))
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(4.9, 0.35, 5.4)),
+            material: bank.neonCyan,
+            at: SIMD3<Float>(lx - 6.5, 3.2, lz), name: "ferrisBoothRoof"))
+        // A-frame supports, two pairs either side.
+        for sx: Float in [-2.4, 2.4] {
+            for tilt: Float in [-0.46, 0.46] {
+                let leg = bank.entity(
+                    mesh: bank.cylinder(height: 19.5, radius: 0.34),
+                    material: bank.metal,
+                    at: SIMD3<Float>(lx + sx, 8.4, lz + tilt * 9.2),
+                    name: "ferrisSupport")
+                leg.orientation = simd_quatf(
+                    angle: tilt, axis: SIMD3<Float>(1, 0, 0))
+                holder.addChild(leg)
+            }
+        }
+        let axle = bank.entity(
+            mesh: bank.cylinder(height: 6.4, radius: 0.55),
+            material: bank.metal,
+            at: SIMD3<Float>(lx, hubY, lz), name: "ferrisAxle")
+        axle.orientation = simd_quatf(
+            angle: Float.pi / 2, axis: SIMD3<Float>(0, 0, 1))
+        holder.addChild(axle)
+        registerBox(holder: holder,
+                    worldCentre: SIMD2<Float>(cx, cz),
+                    width: 7, depth: 10)
+        // Rotor: twin rims, spokes, lights, cabins.
+        let rotor = Entity()
+        rotor.name = "ferrisWheelRotor"
+        rotor.position = SIMD3<Float>(lx, hubY, lz)
+        holder.addChild(rotor)
+        let cabinMats = [bank.neonPink, bank.neonCyan,
+                         bank.neonGold, bank.neonPurple]
+        let segments = 36
+        for i in 0..<segments {
+            let a = Float(i) / Float(segments) * Float.pi * 2
+            let py = cos(a) * radius
+            let pz = sin(a) * radius
+            for sx: Float in [-1.5, 1.5] {
+                let rim = bank.entity(
+                    mesh: bank.box(SIMD3<Float>(0.30, 0.30, 2.72)),
+                    material: bank.metal,
+                    at: SIMD3<Float>(sx, py, pz), name: "ferrisRim")
+                rim.orientation = simd_quatf(
+                    angle: a, axis: SIMD3<Float>(1, 0, 0))
+                rotor.addChild(rim)
+            }
+            let bulb = bank.entity(
+                mesh: bank.box(SIMD3<Float>(0.34, 0.34, 0.34)),
+                material: cabinMats[i % cabinMats.count],
+                at: SIMD3<Float>(-1.85, py, pz), name: "ferrisBulb")
+            rotor.addChild(bulb)
+            if i % 3 == 0 {
+                for sx: Float in [-1.5, 1.5] {
+                    let spoke = bank.entity(
+                        mesh: bank.cylinder(height: radius, radius: 0.10),
+                        material: bank.metal,
+                        at: SIMD3<Float>(sx, py * 0.5, pz * 0.5),
+                        name: "ferrisSpoke")
+                    spoke.orientation = simd_quatf(
+                        angle: a, axis: SIMD3<Float>(1, 0, 0))
+                    rotor.addChild(spoke)
+                }
+                let pivot = Entity()
+                pivot.name = "ferrisCabin"
+                pivot.position = SIMD3<Float>(0, py, pz)
+                rotor.addChild(pivot)
+                pivot.addChild(bank.entity(
+                    mesh: bank.cylinder(height: 1.1, radius: 0.09),
+                    material: bank.metal,
+                    at: SIMD3<Float>(0, -0.55, 0), name: "ferrisHanger"))
+                pivot.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(2.5, 2.1, 2.5)),
+                    material: cabinMats[(i / 3) % cabinMats.count],
+                    at: SIMD3<Float>(0, -2.15, 0), name: "ferrisCabinBody"))
+                pivot.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(2.56, 0.75, 2.56)),
+                    material: bank.windowGlow,
+                    at: SIMD3<Float>(0, -1.85, 0), name: "ferrisCabinGlass"))
+                pivot.addChild(bank.entity(
+                    mesh: bank.box(SIMD3<Float>(2.8, 0.24, 2.8)),
+                    material: bank.metal,
+                    at: SIMD3<Float>(0, -1.02, 0), name: "ferrisCabinRoof"))
+            }
+        }
+    }
+
+    /// Citywide street furniture audit fill: explicit
+    /// sidewalk slabs both sides of EW/NS roads,
+    /// traffic signals, street-name and speed signs
+    /// at intersections. Everything sits on sidewalk,
+    /// never road surface (isRoad guard on props).
+    private static func addStreetDetails(
+        to holder: Entity, origin: SIMD3<Float>,
+        bank: CityMeshBank
+    ) {
+        let chunkMinX = origin.x
+        let chunkMaxX = origin.x + CityMap.chunkSize
+        let chunkMinZ = origin.z
+        let chunkMaxZ = origin.z + CityMap.chunkSize
+        // Sidewalk slabs, EW roads.
+        for road in CityMap.eastWestRoads {
+            let x1 = max(chunkMinX, road.minX)
+            let x2 = min(chunkMaxX, road.maxX)
+            guard x2 - x1 > 1 else { continue }
+            for side: Float in [-1, 1] {
+                let wz = side < 0 ? road.minZ - 1.9 : road.maxZ + 1.9
+                guard wz >= chunkMinZ, wz < chunkMaxZ,
+                      !CityMap.isWater(x: (x1 + x2) / 2, z: wz),
+                      CityMap.bridgeHeight(x: (x1 + x2) / 2, z: wz) <= 0.01
+                else { continue }
+                for span in clearSpans(from: x1, to: x2,
+                                       margin: CityMap.northSouthHalfWidth + 0.4) {
+                    guard span.1 - span.0 > 1 else { continue }
+                    holder.addChild(bank.entity(
+                        mesh: bank.box(SIMD3<Float>(span.1 - span.0, 0.10, 3.6)),
+                        material: bank.sidewalk,
+                        at: SIMD3<Float>((span.0 + span.1) / 2 - origin.x,
+                                         0.055, wz - origin.z),
+                        name: "ewSidewalkSlab"))
+                    holder.addChild(bank.entity(
+                        mesh: bank.box(SIMD3<Float>(span.1 - span.0, 0.15, 0.26)),
+                        material: bank.curb,
+                        at: SIMD3<Float>((span.0 + span.1) / 2 - origin.x,
+                                         0.08, wz - side * 1.82 - origin.z),
+                        name: "ewCurb"))
+                }
+            }
+        }
+        // Sidewalk slabs, NS roads.
+        for road in CityMap.northSouthRoads {
+            let z1 = max(chunkMinZ, road.minZ)
+            let z2 = min(chunkMaxZ, road.maxZ)
+            guard z2 - z1 > 1 else { continue }
+            for side: Float in [-1, 1] {
+                let wx = road.x + side * (road.halfWidth + 1.9)
+                guard wx >= chunkMinX, wx < chunkMaxX,
+                      !CityMap.isWater(x: wx, z: (z1 + z2) / 2),
+                      CityMap.bridgeHeight(x: wx, z: (z1 + z2) / 2) <= 0.01
+                else { continue }
+                var spans: [(Float, Float)] = [(z1, z2)]
+                for ew in CityMap.eastWestRoads
+                where road.x >= ew.minX - 2 && road.x <= ew.maxX + 2 {
+                    var next: [(Float, Float)] = []
+                    for span in spans {
+                        if ew.maxZ + 0.4 <= span.0 || ew.minZ - 0.4 >= span.1 {
+                            next.append(span)
+                        } else {
+                            if ew.minZ - 0.4 > span.0 + 0.5 {
+                                next.append((span.0, ew.minZ - 0.4))
+                            }
+                            if ew.maxZ + 0.4 < span.1 - 0.5 {
+                                next.append((ew.maxZ + 0.4, span.1))
+                            }
+                        }
+                    }
+                    spans = next
+                }
+                for span in spans where span.1 - span.0 > 1 {
+                    holder.addChild(bank.entity(
+                        mesh: bank.box(SIMD3<Float>(3.6, 0.10, span.1 - span.0)),
+                        material: bank.sidewalk,
+                        at: SIMD3<Float>(wx - origin.x, 0.055,
+                                         (span.0 + span.1) / 2 - origin.z),
+                        name: "nsSidewalkSlab"))
+                }
+            }
+        }
+        // Intersections: signals on corners, street
+        // name blade, speed sign on sidewalk.
+        for ew in CityMap.eastWestRoads {
+            for ns in CityMap.northSouthRoads {
+                guard ns.x >= ew.minX, ns.x <= ew.maxX,
+                      ew.centreZ >= ns.minZ, ew.centreZ <= ns.maxZ,
+                      contains(origin: origin, x: ns.x, z: ew.centreZ),
+                      !CityMap.isWater(x: ns.x, z: ew.centreZ),
+                      CityMap.bridgeHeight(x: ns.x, z: ew.centreZ) <= 0.01
+                else { continue }
+                // Skip boulevard strip: signals already there.
+                guard abs(ew.centreZ - CityMap.boulevard.centreZ) > 20
+                else { continue }
+                let corners: [(Float, Float, Float)] = [
+                    (ns.x - ns.halfWidth - 1.6, ew.minZ - 1.6, 0),
+                    (ns.x + ns.halfWidth + 1.6, ew.maxZ + 1.6, Float.pi)
+                ]
+                for corner in corners
+                where !CityMap.isRoad(x: corner.0, z: corner.1) {
+                    addRealisticTrafficSignal(
+                        to: holder, origin: origin,
+                        world: SIMD3<Float>(corner.0, 0, corner.1),
+                        yaw: corner.2, isNorthSouth: true, bank: bank)
+                }
+                addPoleSign(to: holder, origin: origin, bank: bank,
+                            world: SIMD2<Float>(ns.x + ns.halfWidth + 2.0,
+                                                ew.minZ - 2.0),
+                            text: ns.name.uppercased(), speed: false)
+                addPoleSign(to: holder, origin: origin, bank: bank,
+                            world: SIMD2<Float>(ns.x - ns.halfWidth - 2.0,
+                                                ew.maxZ + 2.0),
+                            text: "30", speed: true)
+            }
+        }
+    }
+
+    private static func addPoleSign(
+        to holder: Entity, origin: SIMD3<Float>,
+        bank: CityMeshBank, world: SIMD2<Float>,
+        text: String, speed: Bool
+    ) {
+        guard contains(origin: origin, x: world.x, z: world.y),
+              !CityMap.isRoad(x: world.x, z: world.y),
+              !CityMap.isWater(x: world.x, z: world.y) else { return }
+        let local = SIMD3<Float>(world.x - origin.x, 0, world.y - origin.z)
+        holder.addChild(bank.entity(
+            mesh: bank.cylinder(height: 3.1, radius: 0.06),
+            material: bank.metal,
+            at: SIMD3<Float>(local.x, 1.55, local.z), name: "signPole"))
+        let boardW: Float = speed ? 0.85 : 2.6
+        let boardH: Float = speed ? 1.05 : 0.5
+        var boardMat = PhysicallyBasedMaterial()
+        boardMat.baseColor = .init(tint: speed
+            ? UIColor.white
+            : UIColor(red: 0.05, green: 0.35, blue: 0.22, alpha: 1))
+        boardMat.roughness = .init(floatLiteral: 0.5)
+        holder.addChild(bank.entity(
+            mesh: bank.box(SIMD3<Float>(boardW, boardH, 0.06)),
+            material: boardMat,
+            at: SIMD3<Float>(local.x, 2.95, local.z),
+            name: speed ? "speedSign" : "streetNameSign"))
+        let mesh = MeshResource.generateText(
+            speed ? "30" : text,
+            extrusionDepth: 0.02,
+            font: .systemFont(ofSize: speed ? 0.42 : 0.30, weight: .bold),
+            containerFrame: .zero, alignment: .center,
+            lineBreakMode: .byClipping)
+        var textMat = PhysicallyBasedMaterial()
+        textMat.baseColor = .init(tint: speed ? UIColor.black : UIColor.white)
+        let label = ModelEntity(mesh: mesh, materials: [textMat])
+        label.name = speed ? "speedSignText" : "streetNameText"
+        label.position = SIMD3<Float>(
+            local.x - mesh.bounds.center.x,
+            2.95 - mesh.bounds.center.y,
+            local.z + 0.05)
+        holder.addChild(label)
+        registerDisc(holder: holder, worldCentre: world, radius: 0.25)
+    }
+
     private static func addSignposts(
         to holder: Entity,
         origin: SIMD3<Float>,
@@ -2028,6 +2308,8 @@ enum VenueBuilder {
         world: SIMD3<Float>,
         bank: CityMeshBank
     ) {
+        guard !CityMap.isRoad(x: world.x, z: world.z),
+              !CityMap.isWater(x: world.x, z: world.z) else { return }
         let local = SIMD3<Float>(
             world.x - origin.x, 0, world.z - origin.z)
         let catalog = CityAssetCatalog.shared
@@ -2066,7 +2348,8 @@ enum VenueBuilder {
         world: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        guard contains(origin: origin, x: world.x, z: world.z) else { return }
+        guard contains(origin: origin, x: world.x, z: world.z),
+              !CityMap.isRoad(x: world.x, z: world.z) else { return }
         let localX = world.x - origin.x
         let localZ = world.z - origin.z
         let catalog = CityAssetCatalog.shared

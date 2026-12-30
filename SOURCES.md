@@ -12,3 +12,10 @@ the v2city- id prefix: downtown transit interchange,
 north Wynwood education campus, Watson Island coast guard,
 Biscayne gas station, bus shelters on Biscayne Blvd and
 Brickell Ave.
+
+Club and wheel (pack v76): Mint CC0 1.0
+movie-theater-building (no nightclub slug on Mint)
+tailored as Velvet Club, USDZ scaled x9. Mint
+ferris-wheel is one fused mesh, cabins not separable,
+so rotating wheel with counter-rotating cabins is
+built in code.

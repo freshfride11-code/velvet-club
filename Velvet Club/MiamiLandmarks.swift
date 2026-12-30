@@ -354,48 +354,37 @@ enum MiamiLandmarks {
         origin: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        // Right south of the Brickell Ave Miami River bridge (x = -140, z = 348)
-        let bx: Float = -140
+        // Cartoon overhead gantry removed at Allen's
+        // direction. Realistic pole signs on both
+        // sidewalks south of the Brickell Ave bridge.
         let bz: Float = 348
-        guard contains(origin: origin, x: bx, z: bz) else { return }
-        let lx: Float = bx - origin.x
-        let lz: Float = bz - origin.z
-
-        var steel = PhysicallyBasedMaterial()
-        steel.baseColor = .init(tint: UIColor(white: 0.78, alpha: 1))
-        steel.roughness = .init(floatLiteral: 0.30)
-        steel.metallic = .init(floatLiteral: 0.88)
-
         for side: Float in [-1, 1] {
-            let px: Float = lx + side * 8.6
+            let px: Float = -140 + side * 9.6
+            guard contains(origin: origin, x: px, z: bz),
+                  !CityMap.isRoad(x: px, z: bz) else { continue }
+            let lx = px - origin.x
+            let lz = bz - origin.z
             holder.addChild(bank.entity(
-                mesh: bank.box(SIMD3<Float>(0.65, 8.6, 0.65)),
-                material: steel,
-                at: SIMD3<Float>(px, 4.3, lz),
-                name: "brickellArchPost"))
-            let postCentreX: Float = bx + side * 8.6
-            registerBox(holder: holder, worldCentre: SIMD2<Float>(postCentreX, bz), width: 0.8, depth: 0.8)
+                mesh: bank.cylinder(height: 3.4, radius: 0.07),
+                material: bank.metal,
+                at: SIMD3<Float>(lx, 1.7, lz),
+                name: "brickellSignPole"))
+            holder.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(2.9, 0.62, 0.08)),
+                material: bank.railing,
+                at: SIMD3<Float>(lx, 3.15, lz),
+                name: "brickellStreetSign"))
+            holder.addChild(makeSignFace(
+                textureName: "miami-sign-brickell",
+                width: 2.85, height: 0.58,
+                at: SIMD3<Float>(lx, 3.15, lz + (side < 0 ? 0.06 : -0.06)),
+                yaw: side < 0 ? 0 : Float.pi,
+                emissive: 0.35,
+                name: "brickellStreetSignFace"))
+            registerBox(holder: holder,
+                        worldCentre: SIMD2<Float>(px, bz),
+                        width: 0.5, depth: 0.5)
         }
-        holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(18.0, 2.7, 0.32)),
-            material: steel,
-            at: SIMD3<Float>(lx, 7.8, lz),
-            name: "brickellArchBeam"))
-        // Readable facing North (-Z, oncoming from Downtown) and South (+Z)
-        holder.addChild(makeSignFace(
-            textureName: "miami-sign-brickell",
-            width: 7.4, height: 2.75,
-            at: SIMD3<Float>(lx, 7.8, lz - 0.20),
-            yaw: Float.pi,
-            emissive: 0.85,
-            name: "brickellGatewayNorth"))
-        holder.addChild(makeSignFace(
-            textureName: "miami-sign-brickell",
-            width: 7.4, height: 2.75,
-            at: SIMD3<Float>(lx, 7.8, lz + 0.20),
-            yaw: 0,
-            emissive: 0.85,
-            name: "brickellGatewaySouth"))
     }
 
     // MARK: - Bayfront Park Waterfront Amphitheater Stage

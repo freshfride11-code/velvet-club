@@ -167,6 +167,9 @@ final class CityEnvironmentController {
     private var lampHeadCache: [ModelEntity] = []
     private var trafficCache: [String: [ModelEntity]] = [:]
     private var ledAdCache: [ModelEntity] = []
+    private weak var ferrisRotor: Entity?
+    private var ferrisCabins: [Entity] = []
+    private var ferrisAngle: Float = 0
     private var ledAdTimer: Float = 0
     private var ledAdPhase: Int = 0
     private var lastVenueBucket = -1
@@ -264,6 +267,7 @@ final class CityEnvironmentController {
         updateStars()
         updateLights(venue: venue, playerPosition: playerPosition)
         cycleLedAds(dt: dt)
+        rotateFerrisWheel(dt: step)
         refreshVisuals(force: false)
         refreshVenueMaterials(force: false, dt: step)
         refreshImageBasedLighting(force: false)
@@ -553,6 +557,8 @@ final class CityEnvironmentController {
         lampHeadCache = []
         trafficCache = [:]
         ledAdCache = []
+        ferrisRotor = nil
+        ferrisCabins = []
         var seen = Set<ObjectIdentifier>()
 
         func collect(_ entity: Entity) -> [ModelEntity] {
@@ -576,6 +582,12 @@ final class CityEnvironmentController {
             if Self.matches(entity.name, "StreetLampHeads") {
                 lampHeadCache.append(contentsOf: collect(entity))
                 return
+            }
+            if entity.name == "ferrisWheelRotor" {
+                ferrisRotor = entity
+            }
+            if entity.name == "ferrisCabin" {
+                ferrisCabins.append(entity)
             }
             if entity.name.hasPrefix("ledAdScreen_") {
                 ledAdCache.append(contentsOf: collect(entity))
@@ -680,6 +692,24 @@ final class CityEnvironmentController {
 
     /// LED ad screens cycle bright colour washes every
     /// few seconds, offset per screen, like a video wall.
+    /// Genuinely rolling wheel: rotor turns about
+    /// its X axle, cabins counter-turn the same
+    /// angle so they hang upright all the way round.
+    private func rotateFerrisWheel(dt: Float) {
+        guard let rotor = ferrisRotor, rotor.parent != nil else { return }
+        let speed = Float(VelvetPackStore.number(
+            "ferris.rotationSpeed", 0.12))
+        ferrisAngle = (ferrisAngle + speed * dt)
+            .truncatingRemainder(dividingBy: Float.pi * 2)
+        rotor.orientation = simd_quatf(
+            angle: ferrisAngle, axis: SIMD3<Float>(1, 0, 0))
+        let counter = simd_quatf(
+            angle: -ferrisAngle, axis: SIMD3<Float>(1, 0, 0))
+        for cabin in ferrisCabins where cabin.parent != nil {
+            cabin.orientation = counter
+        }
+    }
+
     private func cycleLedAds(dt: Float) {
         guard !ledAdCache.isEmpty else { return }
         ledAdTimer += dt

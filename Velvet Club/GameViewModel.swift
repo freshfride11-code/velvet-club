@@ -5204,7 +5204,9 @@ extension GameViewModel {
         playerRig.root.orientation = simd_quatf(
             angle: playerYaw, axis: SIMD3<Float>(0, 1, 0))
         playerMarker?.isEnabled = false
-        playerRig.setAvatarVisible(true)
+        // Hidden while driving: seated rig head poked
+        // through low roofs (Cybertruck). Exit restores.
+        playerRig.setAvatarVisible(false)
         // Persist the parked spot as we go, cheap and
         // only while the car actually moves.
         if abs(playerCar.speed) > 0.2 {
