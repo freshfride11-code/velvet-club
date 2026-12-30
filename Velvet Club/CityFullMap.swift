@@ -461,31 +461,6 @@ enum CityRouter {
         // at the real crossing, not the nearest grid node.
         let gridNodeCount = graph.nodes.count
         for segment in curved {
-            for i in 0..<(segment.points.count - 1) {
-                straights.append((segment.points[i],
-                                  segment.points[i + 1], true))
-            }
-        }
-        func crossings(
-            of a: SIMD2<Float>, _ b: SIMD2<Float>
-        ) -> [(t: Float, point: SIMD2<Float>)] {
-            var hits: [(t: Float, point: SIMD2<Float>)] = []
-            let r = b - a
-            for other in straights {
-                let s = other.b - other.a
-                let denom = r.x * s.y - r.y * s.x
-                guard abs(denom) > 0.0001 else { continue }
-                let qp = other.a - a
-                let t = (qp.x * s.y - qp.y * s.x) / denom
-                let u = (qp.x * r.y - qp.y * r.x) / denom
-                guard t > 0.001, t < 0.999,
-                      u > 0.001, u < 0.999 else { continue }
-                hits.append((t, a + r * t))
-            }
-            return hits.sorted { $0.t < $1.t }
-        }
-
-        for segment in curved {
             var indices: [Int] = []
             var keptPoints: [SIMD2<Float>] = []
             for point in segment.points

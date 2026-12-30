@@ -145,6 +145,27 @@ enum VenueScene {
                         isMetallic: false)])
                 block.position = SIMD3<Float>(x, 0.45, z)
                 root.addChild(block)
+            case let .obb(cx, cz, halfW, halfD, yaw):
+                let block = box(
+                    size: SIMD3<Float>(halfW * 2, 0.9,
+                                       halfD * 2),
+                    at: SIMD3<Float>(cx, 0.45, cz),
+                    color: blockColor)
+                block.orientation = simd_quatf(
+                    angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+                root.addChild(block)
+            case let .capsule(ax, az, bx, bz, radius):
+                let length = hypot(bx - ax, bz - az)
+                let block = box(
+                    size: SIMD3<Float>(radius * 2, 0.9,
+                                       length + radius * 2),
+                    at: SIMD3<Float>((ax + bx) / 2, 0.45,
+                                     (az + bz) / 2),
+                    color: blockColor)
+                block.orientation = simd_quatf(
+                    angle: atan2(bx - ax, bz - az),
+                    axis: SIMD3<Float>(0, 1, 0))
+                root.addChild(block)
             }
         }
 
