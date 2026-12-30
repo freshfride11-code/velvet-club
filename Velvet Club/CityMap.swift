@@ -37,6 +37,10 @@ enum CityDistrict: String, Sendable, CaseIterable {
     case causeway
     case islands
     case southBeach
+    case edgewater
+    case designDistrict
+    case littleHaiti
+    case midBeach
 
     var displayName: String {
         switch self {
@@ -55,6 +59,10 @@ enum CityDistrict: String, Sendable, CaseIterable {
         case .causeway: return "MacArthur Causeway I-395"
         case .islands: return "Star & Watson Islands"
         case .southBeach: return "South Beach · Collins Ave"
+        case .edgewater: return "Edgewater"
+        case .designDistrict: return "Miami Design District"
+        case .littleHaiti: return "Little Haiti"
+        case .midBeach: return "Mid-Beach"
         }
     }
 }
@@ -196,6 +204,152 @@ struct CityRoadPolyline: Sendable {
         }
         return sqrt(bestSq)
     }
+
+    var totalLength: Float {
+        guard points.count >= 2 else { return 0 }
+        var sum: Float = 0
+        for i in 0..<(points.count - 1) {
+            sum += simd_distance(points[i], points[i + 1])
+        }
+        return sum
+    }
+
+    /// Arc-length sample: position and unit tangent at
+    /// distance `s` from the first point (clamped).
+    func sample(at s: Float)
+        -> (position: SIMD2<Float>, tangent: SIMD2<Float>) {
+        guard points.count >= 2 else {
+            return (points.first ?? SIMD2<Float>(0, 0),
+                    SIMD2<Float>(1, 0))
+        }
+        var remaining = max(0, s)
+        for i in 0..<(points.count - 1) {
+            let a = points[i]
+            let b = points[i + 1]
+            let segLen = simd_distance(a, b)
+            if remaining <= segLen || i == points.count - 2 {
+                let t = segLen > 0.0001
+                    ? min(1, remaining / segLen) : 0
+                let tangent = segLen > 0.0001
+                    ? (b - a) / segLen : SIMD2<Float>(1, 0)
+                return (a + (b - a) * t, tangent)
+            }
+            remaining -= segLen
+        }
+        return (points[points.count - 1], SIMD2<Float>(1, 0))
+    }
+
+    /// Arc length of the nearest centreline point.
+    func nearestArcLength(x: Float, z: Float) -> Float {
+        guard points.count >= 2 else { return 0 }
+        let q = SIMD2<Float>(x, z)
+        var bestSq: Float = .greatestFiniteMagnitude
+        var bestS: Float = 0
+        var walked: Float = 0
+        for i in 0..<(points.count - 1) {
+            let a = points[i]
+            let b = points[i + 1]
+            let ab = b - a
+            let lenSq = simd_length_squared(ab)
+            let t: Float = lenSq > 1e-5
+                ? max(0, min(1, simd_dot(q - a, ab) / lenSq))
+                : 0
+            let dSq = simd_distance_squared(q, a + ab * t)
+            if dSq < bestSq {
+                bestSq = dSq
+                bestS = walked + sqrt(lenSq) * t
+            }
+            walked += sqrt(lenSq)
+        }
+        return bestS
+    }
+}
+
+/// Polygon land/water (shorelines, river bends, canals).
+struct CityPolygon: Sendable {
+    let name: String
+    let kind: String
+    let points: [SIMD2<Float>]
+    let bounds: CityRect
+
+    init(name: String, kind: String, points: [SIMD2<Float>]) {
+        self.name = name
+        self.kind = kind
+        self.points = points
+        var minX: Float = .greatestFiniteMagnitude
+        var maxX: Float = -.greatestFiniteMagnitude
+        var minZ: Float = .greatestFiniteMagnitude
+        var maxZ: Float = -.greatestFiniteMagnitude
+        for p in points {
+            minX = min(minX, p.x); maxX = max(maxX, p.x)
+            minZ = min(minZ, p.y); maxZ = max(maxZ, p.y)
+        }
+        self.bounds = points.isEmpty
+            ? CityRect(minX: 0, maxX: 0, minZ: 0, maxZ: 0)
+            : CityRect(minX: minX, maxX: maxX,
+                       minZ: minZ, maxZ: maxZ)
+    }
+
+    func contains(x: Float, z: Float) -> Bool {
+        guard points.count >= 3,
+              bounds.contains(x: x, z: z) else { return false }
+        var inside = false
+        var j = points.count - 1
+        for i in points.indices {
+            let a = points[i]
+            let b = points[j]
+            if (a.y > z) != (b.y > z) {
+                let crossX = a.x + (z - a.y)
+                    / (b.y - a.y) * (b.x - a.x)
+                if x < crossX { inside.toggle() }
+            }
+            j = i
+        }
+        return inside
+    }
+
+    /// Nearest boundary point, for water push-out.
+    func nearestBoundary(x: Float, z: Float) -> SIMD2<Float> {
+        let q = SIMD2<Float>(x, z)
+        var best = points.first ?? q
+        var bestSq: Float = .greatestFiniteMagnitude
+        guard points.count >= 2 else { return best }
+        for i in points.indices {
+            let a = points[i]
+            let b = points[(i + 1) % points.count]
+            let ab = b - a
+            let lenSq = simd_length_squared(ab)
+            let t: Float = lenSq > 1e-5
+                ? max(0, min(1, simd_dot(q - a, ab) / lenSq))
+                : 0
+            let proj = a + ab * t
+            let dSq = simd_distance_squared(q, proj)
+            if dSq < bestSq { bestSq = dSq; best = proj }
+        }
+        return best
+    }
+}
+
+/// Capsule land (causeway/bridge deck along a segment).
+struct CityCapsule: Sendable {
+    let name: String
+    let kind: String
+    let a: SIMD2<Float>
+    let b: SIMD2<Float>
+    let halfWidth: Float
+
+    func distance(x: Float, z: Float) -> Float {
+        let q = SIMD2<Float>(x, z)
+        let ab = b - a
+        let lenSq = simd_length_squared(ab)
+        let t: Float = lenSq > 1e-5
+            ? max(0, min(1, simd_dot(q - a, ab) / lenSq)) : 0
+        return simd_distance(q, a + ab * t)
+    }
+
+    func contains(x: Float, z: Float) -> Bool {
+        distance(x: x, z: z) <= halfWidth
+    }
 }
 
 struct CityLot: Sendable {
@@ -205,6 +359,8 @@ struct CityLot: Sendable {
     let maxZ: Float
     let height: Float
     let style: CityLotStyle
+    var district: String = ""
+    var yaw: Float? = nil
 }
 
 enum CityLotStyle: Sendable {
@@ -393,16 +549,78 @@ enum CityMap {
         return CityLot(
             minX: l.minX, maxX: l.maxX,
             minZ: l.minZ, maxZ: l.maxZ,
-            height: l.height, style: style)
+            height: l.height, style: style,
+            district: l.district ?? "", yaw: l.yaw)
     }
 
     /// Walkable and drivable land (Mainland Downtown/Wynwood, Brickell,
     /// South Beach, Watson/Star/Venetian Islands, and every causeway
     /// and river bridge deck). Water edges outside these rectangles
     /// naturally bound movement without invisible walls on dry land.
-    static let landAreas: [WalkArea] = manifest.landAreas.map {
-        WalkArea(minX: $0.minX, maxX: $0.maxX, minZ: $0.minZ, maxZ: $0.maxZ)
-    }
+    static let waterPolygons: [CityPolygon] =
+        (manifest.waterPolygons ?? []).compactMap { spec in
+            let pts = spec.points.compactMap {
+                pair -> SIMD2<Float>? in
+                guard pair.count >= 2 else { return nil }
+                return SIMD2<Float>(pair[0], pair[1])
+            }
+            guard pts.count >= 3 else { return nil }
+            return CityPolygon(
+                name: spec.name ?? "Water",
+                kind: spec.kind ?? "water", points: pts)
+        }
+
+    static let landPolygons: [CityPolygon] =
+        (manifest.landPolygons ?? []).compactMap { spec in
+            let pts = spec.points.compactMap {
+                pair -> SIMD2<Float>? in
+                guard pair.count >= 2 else { return nil }
+                return SIMD2<Float>(pair[0], pair[1])
+            }
+            guard pts.count >= 3 else { return nil }
+            return CityPolygon(
+                name: spec.name ?? "Land",
+                kind: spec.kind ?? "mainland", points: pts)
+        }
+
+    static let capsuleAreas: [CityCapsule] =
+        (manifest.capsuleAreas ?? []).map { spec in
+            CityCapsule(
+                name: spec.name ?? "Deck",
+                kind: spec.kind ?? "bridge",
+                a: SIMD2<Float>(spec.ax, spec.az),
+                b: SIMD2<Float>(spec.bx, spec.bz),
+                halfWidth: max(2, spec.halfWidth))
+        }
+
+    static let districtZones:
+        [MiamiWorldManifest.DistrictZoneSpec] =
+        (manifest.districtZones ?? []).sorted {
+            ($0.priority ?? 0) > ($1.priority ?? 0)
+        }
+
+    static let landAreas: [WalkArea] = {
+        var areas = manifest.landAreas.map {
+            WalkArea(minX: $0.minX, maxX: $0.maxX,
+                     minZ: $0.minZ, maxZ: $0.maxZ)
+        }
+        for poly in landPolygons {
+            areas.append(WalkArea(
+                minX: poly.bounds.minX, maxX: poly.bounds.maxX,
+                minZ: poly.bounds.minZ, maxZ: poly.bounds.maxZ,
+                polygon: poly.points))
+        }
+        for cap in capsuleAreas {
+            areas.append(WalkArea(
+                minX: min(cap.a.x, cap.b.x) - cap.halfWidth,
+                maxX: max(cap.a.x, cap.b.x) + cap.halfWidth,
+                minZ: min(cap.a.y, cap.b.y) - cap.halfWidth,
+                maxZ: max(cap.a.y, cap.b.y) + cap.halfWidth,
+                capsuleA: cap.a, capsuleB: cap.b,
+                capsuleHalfWidth: cap.halfWidth))
+        }
+        return areas
+    }()
 
     static let walkAreas: [WalkArea] = landAreas
 
@@ -525,6 +743,9 @@ enum CityMap {
                 return true
             }
         }
+        for poly in landPolygons where poly.kind == "island" {
+            if poly.contains(x: x, z: z) { return true }
+        }
         return false
     }
 
@@ -536,6 +757,36 @@ enum CityMap {
                 && z >= area.minZ && z <= area.maxZ {
                 return true
             }
+        }
+        for cap in capsuleAreas
+        where cap.kind == "causeway" || cap.kind == "bridge" {
+            if cap.contains(x: x, z: z) { return true }
+        }
+        return false
+    }
+
+    /// Dry land: rect/polygon/capsule land, minus water
+    /// polygons, plus bridge decks over the cut. This is
+    /// the subtraction rule movement and routing share.
+    static func isLand(x: Float, z: Float) -> Bool {
+        if isBridge(x: x, z: z) { return true }
+        for poly in waterPolygons
+        where poly.contains(x: x, z: z) {
+            return false
+        }
+        for area in manifest.landAreas {
+            if x >= area.minX && x <= area.maxX
+                && z >= area.minZ && z <= area.maxZ {
+                return true
+            }
+        }
+        for poly in landPolygons
+        where poly.contains(x: x, z: z) {
+            return true
+        }
+        for cap in capsuleAreas
+        where cap.contains(x: x, z: z) {
+            return true
         }
         return false
     }
@@ -563,6 +814,16 @@ enum CityMap {
             BridgeSpan(minX: 252, maxX: 498, minZ: -470, maxZ: -438, alongX: true, apexHeight: 5.5),
             BridgeSpan(minX: 752, maxX: 948, minZ: -470, maxZ: -438, alongX: true, apexHeight: 5.5),
             BridgeSpan(minX: 1212, maxX: 1458, minZ: -470, maxZ: -438, alongX: true, apexHeight: 5.5),
+            // Julia Tuttle Causeway I-195 (z ~ -1760)
+            BridgeSpan(minX: 300, maxX: 1400, minZ: -1780, maxZ: -1738, alongX: true, apexHeight: 9.0),
+            // Little River bridges on the north avenues
+            BridgeSpan(minX: -1072, maxX: -1048, minZ: -1995, maxZ: -1905, alongX: false, apexHeight: 3.0),
+            BridgeSpan(minX: -832, maxX: -808, minZ: -1995, maxZ: -1905, alongX: false, apexHeight: 3.0),
+            BridgeSpan(minX: -572, maxX: -548, minZ: -1995, maxZ: -1905, alongX: false, apexHeight: 3.0),
+            BridgeSpan(minX: -312, maxX: -288, minZ: -1995, maxZ: -1905, alongX: false, apexHeight: 3.0),
+            BridgeSpan(minX: 140, maxX: 205, minZ: -1995, maxZ: -1905, alongX: false, apexHeight: 3.0),
+            // Biscayne-Brickell dogleg over the Miami River
+            BridgeSpan(minX: -130, maxX: 55, minZ: 255, maxZ: 345, alongX: false, apexHeight: 4.2),
             // Island connector bridges (Watson -> Venetian West, Star -> Venetian East)
             BridgeSpan(minX: 588, maxX: 612, minZ: -322, maxZ: -148, alongX: false, apexHeight: 4.0),
             BridgeSpan(minX: 1048, maxX: 1072, minZ: -322, maxZ: -178, alongX: false, apexHeight: 4.0)
@@ -627,8 +888,20 @@ enum CityMap {
 
     /// True if (x, z) is open water (not dry land, island, or bridge).
     static func isWater(x: Float, z: Float) -> Bool {
-        if isIsland(x: x, z: z) { return false }
+        if isIsland(x: x, z: z) || isBridge(x: x, z: z) {
+            return false
+        }
+        for poly in waterPolygons
+        where poly.contains(x: x, z: z) {
+            return true
+        }
         for water in waterRects where water.contains(x: x, z: z) {
+            // Land polygons carve dry shore out of the
+            // coarse water rects.
+            for land in landPolygons
+            where land.contains(x: x, z: z) {
+                return false
+            }
             return true
         }
         return false
@@ -672,6 +945,15 @@ enum CityMap {
     static func district(at position: SIMD3<Float>) -> CityDistrict {
         let x = position.x
         let z = position.z
+        // Data-driven zones (extension districts) win over
+        // the legacy core thresholds below.
+        for zone in districtZones
+        where x >= zone.minX && x <= zone.maxX
+            && z >= zone.minZ && z <= zone.maxZ {
+            if let hit = CityDistrict(rawValue: zone.id) {
+                return hit
+            }
+        }
         // East of Biscayne Bay: South Beach / Ocean Drive / Atlantic Beach
         if x >= 2100 { return .beachfront }
         if x >= 1980 { return .southRing }

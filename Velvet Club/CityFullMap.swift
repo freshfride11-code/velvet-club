@@ -250,7 +250,25 @@ enum CityMapDataSource {
                   major: true, isWater: false),
         LabelSpec(name: "Ocean Drive",
                   at: SIMD2<Float>(2088, 350),
-                  major: false, isWater: false)
+                  major: false, isWater: false),
+        LabelSpec(name: "Edgewater",
+                  at: SIMD2<Float>(40, -1560),
+                  major: true, isWater: false),
+        LabelSpec(name: "Design District",
+                  at: SIMD2<Float>(-430, -1560),
+                  major: true, isWater: false),
+        LabelSpec(name: "Little Haiti",
+                  at: SIMD2<Float>(-750, -2120),
+                  major: true, isWater: false),
+        LabelSpec(name: "Mid-Beach",
+                  at: SIMD2<Float>(1850, -1900),
+                  major: true, isWater: false),
+        LabelSpec(name: "Julia Tuttle Causeway",
+                  at: SIMD2<Float>(855, -1700),
+                  major: false, isWater: false),
+        LabelSpec(name: "Little River",
+                  at: SIMD2<Float>(-500, -1915),
+                  major: false, isWater: true)
     ]
 }
 
@@ -330,6 +348,42 @@ enum CityRouter {
             curved.append(segment)
         }
 
+        // Straight sub-segments of every road, for true
+        // segment-segment crossing nodes (polyline x grid
+        // and polyline x polyline split both segments).
+        var straights: [(a: SIMD2<Float>, b: SIMD2<Float>,
+                         curved: Bool)] = []
+        for segment in grid {
+            straights.append((segment.points[0],
+                              segment.points[1], false))
+        }
+        for segment in curved {
+            for i in 0..<(segment.points.count - 1) {
+                straights.append((segment.points[i],
+                                  segment.points[i + 1], true))
+            }
+        }
+        func crossings(
+            of a: SIMD2<Float>, _ b: SIMD2<Float>,
+            curvedOnly: Bool = false
+        ) -> [(t: Float, point: SIMD2<Float>)] {
+            var hits: [(t: Float, point: SIMD2<Float>)] = []
+            let r = b - a
+            for other in straights {
+                if curvedOnly && !other.curved { continue }
+                let s = other.b - other.a
+                let denom = r.x * s.y - r.y * s.x
+                guard abs(denom) > 0.0001 else { continue }
+                let qp = other.a - a
+                let t = (qp.x * s.y - qp.y * s.x) / denom
+                let u = (qp.x * r.y - qp.y * r.x) / denom
+                guard t > 0.001, t < 0.999,
+                      u > 0.001, u < 0.999 else { continue }
+                hits.append((t, a + r * t))
+            }
+            return hits.sorted { $0.t < $1.t }
+        }
+
         // Grid nodes: segment endpoints plus a node at
         // every crossing with a perpendicular segment.
         for segment in grid {
@@ -356,6 +410,10 @@ enum CityRouter {
                     let cross = SIMD2<Float>(crossX, crossZ)
                     alongs.append(simd_distance(a, cross))
                 }
+            }
+            for hit in crossings(of: a, b, curvedOnly: true) {
+                alongs.append(
+                    hit.t * simd_distance(a, b))
             }
             alongs.sort()
             let direction = b - a
@@ -394,12 +452,39 @@ enum CityRouter {
             }
         }
 
-        // Curved roads. Points outside the map bounds are
-        // dropped (the east polylines are stored in a wider
-        // OSM frame), and a sub-segment only joins the
-        // graph if it stays on land or a bridge deck, so a
-        // route never crosses the river or bay off a deck.
+        // Curved roads. A sub-segment only joins the graph
+        // if it stays on land or a bridge deck, so a route
+        // never crosses the river or bay off a deck.
+        // True segment intersections (polyline x grid and
+        // polyline x polyline) become nodes and split both
+        // segments, so diagonal endpoints mid-block connect
+        // at the real crossing, not the nearest grid node.
         let gridNodeCount = graph.nodes.count
+        for segment in curved {
+            for i in 0..<(segment.points.count - 1) {
+                straights.append((segment.points[i],
+                                  segment.points[i + 1], true))
+            }
+        }
+        func crossings(
+            of a: SIMD2<Float>, _ b: SIMD2<Float>
+        ) -> [(t: Float, point: SIMD2<Float>)] {
+            var hits: [(t: Float, point: SIMD2<Float>)] = []
+            let r = b - a
+            for other in straights {
+                let s = other.b - other.a
+                let denom = r.x * s.y - r.y * s.x
+                guard abs(denom) > 0.0001 else { continue }
+                let qp = other.a - a
+                let t = (qp.x * s.y - qp.y * s.x) / denom
+                let u = (qp.x * r.y - qp.y * r.x) / denom
+                guard t > 0.001, t < 0.999,
+                      u > 0.001, u < 0.999 else { continue }
+                hits.append((t, a + r * t))
+            }
+            return hits.sorted { $0.t < $1.t }
+        }
+
         for segment in curved {
             var indices: [Int] = []
             var keptPoints: [SIMD2<Float>] = []
@@ -413,23 +498,42 @@ enum CityRouter {
             for i in 0..<(indices.count - 1) {
                 let a = keptPoints[i]
                 let b = keptPoints[i + 1]
-                if segmentStaysOnLand(a, b) {
-                    addEdge(indices[i], indices[i + 1])
-                    let length = simd_distance(a, b)
+                guard segmentStaysOnLand(a, b) else { continue }
+                // Split at crossings; coincident crossing
+                // nodes link by the key pass below.
+                var chain: [(point: SIMD2<Float>,
+                             index: Int)] = [(a, indices[i])]
+                for hit in crossings(of: a, b) {
+                    if let last = chain.last,
+                       simd_distance(last.point, hit.point)
+                           < 1.0 {
+                        continue
+                    }
+                    chain.append((hit.point,
+                                  addNode(hit.point)))
+                }
+                chain.append((b, indices[i + 1]))
+                for j in 0..<(chain.count - 1) {
+                    addEdge(chain[j].index,
+                            chain[j + 1].index)
                     graph.routable.append(
                         CityRoadGraph.RoutableSegment(
-                            a: a, b: b,
+                            a: chain[j].point,
+                            b: chain[j + 1].point,
                             refs: [
                                 CityRoadGraph.RoadNodeRef(
-                                    along: 0, index: indices[i]),
+                                    along: 0,
+                                    index: chain[j].index),
                                 CityRoadGraph.RoadNodeRef(
-                                    along: length,
-                                    index: indices[i + 1])
+                                    along: simd_distance(
+                                        chain[j].point,
+                                        chain[j + 1].point),
+                                    index: chain[j + 1].index)
                             ]))
                 }
             }
-            // Tie each curved-road point into the grid so
-            // the curved roads connect to the avenues.
+            // Fallback tie for endpoints that cross nothing
+            // (causeway landings on a grid road end).
             for index in indices {
                 var bestIndex = -1
                 var bestDistance: Float = 90
@@ -446,6 +550,21 @@ enum CityRouter {
                 }
             }
         }
+        // Link coincident nodes (crossings created once per
+        // segment, grid nodes at the same crossing).
+        var byKey: [String: [Int]] = [:]
+        for (index, point) in graph.nodes.enumerated() {
+            let key = "\(Int((point.x * 10).rounded())):"
+                + "\(Int((point.y * 10).rounded()))"
+            byKey[key, default: []].append(index)
+        }
+        for group in byKey.values where group.count > 1 {
+            for a in group {
+                for b in group where b > a {
+                    addEdge(a, b)
+                }
+            }
+        }
         return graph
     }
 
@@ -453,15 +572,13 @@ enum CityRouter {
         _ a: SIMD2<Float>, _ b: SIMD2<Float>
     ) -> Bool {
         let length = simd_distance(a, b)
-        let steps = max(2, Int(length / 16))
+        let steps = max(2, Int(length / 8))
         for step in 0...steps {
             let t = Float(step) / Float(steps)
             let point = a + (b - a) * t
-            let onLand = CityMap.manifest.landAreas.contains {
-                point.x >= $0.minX && point.x <= $0.maxX
-                    && point.y >= $0.minZ && point.y <= $0.maxZ
+            if !CityMap.isLand(x: point.x, z: point.y) {
+                return false
             }
-            if !onLand { return false }
         }
         return true
     }
@@ -1069,6 +1186,28 @@ struct CityFullMapView: View {
         for water in CityMap.waterRects {
             context.fill(
                 rectPath(water),
+                with: .color(HUDTheme.uiColor(
+                    "map.water", [0.12, 0.50, 0.70])))
+        }
+        // Polygon land, then polygon water cuts back in.
+        for poly in CityMap.landPolygons {
+            var path = Path()
+            for (i, point) in poly.points.enumerated() {
+                if i == 0 { path.move(to: pt(point)) }
+                else { path.addLine(to: pt(point)) }
+            }
+            path.closeSubpath()
+            context.fill(path, with: .color(landColor))
+        }
+        for poly in CityMap.waterPolygons {
+            var path = Path()
+            for (i, point) in poly.points.enumerated() {
+                if i == 0 { path.move(to: pt(point)) }
+                else { path.addLine(to: pt(point)) }
+            }
+            path.closeSubpath()
+            context.fill(
+                path,
                 with: .color(HUDTheme.uiColor(
                     "map.water", [0.12, 0.50, 0.70])))
         }

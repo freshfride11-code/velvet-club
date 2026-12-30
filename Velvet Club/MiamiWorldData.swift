@@ -45,6 +45,7 @@ struct MiamiWorldManifest: Decodable, Sendable {
         let height: Float
         let style: String
         let district: String?
+        let yaw: Float?
     }
 
     struct SkylineTowerSpec: Decodable, Sendable {
@@ -83,6 +84,33 @@ struct MiamiWorldManifest: Decodable, Sendable {
         let title: String
     }
 
+    struct PolygonSpec: Decodable, Sendable {
+        let name: String?
+        let kind: String?
+        /// Ordered [x, z] ring points, game frame.
+        let points: [[Float]]
+    }
+
+    struct CapsuleSpec: Decodable, Sendable {
+        let name: String?
+        let kind: String?
+        let ax: Float
+        let az: Float
+        let bx: Float
+        let bz: Float
+        let halfWidth: Float
+    }
+
+    struct DistrictZoneSpec: Decodable, Sendable {
+        let id: String
+        let name: String
+        let minX: Float
+        let maxX: Float
+        let minZ: Float
+        let maxZ: Float
+        let priority: Int?
+    }
+
     struct RoadPolylineSpec: Decodable, Sendable {
         let name: String?
         let kind: String?
@@ -110,6 +138,12 @@ struct MiamiWorldManifest: Decodable, Sendable {
     let pins: [PinSpec]
     let venues: [VenueSpec]
     let signposts: [SignpostSpec]
+    // Stage 0 polygon/capsule/district data. Optional so
+    // older manifests still decode.
+    let waterPolygons: [PolygonSpec]?
+    let landPolygons: [PolygonSpec]?
+    let capsuleAreas: [CapsuleSpec]?
+    let districtZones: [DistrictZoneSpec]?
 }
 
 enum MiamiWorldLoader {
@@ -139,7 +173,7 @@ enum MiamiWorldLoader {
             source: "fallback-miami",
             originLat: 25.7745,
             originLon: -80.1875,
-            bounds: .init(minX: -1200, maxX: 2400, minZ: -1300, maxZ: 1300, chunkSize: 160),
+            bounds: .init(minX: -1200, maxX: 2400, minZ: -2420, maxZ: 1300, chunkSize: 160),
             eastWestRoads: [
                 .init(minX: -1140, maxX: 2100, minZ: 4.2, maxZ: 16.8,
                       name: "Biscayne Blvd / MacArthur I-395", kind: "boulevard"),
@@ -153,14 +187,16 @@ enum MiamiWorldLoader {
             ],
             roadPolylines: [],
             waterRects: [
-                .init(minX: 250, maxX: 1460, minZ: -1300, maxZ: 1300, name: "Biscayne Bay", kind: "bay"),
+                .init(minX: 250, maxX: 1460, minZ: -2420, maxZ: 1300, name: "Biscayne Bay", kind: "bay"),
                 .init(minX: -1200, maxX: 260, minZ: 264, maxZ: 336, name: "Miami River", kind: "river"),
-                .init(minX: 2255, maxX: 2400, minZ: -1300, maxZ: 1300, name: "Atlantic Ocean", kind: "ocean")
+                .init(minX: 2255, maxX: 2400, minZ: -2420, maxZ: 1300, name: "Atlantic Ocean", kind: "ocean")
             ],
             landAreas: [
                 .init(minX: -1196, maxX: 250, minZ: -1296, maxZ: 264, name: "Downtown", kind: "mainland"),
                 .init(minX: -1196, maxX: 250, minZ: 336, maxZ: 1296, name: "Brickell", kind: "mainland"),
-                .init(minX: 1460, maxX: 2254, minZ: -1296, maxZ: 920, name: "South Beach", kind: "island"),
+                .init(minX: 1460, maxX: 2254, minZ: -2420, maxZ: 920, name: "Miami Beach", kind: "island"),
+                .init(minX: -1196, maxX: 180, minZ: -2420, maxZ: -1296, name: "North Mainland", kind: "mainland"),
+                .init(minX: 240, maxX: 1470, minZ: -1779, maxZ: -1735, name: "Julia Tuttle Causeway", kind: "causeway"),
                 .init(minX: 240, maxX: 1470, minZ: -2.5, maxZ: 23.5, name: "MacArthur Causeway", kind: "causeway"),
                 .init(minX: 240, maxX: 1470, minZ: -469, maxZ: -439, name: "Venetian Causeway", kind: "causeway")
             ],
@@ -175,7 +211,7 @@ enum MiamiWorldLoader {
                 .init(minX: 2096, maxX: 2106, minZ: -1140, maxZ: 880, name: "Ocean Drive Walk", kind: "promenade")
             ],
             lots: [
-                .init(minX: -16, maxX: 10, minZ: -28, maxZ: -10, height: 18, style: "club", district: "boulevard")
+                .init(minX: -16, maxX: 10, minZ: -28, maxZ: -10, height: 18, style: "club", district: "boulevard", yaw: nil)
             ],
             skylineTowers: [],
             pins: [
@@ -184,7 +220,25 @@ enum MiamiWorldLoader {
                 .init(id: "beach", name: "South Beach", x: 2120, z: -120, kind: "beach")
             ],
             venues: [],
-            signposts: []
+            signposts: [],
+            waterPolygons: [],
+            landPolygons: [],
+            capsuleAreas: [],
+            districtZones: [
+                .init(id: "midBeach", name: "Mid-Beach",
+                      minX: 1460, maxX: 2400,
+                      minZ: -2420, maxZ: -1296, priority: 40),
+                .init(id: "littleHaiti", name: "Little Haiti",
+                      minX: -1200, maxX: -350,
+                      minZ: -2420, maxZ: -1800, priority: 40),
+                .init(id: "designDistrict",
+                      name: "Miami Design District",
+                      minX: -700, maxX: -150,
+                      minZ: -1800, maxZ: -1296, priority: 40),
+                .init(id: "edgewater", name: "Edgewater",
+                      minX: -150, maxX: 260,
+                      minZ: -1800, maxZ: -1100, priority: 40)
+            ]
         )
     }
 }

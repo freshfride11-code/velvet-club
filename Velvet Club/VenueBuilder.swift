@@ -27,6 +27,11 @@ enum VenueBuilder {
         // districtDefs street density/light, read once
         // per chunk build by the helpers below.
         addGround(to: holder, origin: origin, bank: bank, detailed: full)
+        // Diagonal/curved roads (Biscayne-Brickell S-curve,
+        // Coral Way, causeways) render as ribbons above the
+        // grid decks.
+        addCurvedRoads(to: holder, origin: origin,
+                       bank: bank, detailed: full)
         addLots(to: holder, origin: origin, bank: bank, full: full)
         addStripDressing(to: holder, origin: origin,
                          bank: bank, full: full)
@@ -820,7 +825,8 @@ enum VenueBuilder {
 
         let catalog = CityAssetCatalog.shared
         if !catalog.buildings.isEmpty || !catalog.shops.isEmpty {
-            let yaw: Float = (lot.minZ + lot.maxZ) * 0.5 < 0 ? 0 : Float.pi
+            let yaw: Float = lot.yaw
+                ?? ((lot.minZ + lot.maxZ) * 0.5 < 0 ? 0 : Float.pi)
             let safeFootprint = SIMD2<Float>(max(8, width - 1.2), max(8, depth - 1.2))
             let worldCX = (lot.minX + lot.maxX) * 0.5
             let worldCZ = (lot.minZ + lot.maxZ) * 0.5

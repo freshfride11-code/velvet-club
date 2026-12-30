@@ -55,7 +55,13 @@ final class RealMiamiStreetLayer {
     }
 
     func update(playerPosition: SIMD3<Float>, venue: Venue) {
-        let shouldRun = venue == .street && attached && Google3DTilesConfig.isHybridActive
+        // Road polylines are game-frame since Stage 0, so
+        // this real-GPS deck would double-draw them. Off
+        // unless a pack re-enables it after a hybrid rework.
+        let shouldRun = venue == .street && attached
+            && Google3DTilesConfig.isHybridActive
+            && VelvetPackStore.flag(
+                "hybrid.polylineDeck", false)
         root.isEnabled = shouldRun
         guard shouldRun else { return }
 

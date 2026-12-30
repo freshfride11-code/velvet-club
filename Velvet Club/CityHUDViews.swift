@@ -280,6 +280,55 @@ struct CityMinimapView: View {
             fillWorldRect(road.rect, context: context, size: size,
                           color: HUDTheme.uiColor("map.roadNorthSouth", [0.40, 0.40, 0.43]))
         }
+        // Polygon shoreline/river and diagonal roads.
+        for poly in CityMap.landPolygons {
+            var path = Path()
+            for (i, point) in poly.points.enumerated() {
+                let screen = mapPoint(
+                    SIMD3<Float>(point.x, 0, point.y),
+                    size: size)
+                if i == 0 { path.move(to: screen) }
+                else { path.addLine(to: screen) }
+            }
+            path.closeSubpath()
+            context.fill(
+                path,
+                with: .color(HUDTheme.uiColor(
+                    "map.land", [0.18, 0.21, 0.19])))
+        }
+        for poly in CityMap.waterPolygons {
+            var path = Path()
+            for (i, point) in poly.points.enumerated() {
+                let screen = mapPoint(
+                    SIMD3<Float>(point.x, 0, point.y),
+                    size: size)
+                if i == 0 { path.move(to: screen) }
+                else { path.addLine(to: screen) }
+            }
+            path.closeSubpath()
+            context.fill(
+                path,
+                with: .color(HUDTheme.uiColor(
+                    "map.canal", [0.12, 0.56, 0.72])))
+        }
+        for poly in CityMap.roadPolylines {
+            var line = Path()
+            for (i, point) in poly.points.enumerated() {
+                let screen = mapPoint(
+                    SIMD3<Float>(point.x, 0, point.y),
+                    size: size)
+                if i == 0 { line.move(to: screen) }
+                else { line.addLine(to: screen) }
+            }
+            context.stroke(
+                line,
+                with: .color(HUDTheme.uiColor(
+                    "map.roadNorthSouth",
+                    [0.40, 0.40, 0.43])),
+                style: StrokeStyle(
+                    lineWidth: 2, lineCap: .round,
+                    lineJoin: .round))
+        }
         for lot in CityMap.lots {
             fillWorldRect(
                 CityRect(minX: lot.minX, maxX: lot.maxX,

@@ -906,7 +906,18 @@ enum ServerSceneDSL {
         let centre = position + offset
         let owner = colliderOwnerPrefix
             + (op.id.isEmpty ? "op" : op.id)
-        if collider.type == "box" {
+        if collider.type == "obb" {
+            let width = collider.width
+                ?? (op.size?.first ?? 1)
+            let depth = collider.depth
+                ?? (op.size?.count ?? 0 > 2
+                    ? op.size![2] : width)
+            CityColliderRegistry.register(owner: owner,
+                .obb(cx: centre.x, cz: centre.z,
+                     halfW: width * 0.5,
+                     halfD: depth * 0.5,
+                     yaw: (op.yawDeg ?? 0) * .pi / 180))
+        } else if collider.type == "box" {
             let width = collider.width
                 ?? (op.size?.first ?? 1)
             let depth = collider.depth

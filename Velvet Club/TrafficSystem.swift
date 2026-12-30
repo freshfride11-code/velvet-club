@@ -52,6 +52,7 @@ final class TrafficSystem {
 
     private var cars: [Car] = []
     private var crossCars: [CrossCar] = []
+    private var polyCars: [PolyCar] = []
     private var parkedColliders: [Collider] = []
     // Staged streaming state. Cars load one file at a
     // time after the street is already playable: first
@@ -87,10 +88,10 @@ final class TrafficSystem {
         }
     }
     // Boulevard traffic runs across Mainland Biscayne Blvd, MacArthur Causeway I-395, and South Beach 5th St.
-    private var minX: Float { Float(VelvetPackStore.number("traffic.minX", -1120)) }
-    private var maxX: Float { Float(VelvetPackStore.number("traffic.maxX", 2080)) }
-    private var minZ: Float { Float(VelvetPackStore.number("traffic.minZ", -1140)) }
-    private var maxZ: Float { Float(VelvetPackStore.number("traffic.maxZ", 1140)) }
+    private var minX: Float { Float(VelvetPackStore.number("traffic.minX", Double(CityMap.minX + 80))) }
+    private var maxX: Float { Float(VelvetPackStore.number("traffic.maxX", Double(CityMap.maxX - 320))) }
+    private var minZ: Float { Float(VelvetPackStore.number("traffic.minZ", Double(CityMap.minZ + 160))) }
+    private var maxZ: Float { Float(VelvetPackStore.number("traffic.maxZ", Double(CityMap.maxZ - 160))) }
     // Right-hand north-south lanes on Brickell Ave (x = -140) and Biscayne Waterfront Ave (x = 60).
     // Heading north (-z) rides east side (+2.6); heading south (+z) rides west side (-2.6).
     static var northboundLaneX: Float { Float(VelvetPackStore.number("traffic.northboundLaneX", -137.4)) }
@@ -115,6 +116,7 @@ final class TrafficSystem {
         }
         cars = []
         crossCars = []
+        polyCars = []
         parkedColliders = []
         nextMovingIndex = 0
         nextParkedIndex = 0
@@ -332,6 +334,9 @@ final class TrafficSystem {
             if crossCars.isEmpty {
                 spawnCrossTraffic()
             }
+            if polyCars.isEmpty {
+                spawnPolyTraffic()
+            }
             try? await Task.sleep(
                 nanoseconds: staggerMs * 1_000_000)
         }
@@ -541,6 +546,12 @@ final class TrafficSystem {
                 maxX: car.x + halfWidth,
                 minZ: car.z - car.length / 2 - bumperPad,
                 maxZ: car.z + car.length / 2 + bumperPad)
+        } + polyCars.map { car in
+            Collider.obb(
+                cx: car.x, cz: car.z,
+                halfW: halfWidth,
+                halfD: car.length / 2 + bumperPad,
+                yaw: car.yaw)
         } + parkedColliders
     }
 
@@ -582,6 +593,18 @@ final class TrafficSystem {
                     + (dz >= 0 ? halfLength : -halfLength)
             }
         }
+        for car in polyCars {
+            let pushed = Collider.obb(
+                cx: car.x, cz: car.z,
+                halfW: Float(VelvetPackStore.number("traffic.halfWidth", 0.98)) + Float(VelvetPackStore.number("traffic.collisionPadding", 0.38)),
+                halfD: car.length / 2 + Float(VelvetPackStore.number("traffic.collisionPadding", 0.38)),
+                yaw: car.yaw)
+                .pushOut(
+                    SIMD2<Float>(result.x, result.z),
+                    radius: 0.34)
+            result.x = pushed.x
+            result.z = pushed.y
+        }
         result.y = position.y
         return result
     }
@@ -602,6 +625,7 @@ final class TrafficSystem {
                 cameraYaw: Float = 0) {
         root.isEnabled = venue == .street
             && (!cars.isEmpty || !crossCars.isEmpty
+                || !polyCars.isEmpty
                 || !parkedColliders.isEmpty)
         guard venue == .street, !cars.isEmpty else { return }
         let night = 1 - daylight
@@ -805,6 +829,184 @@ final class TrafficSystem {
                            npcPositions: npcPositions,
                            trafficGreen: trafficGreen,
                            audio: audio, cameraYaw: cameraYaw)
+        updatePolyTraffic(dt: dt,
+                          playerPosition: playerPosition,
+                          playerCarPosition: playerCarPosition,
+                          npcPositions: npcPositions)
+    }
+
+    // MARK: - Polyline (diagonal) traffic
+
+    /// Arc-length follower on a manifest road polyline:
+    /// state is polyline + s + direction, lane offset is
+    /// right-hand, heading/pitch come from the tangent and
+    /// bridge gradient. Same braking rules as cross
+    /// traffic, in heading space.
+    private struct PolyCar {
+        var entity: Entity
+        var wheels: [AssetLoader.WheelRig] = []
+        var wheelSpin: Float = 0
+        var polyIndex: Int
+        var s: Float
+        var direction: Float
+        var speed: Float
+        var cruise: Float
+        var length: Float
+        var x: Float = 0
+        var z: Float = 0
+        var yaw: Float = 0
+    }
+
+    private func spawnPolyTraffic() {
+        let generation = loadGeneration
+        let polys = CityMap.roadPolylines
+        guard !polys.isEmpty,
+              VelvetPackStore.flag(
+                "traffic.polylineEnabled", true)
+        else { return }
+        let cap = max(0, Int(VelvetPackStore.number(
+            "traffic.polylineMaxCars", 10)))
+        Task { @MainActor in
+            let kinds = ["luxury-sedan", "supercar",
+                         "luxury-suv", "taxi",
+                         "convertible-luxury"]
+                .filter { !VelvetPackStore.isBannedCar($0) }
+            guard !kinds.isEmpty else { return }
+            var made = 0
+            for (index, poly) in polys.enumerated() {
+                for direction: Float in [1, -1] {
+                    guard made < cap,
+                          generation == self.loadGeneration
+                    else { return }
+                    let kind = kinds[
+                        made % kinds.count]
+                    guard let model =
+                        await AssetLoader.loadCarInstance(
+                            named: "traffic-\(kind)"),
+                          generation == self.loadGeneration
+                    else { continue }
+                    RenderPolish.preserveCarPaint(
+                        model, kind: kind, seed: made * 13)
+                    let holder = Entity()
+                    holder.name = "polyTraffic_\(made)"
+                    holder.addChild(model)
+                    let wheels = AssetLoader
+                        .collectWheelRigs(in: holder)
+                    let total = poly.totalLength
+                    let startS = total
+                        * (0.18 + 0.22 * Float(made % 4))
+                    var car = PolyCar(
+                        entity: holder, wheels: wheels,
+                        polyIndex: index, s: startS,
+                        direction: direction, speed: 7.5,
+                        cruise: 7.5
+                            + Float(made % 3) * 0.8,
+                        length: 4.8)
+                    self.placePolyCar(&car)
+                    self.root.addChild(holder)
+                    self.polyCars.append(car)
+                    made += 1
+                }
+            }
+        }
+    }
+
+    private func placePolyCar(_ car: inout PolyCar) {
+        let poly = CityMap.roadPolylines[car.polyIndex]
+        let sample = poly.sample(at: car.s)
+        let forward = sample.tangent * car.direction
+        // Right-hand lane: right of forward in xz.
+        let right = SIMD2<Float>(-forward.y, forward.x)
+        let lane = min(2.6, poly.halfWidth - 1.2)
+        let pos = sample.position + right * lane
+        car.x = pos.x
+        car.z = pos.y
+        car.yaw = atan2(forward.x, forward.y)
+        let y = CityMap.bridgeHeight(x: car.x, z: car.z)
+        car.entity.position = SIMD3<Float>(
+            car.x, y > 0.01 ? y + 0.05 : 0, car.z)
+        let pitch = CityMap.bridgePitch(
+            x: car.x, z: car.z,
+            forwardX: forward.x, forwardZ: forward.y)
+        // Car model forward is +x at yaw 0 (boulevard
+        // eastbound); convert heading to that frame.
+        let modelYaw = atan2(-forward.y, forward.x)
+        let qYaw = simd_quatf(
+            angle: modelYaw, axis: SIMD3<Float>(0, 1, 0))
+        let qPitch = simd_quatf(
+            angle: pitch, axis: SIMD3<Float>(0, 0, 1))
+        car.entity.orientation = qYaw * qPitch
+    }
+
+    private func updatePolyTraffic(
+        dt: Float, playerPosition: SIMD3<Float>,
+        playerCarPosition: SIMD3<Float>?,
+        npcPositions: [SIMD3<Float>]
+    ) {
+        guard !polyCars.isEmpty else { return }
+        var obstacles: [SIMD2<Float>] = [
+            SIMD2<Float>(playerPosition.x, playerPosition.z)
+        ]
+        if let pc = playerCarPosition {
+            obstacles.append(SIMD2<Float>(pc.x, pc.z))
+        }
+        for npc in npcPositions {
+            obstacles.append(SIMD2<Float>(npc.x, npc.z))
+        }
+        for index in polyCars.indices {
+            var car = polyCars[index]
+            let poly = CityMap.roadPolylines[car.polyIndex]
+            let sample = poly.sample(at: car.s)
+            let forward = sample.tangent * car.direction
+            var target = car.cruise
+            // Brake for people/player car ahead in lane.
+            for obstacle in obstacles {
+                let rel = obstacle
+                    - SIMD2<Float>(car.x, car.z)
+                let ahead = simd_dot(rel, forward)
+                    - car.length / 2
+                let lateral = abs(
+                    simd_dot(rel,
+                             SIMD2<Float>(-forward.y,
+                                          forward.x)))
+                if ahead > -0.8, ahead < 13, lateral < 1.9 {
+                    target = min(target,
+                                 max(0, ahead * 0.45))
+                    if ahead < 2.2 { target = 0 }
+                }
+            }
+            // Follow same-polyline, same-direction cars.
+            for other in polyCars
+            where other.polyIndex == car.polyIndex
+                && other.direction == car.direction
+                && other.s != car.s {
+                var gap = (other.s - car.s) * car.direction
+                if gap < 0 { gap += poly.totalLength }
+                if gap > 0, gap < 16 {
+                    target = min(
+                        target,
+                        max(0, (gap - 7) * 0.6))
+                }
+            }
+            let rate: Float = target < car.speed ? 11.0 : 2.6
+            car.speed += max(-rate * dt,
+                             min(rate * dt,
+                                 target - car.speed))
+            car.speed = max(0, car.speed)
+            car.s += car.direction * car.speed * dt
+            let total = poly.totalLength
+            if car.s > total { car.s -= total }
+            if car.s < 0 { car.s += total }
+            placePolyCar(&car)
+            car.wheelSpin -= car.speed / 0.35 * dt
+            if !car.wheelSpin.isFinite { car.wheelSpin = 0 }
+            let roll = car.wheelSpin
+                * VelvetPackStore.config.car.wheelRollSign
+            for wheel in car.wheels {
+                wheel.apply(rollAngle: roll, steerAngle: 0)
+            }
+            polyCars[index] = car
+        }
     }
 
     private struct CrossCar {

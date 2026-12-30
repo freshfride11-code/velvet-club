@@ -698,12 +698,23 @@ final class CityChunkStreamer {
             // Unbroken Caribbean-blue Biscayne Bay & Atlantic Ocean horizon
             // plane sitting safely below chunk ground (y = 0) and Gerstner
             // water (y = -0.05) so distant horizons never show empty sky void.
+            // Sea horizon sized from world bounds plus a
+            // margin, so extension waves never outgrow it.
+            let seaWidth = max(
+                CityMap.width + 3600,
+                Float(VelvetPackStore.number(
+                    "stream.seaWidth", 7200)))
+            let seaDepth = max(
+                CityMap.depth + 3000,
+                Float(VelvetPackStore.number(
+                    "stream.seaDepth", 5600)))
             let seaHorizon = bank.entity(
                 mesh: bank.plane(
-                    width: max(7200, Float(VelvetPackStore.number("stream.seaWidth", 7200))),
-                    depth: max(5600, Float(VelvetPackStore.number("stream.seaDepth", 5600)))),
+                    width: seaWidth, depth: seaDepth),
                 material: bank.water,
-                at: SIMD3<Float>(600, -0.45, 0),
+                at: SIMD3<Float>(
+                    (CityMap.minX + CityMap.maxX) * 0.5, -0.45,
+                    (CityMap.minZ + CityMap.maxZ) * 0.5),
                 name: "atlanticHorizonWater")
             baseHolder.addChild(seaHorizon)
             root.addChild(baseHolder)

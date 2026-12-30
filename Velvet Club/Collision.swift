@@ -23,6 +23,41 @@ import simd
 enum Collider {
     case box(minX: Float, maxX: Float, minZ: Float, maxZ: Float)
     case circle(x: Float, z: Float, radius: Float)
+    /// Oriented box for diagonal buildings/props/cars.
+    /// Yaw rotates local +z (depth) toward world +x.
+    case obb(cx: Float, cz: Float, halfW: Float,
+             halfD: Float, yaw: Float)
+    /// Capsule for diagonal walls/rails/causeway edges.
+    case capsule(ax: Float, az: Float, bx: Float,
+                 bz: Float, radius: Float)
+
+    var centre: SIMD2<Float> {
+        switch self {
+        case let .box(minX, maxX, minZ, maxZ):
+            return SIMD2<Float>((minX + maxX) * 0.5,
+                                (minZ + maxZ) * 0.5)
+        case let .circle(x, z, _):
+            return SIMD2<Float>(x, z)
+        case let .obb(cx, cz, _, _, _):
+            return SIMD2<Float>(cx, cz)
+        case let .capsule(ax, az, bx, bz, _):
+            return SIMD2<Float>((ax + bx) * 0.5,
+                                (az + bz) * 0.5)
+        }
+    }
+
+    var reach: Float {
+        switch self {
+        case let .box(minX, maxX, minZ, maxZ):
+            return max(maxX - minX, maxZ - minZ) * 0.5
+        case let .circle(_, _, r):
+            return r
+        case let .obb(_, _, halfW, halfD, _):
+            return hypot(halfW, halfD)
+        case let .capsule(ax, az, bx, bz, r):
+            return hypot(bx - ax, bz - az) * 0.5 + r
+        }
+    }
 
     /// True when a body circle at point overlaps this
     /// obstacle. Used for steering probes and seat
@@ -40,7 +75,56 @@ enum Collider {
             let dz = point.y - z
             let sum = r + radius
             return dx * dx + dz * dz < sum * sum
+        case let .obb(cx, cz, halfW, halfD, yaw):
+            let local = Self.toLocal(
+                point, cx: cx, cz: cz, yaw: yaw)
+            let qx = min(max(local.x, -halfW), halfW)
+            let qz = min(max(local.y, -halfD), halfD)
+            let dx = local.x - qx
+            let dz = local.y - qz
+            return dx * dx + dz * dz < radius * radius
+        case let .capsule(ax, az, bx, bz, r):
+            let near = Self.nearestOnSegment(
+                point, a: SIMD2<Float>(ax, az),
+                b: SIMD2<Float>(bx, bz))
+            let sum = r + radius
+            return simd_distance_squared(point, near)
+                < sum * sum
         }
+    }
+
+    static func toLocal(_ point: SIMD2<Float>, cx: Float,
+                        cz: Float, yaw: Float)
+        -> SIMD2<Float> {
+        let dx = point.x - cx
+        let dz = point.y - cz
+        let c = cos(yaw)
+        let s = sin(yaw)
+        // Local axes: +x = (c, -s), +z = (s, c) in world xz.
+        return SIMD2<Float>(dx * c - dz * s,
+                            dx * s + dz * c)
+    }
+
+    static func toWorld(_ local: SIMD2<Float>, cx: Float,
+                        cz: Float, yaw: Float)
+        -> SIMD2<Float> {
+        let c = cos(yaw)
+        let s = sin(yaw)
+        return SIMD2<Float>(
+            cx + local.x * c + local.y * s,
+            cz - local.x * s + local.y * c)
+    }
+
+    static func nearestOnSegment(_ point: SIMD2<Float>,
+                                 a: SIMD2<Float>,
+                                 b: SIMD2<Float>)
+        -> SIMD2<Float> {
+        let ab = b - a
+        let lenSq = simd_length_squared(ab)
+        let t: Float = lenSq > 1e-6
+            ? max(0, min(1, simd_dot(point - a, ab) / lenSq))
+            : 0
+        return a + ab * t
     }
 
     /// Pushes a body circle out of this obstacle along
@@ -82,6 +166,22 @@ enum Collider {
             let dist = sqrt(distSq)
             return SIMD2<Float>(x + dx / dist * sum,
                                 z + dz / dist * sum)
+        case let .obb(cx, cz, halfW, halfD, yaw):
+            let local = Self.toLocal(
+                point, cx: cx, cz: cz, yaw: yaw)
+            let pushed = Collider.box(
+                minX: -halfW, maxX: halfW,
+                minZ: -halfD, maxZ: halfD)
+                .pushOut(local, radius: radius)
+            return Self.toWorld(
+                pushed, cx: cx, cz: cz, yaw: yaw)
+        case let .capsule(ax, az, bx, bz, r):
+            let near = Self.nearestOnSegment(
+                point, a: SIMD2<Float>(ax, az),
+                b: SIMD2<Float>(bx, bz))
+            return Collider.circle(
+                x: near.x, z: near.y, radius: r)
+                .pushOut(point, radius: radius)
         }
     }
 
@@ -118,17 +218,86 @@ struct WalkArea {
     let maxX: Float
     let minZ: Float
     let maxZ: Float
+    /// Polygon ring when set (bounds above are its bbox).
+    var polygon: [SIMD2<Float>] = []
+    /// Capsule centreline when capsuleHalfWidth > 0.
+    var capsuleA: SIMD2<Float> = SIMD2<Float>(0, 0)
+    var capsuleB: SIMD2<Float> = SIMD2<Float>(0, 0)
+    var capsuleHalfWidth: Float = 0
+
+    var isPolygon: Bool { polygon.count >= 3 }
+    var isCapsule: Bool { capsuleHalfWidth > 0 }
 
     func clamped(_ point: SIMD2<Float>,
                  radius: Float) -> SIMD2<Float> {
-        SIMD2<Float>(
+        if isCapsule {
+            let near = Collider.nearestOnSegment(
+                point, a: capsuleA, b: capsuleB)
+            let allowed = max(0, capsuleHalfWidth - radius)
+            let offset = point - near
+            let dist = simd_length(offset)
+            if dist <= allowed { return point }
+            if dist < 0.0001 { return near }
+            return near + offset / dist * allowed
+        }
+        if isPolygon {
+            if contains(point, radius: radius) {
+                return point
+            }
+            // Nearest boundary point pulled inward by
+            // radius toward the polygon centroid.
+            var best = point
+            var bestSq: Float = .greatestFiniteMagnitude
+            for i in polygon.indices {
+                let near = Collider.nearestOnSegment(
+                    point, a: polygon[i],
+                    b: polygon[(i + 1) % polygon.count])
+                let dSq = simd_distance_squared(point, near)
+                if dSq < bestSq { bestSq = dSq; best = near }
+            }
+            var centroid = SIMD2<Float>(0, 0)
+            for p in polygon { centroid += p }
+            centroid /= Float(polygon.count)
+            let inward = centroid - best
+            let len = simd_length(inward)
+            if len > 0.0001 {
+                best += inward / len * radius
+            }
+            return best
+        }
+        return SIMD2<Float>(
             min(max(point.x, minX + radius), maxX - radius),
             min(max(point.y, minZ + radius), maxZ - radius))
     }
 
     func contains(_ point: SIMD2<Float>,
                   radius: Float) -> Bool {
-        point.x >= minX + radius && point.x <= maxX - radius
+        if isCapsule {
+            let near = Collider.nearestOnSegment(
+                point, a: capsuleA, b: capsuleB)
+            return simd_distance(point, near)
+                <= capsuleHalfWidth - radius
+        }
+        if isPolygon {
+            guard point.x >= minX && point.x <= maxX
+                    && point.y >= minZ && point.y <= maxZ
+            else { return false }
+            var inside = false
+            var j = polygon.count - 1
+            for i in polygon.indices {
+                let a = polygon[i]
+                let b = polygon[j]
+                if (a.y > point.y) != (b.y > point.y) {
+                    let crossX = a.x + (point.y - a.y)
+                        / (b.y - a.y) * (b.x - a.x)
+                    if point.x < crossX { inside.toggle() }
+                }
+                j = i
+            }
+            return inside
+        }
+        return point.x >= minX + radius
+            && point.x <= maxX - radius
             && point.y >= minZ + radius
             && point.y <= maxZ - radius
     }
@@ -242,6 +411,10 @@ enum Collision {
         if !areas.contains(where: { $0.contains(point, radius: radius) }) {
             return true
         }
+        if areas.count > 1,
+           CityMap.isWater(x: point.x, z: point.y) {
+            return true
+        }
         for collider in colliders
         where collider.blocks(point, radius: radius) {
             return true
@@ -309,6 +482,24 @@ enum Collision {
                                      radius: Float,
                                      areas: [WalkArea])
         -> SIMD2<Float> {
+        // Water polygons subtract from land: a canal or
+        // river bend cutting a land rect stays unwalkable
+        // except on a bridge capsule (isWater is false
+        // there). Push out through the nearest bank.
+        if areas.count > 1,
+           CityMap.isWater(x: point.x, z: point.y) {
+            for poly in CityMap.waterPolygons
+            where poly.contains(x: point.x, z: point.y) {
+                let bank = poly.nearestBoundary(
+                    x: point.x, z: point.y)
+                let out = bank - point
+                let len = simd_length(out)
+                if len > 0.0001 {
+                    return bank + out / len * (radius + 0.05)
+                }
+                return bank
+            }
+        }
         if areas.contains(where: {
             $0.contains(point, radius: radius)
         }) {
@@ -397,14 +588,7 @@ enum CityColliderRegistry {
         var removed = 0
         for owner in Array(byOwner.keys) {
             let kept = (byOwner[owner] ?? []).filter { collider in
-                let centre: SIMD2<Float>
-                switch collider {
-                case let .box(minX, maxX, minZ, maxZ):
-                    centre = SIMD2<Float>((minX + maxX) * 0.5,
-                                          (minZ + maxZ) * 0.5)
-                case let .circle(x, z, _):
-                    centre = SIMD2<Float>(x, z)
-                }
+                let centre = collider.centre
                 let drop = simd_distance(
                     centre, SIMD2<Float>(point.x, point.z)) <= radius
                 if drop { removed += 1 }
@@ -435,30 +619,12 @@ enum CityColliderRegistry {
         var result: [Collider] = []
         for colliders in snapshot.values {
             for collider in colliders {
-                let centre: SIMD2<Float>
-                switch collider {
-                case let .box(minX, maxX, minZ, maxZ):
-                    centre = SIMD2<Float>(
-                        (minX + maxX) * 0.5,
-                        (minZ + maxZ) * 0.5)
-                    // Big building boxes count when the
-                    // point is near any edge, not just
-                    // near the centre.
-                    let reach = radius
-                        + max(maxX - minX, maxZ - minZ) * 0.5
-                    if simd_distance(
-                        centre,
-                        SIMD2<Float>(point.x, point.z))
-                        <= reach {
-                        result.append(collider)
-                    }
-                    continue
-                case let .circle(x, z, _):
-                    centre = SIMD2<Float>(x, z)
-                }
+                // Big footprints count when the point is
+                // near any edge, not just near the centre.
                 if simd_distance(
-                    centre, SIMD2<Float>(point.x, point.z))
-                    <= radius {
+                    collider.centre,
+                    SIMD2<Float>(point.x, point.z))
+                    <= radius + collider.reach {
                     result.append(collider)
                 }
             }
