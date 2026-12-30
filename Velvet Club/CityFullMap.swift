@@ -527,13 +527,13 @@ enum CityRouter {
         }
         // Link coincident nodes (crossings created once per
         // segment, grid nodes at the same crossing).
-        var byKey: [String: [Int]] = [:]
+        var coincidentByKey: [String: [Int]] = [:]
         for (index, point) in graph.nodes.enumerated() {
             let key = "\(Int((point.x * 10).rounded())):"
                 + "\(Int((point.y * 10).rounded()))"
-            byKey[key, default: []].append(index)
+            coincidentByKey[key, default: []].append(index)
         }
-        for group in byKey.values where group.count > 1 {
+        for group in coincidentByKey.values where group.count > 1 {
             for a in group {
                 for b in group where b > a {
                     addEdge(a, b)
