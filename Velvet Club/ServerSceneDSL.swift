@@ -84,7 +84,21 @@ enum ServerSceneDSL {
         // stacked signs). Keep indoor venues, sky, audio, and car textures
         // active, and only run street sceneOps from packs built for Miami v2.
         if venue == "street", !VelvetPackStore.isMiamiV2Pack {
-            return []
+            // Ops authored for the Miami v2 world carry the
+            // v2city- id prefix and run even while legacy
+            // packs stay quarantined. Legacy diorama ops
+            // never carry that prefix, so they stay blocked.
+            let cap = max(0, Int(VelvetPackStore.number(
+                "scene.maxOps", 600)))
+            return Array(VelvetPackStore.config.sceneOps
+                .filter { op in
+                    op.enabled
+                        && op.id.hasPrefix("v2city-")
+                        && (op.venue == nil
+                            || op.venue == "street"
+                            || op.venue == "all")
+                }
+                .prefix(cap))
         }
         let cap = max(0, Int(VelvetPackStore.number(
             "scene.maxOps", 600)))
