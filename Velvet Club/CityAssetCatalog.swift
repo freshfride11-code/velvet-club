@@ -184,8 +184,10 @@ final class CityAssetCatalog {
         parkTrees = sorted.filter { $0.hasPrefix("park-tree-") || $0 == "city-tree-street" }
         // Full-crown palms first: slender royal palms
         // read as bare poles at street level.
+        // Tall sparse royal palm excluded: avenue slots
+        // get full-crown tropical palms scaled tall.
         let fullPalms = ["plant-palm-tree", "plant-date-palm",
-                         "beach67-coconut-palm", "city-palm-tall"]
+                         "beach67-coconut-palm"]
             .filter { found.contains($0) }
         parkPalms = fullPalms.isEmpty
             ? sorted.filter { $0.hasPrefix("park-palm-") }

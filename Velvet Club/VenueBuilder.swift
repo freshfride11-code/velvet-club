@@ -2072,26 +2072,32 @@ enum VenueBuilder {
         let catalog = CityAssetCatalog.shared
         let seed = Int(world.x * 19) ^ Int(world.z * 37)
         let palmAsset = catalog.pick(from: catalog.parkPalms, seed: seed)
-            ?? (catalog.exists("city-palm-tall") ? "city-palm-tall" : "city-palm")
+            ?? "plant-palm-tree"
+        // Avenue palms stand tall: full-crown asset
+        // scaled uniformly to 12.6-15.4m, never native
+        // small size. Pack number tunes base height.
+        let palmTarget = Float(VelvetPackStore.number(
+            "venue.palmTargetHeight", 14))
+            * (0.90 + Float(abs(seed) % 5) * 0.05)
         if catalog.exists(palmAsset) {
             upgradeWithUSDZ(
                 named: palmAsset,
                 into: holder,
                 at: SIMD3<Float>(localX, 0, localZ),
                 yaw: Float(abs(Int(world.x * 7 + world.z * 3)) % 6),
-                heightBoost: 0.92 + Float(abs(seed) % 5) * 0.07,
+                targetHeight: palmTarget,
                 replacing: [])
             return
         }
         let trunk = bank.entity(
-            mesh: bank.cylinder(height: 4.4, radius: 0.16),
+            mesh: bank.cylinder(height: palmTarget, radius: 0.22),
             material: bank.bark,
-            at: SIMD3<Float>(localX, 2.2, localZ),
+            at: SIMD3<Float>(localX, palmTarget / 2, localZ),
             name: "palmTrunk")
         let crown = bank.entity(
-            mesh: bank.cylinder(height: 0.35, radius: 1.35),
+            mesh: bank.cylinder(height: 0.5, radius: 2.6),
             material: bank.foliage,
-            at: SIMD3<Float>(localX, 4.45, localZ),
+            at: SIMD3<Float>(localX, palmTarget, localZ),
             name: "palmCrown")
         holder.addChild(trunk)
         holder.addChild(crown)
@@ -2326,11 +2332,10 @@ enum VenueBuilder {
                                     at: SIMD3<Float>(lx, 5.15, lz),
                                     name: "StreetLampHeads"))
                             } else if slot % 2 == 0 {
-                                // Sidewalk bench or palm planter aligned neatly to curb
+                                // Sidewalk bench aligned neatly to curb.
+                                // No small planter palms on avenues.
                                 let propYaw = roadYaw + (side > 0 ? -Float.pi * 0.5 : Float.pi * 0.5)
-                                let propName = (slot % 4 == 0 && catalog.exists("prop-bench-modern"))
-                                    ? "prop-bench-modern"
-                                    : (catalog.exists("prop-planter-palm") ? "prop-planter-palm" : "prop-bench-modern")
+                                let propName = "prop-bench-modern"
                                 if catalog.exists(propName) {
                                     upgradeWithUSDZ(
                                         named: propName,
@@ -3216,6 +3221,7 @@ enum VenueBuilder {
         yaw: Float = 0,
         fitFootprint: SIMD2<Float>? = nil,
         heightBoost: Float = 1.0,
+        targetHeight: Float? = nil,
         replacing fallbacks: [Entity]
     ) {
         guard CityAssetCatalog.shared.exists(assetName) else {
@@ -3249,6 +3255,15 @@ enum VenueBuilder {
                     if b.min.y.isFinite && abs(b.min.y) > 0.02 {
                         placed.y -= b.min.y * sY
                     }
+                }
+            } else if let targetHeight {
+                let b = clone.visualBounds(relativeTo: nil)
+                let nativeHeight = b.max.y - b.min.y
+                if nativeHeight.isFinite && nativeHeight > 0.05 {
+                    let uniform = targetHeight / nativeHeight
+                    clone.scale = clone.scale
+                        * SIMD3<Float>(uniform, uniform, uniform)
+                    placed.y -= b.min.y * uniform
                 }
             } else if heightBoost != 1.0 {
                 let b = clone.visualBounds(relativeTo: nil)

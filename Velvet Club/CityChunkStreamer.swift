@@ -1161,8 +1161,9 @@ final class CityChunkStreamer {
                 / max(Self.districtPropDensity, 0.05))
         }
         if origin.z > 20 && origin.z < 100 {
-            addTree(to: holder, origin: origin,
-                    world: SIMD3<Float>(origin.x + 18, 0, origin.z + 22))
+            VenueBuilder.addPalm(to: holder, origin: origin,
+                    world: SIMD3<Float>(origin.x + 18, 0, origin.z + 22),
+                    bank: bank)
         }
     }
 
@@ -1188,32 +1189,6 @@ final class CityChunkStreamer {
             into: holder,
             at: local,
             replacing: [pole, head])
-    }
-
-    private func addTree(to holder: Entity,
-                         origin: SIMD3<Float>,
-                         world: SIMD3<Float>) {
-        guard contains(origin: origin, x: world.x, z: world.z) else { return }
-        let localX = world.x - origin.x
-        let localZ = world.z - origin.z
-        let trunk = bank.entity(
-            mesh: bank.cylinder(height: 2.4, radius: 0.16),
-            material: bank.bark,
-            at: SIMD3<Float>(localX, 1.2, localZ),
-            name: "treeTrunk")
-        let crown = bank.entity(
-            mesh: bank.cylinder(height: 2.2, radius: 1.15),
-            material: bank.foliage,
-            at: SIMD3<Float>(localX, 3.1, localZ),
-            name: "treeCrown")
-        holder.addChild(trunk)
-        holder.addChild(crown)
-        upgradeWithUSDZ(
-            named: "city-palm",
-            into: holder,
-            at: SIMD3<Float>(localX, 0, localZ),
-            yaw: Float(abs(Int(world.x * 7 + world.z * 3)) % 6),
-            replacing: [trunk, crown])
     }
 
     private func addVenuesIfPresent(to holder: Entity,
@@ -1320,9 +1295,10 @@ final class CityChunkStreamer {
             SIMD2<Float>(-12, -12), SIMD2<Float>(12, -12),
             SIMD2<Float>(-12, 12), SIMD2<Float>(12, 12)
         ] {
-            addTree(to: holder, origin: origin,
+            VenueBuilder.addPalm(to: holder, origin: origin,
                     world: SIMD3<Float>(centre.x + offset.x, 0,
-                                        centre.z + offset.y))
+                                        centre.z + offset.y),
+                    bank: bank)
             addLamp(to: holder, origin: origin,
                     world: SIMD3<Float>(centre.x + offset.x * 0.6, 0,
                                         centre.z + offset.y * 0.6))
