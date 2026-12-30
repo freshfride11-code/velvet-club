@@ -190,7 +190,7 @@ enum CityMapDataSource {
         for poly in CityMap.roadPolylines {
             segments.append(SegmentSpec(
                 name: poly.name,
-                kind: "polyline",
+                kind: poly.kind,
                 halfWidth: poly.halfWidth,
                 points: poly.points))
         }
@@ -268,7 +268,40 @@ enum CityMapDataSource {
                   major: false, isWater: false),
         LabelSpec(name: "Little River",
                   at: SIMD2<Float>(-500, -1915),
-                  major: false, isWater: true)
+                  major: false, isWater: true),
+        LabelSpec(name: "Little Havana",
+                  at: SIMD2<Float>(-1900, 420),
+                  major: true, isWater: false),
+        LabelSpec(name: "Marlins Park",
+                  at: SIMD2<Float>(-1720, -160),
+                  major: false, isWater: false),
+        LabelSpec(name: "Coral Gables",
+                  at: SIMD2<Float>(-2150, 980),
+                  major: true, isWater: false),
+        LabelSpec(name: "The Roads",
+                  at: SIMD2<Float>(-700, 920),
+                  major: false, isWater: false),
+        LabelSpec(name: "Miami Intl Airport",
+                  at: SIMD2<Float>(-3050, -760),
+                  major: true, isWater: false),
+        LabelSpec(name: "Overtown",
+                  at: SIMD2<Float>(-880, -240),
+                  major: false, isWater: false),
+        LabelSpec(name: "Civic Center",
+                  at: SIMD2<Float>(-1320, -300),
+                  major: false, isWater: false),
+        LabelSpec(name: "Allapattah",
+                  at: SIMD2<Float>(-1900, -1250),
+                  major: true, isWater: false),
+        LabelSpec(name: "Flagami",
+                  at: SIMD2<Float>(-3050, 700),
+                  major: true, isWater: false),
+        LabelSpec(name: "Miami River",
+                  at: SIMD2<Float>(-2100, 90),
+                  major: false, isWater: true),
+        LabelSpec(name: "SR-836 Dolphin Expy",
+                  at: SIMD2<Float>(-1700, -680),
+                  major: false, isWater: false)
     ]
 }
 
@@ -336,7 +369,7 @@ enum CityRouter {
         // Everything else is a curved polyline road.
         var grid: [CityMapDataSource.SegmentSpec] = []
         var curved: [CityMapDataSource.SegmentSpec] = []
-        for segment in segments {
+        for segment in segments where segment.kind != "runway" {
             if segment.points.count == 2 {
                 let a = segment.points[0]
                 let b = segment.points[1]

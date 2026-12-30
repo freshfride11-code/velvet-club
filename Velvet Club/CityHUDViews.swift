@@ -250,6 +250,22 @@ struct CityMinimapView: View {
             fillWorldRect(water, context: context, size: size,
                           color: HUDTheme.uiColor("map.canal", [0.12, 0.56, 0.72]))
         }
+        // Polygon shoreline/river and diagonal roads.
+        for poly in CityMap.landPolygons {
+            var path = Path()
+            for (i, point) in poly.points.enumerated() {
+                let screen = mapPoint(
+                    SIMD3<Float>(point.x, 0, point.y),
+                    size: size)
+                if i == 0 { path.move(to: screen) }
+                else { path.addLine(to: screen) }
+            }
+            path.closeSubpath()
+            context.fill(
+                path,
+                with: .color(HUDTheme.uiColor(
+                    "map.land", [0.18, 0.21, 0.19])))
+        }
         // Re-fill islands and causeways above water so Biscayne Bay islands & I-395 stand out clearly
         for area in CityMap.manifest.landAreas
         where area.kind == "island" || area.kind == "causeway" || area.kind == "bridge" {
@@ -280,22 +296,7 @@ struct CityMinimapView: View {
             fillWorldRect(road.rect, context: context, size: size,
                           color: HUDTheme.uiColor("map.roadNorthSouth", [0.40, 0.40, 0.43]))
         }
-        // Polygon shoreline/river and diagonal roads.
-        for poly in CityMap.landPolygons {
-            var path = Path()
-            for (i, point) in poly.points.enumerated() {
-                let screen = mapPoint(
-                    SIMD3<Float>(point.x, 0, point.y),
-                    size: size)
-                if i == 0 { path.move(to: screen) }
-                else { path.addLine(to: screen) }
-            }
-            path.closeSubpath()
-            context.fill(
-                path,
-                with: .color(HUDTheme.uiColor(
-                    "map.land", [0.18, 0.21, 0.19])))
-        }
+        // Water polygon cuts, then diagonal roads.
         for poly in CityMap.waterPolygons {
             var path = Path()
             for (i, point) in poly.points.enumerated() {

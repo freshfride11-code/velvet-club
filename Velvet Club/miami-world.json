@@ -5,7 +5,7 @@
  "originLat": 25.7745,
  "originLon": -80.1875,
  "bounds": {
-  "minX": -1200.0,
+  "minX": -3440.0,
   "maxX": 2400.0,
   "minZ": -2420.0,
   "maxZ": 1300.0,
@@ -203,6 +203,46 @@
    "maxZ": -1442,
    "name": "29th St / Miami Beach",
    "kind": "avenue"
+  },
+  {
+   "minX": -2580,
+   "maxX": -1140,
+   "minZ": -2058,
+   "maxZ": -2042,
+   "name": "NW 54th St West",
+   "kind": "avenue"
+  },
+  {
+   "minX": -2580,
+   "maxX": -1140,
+   "minZ": -980,
+   "maxZ": -964,
+   "name": "NW 26th St / Allapattah",
+   "kind": "avenue"
+  },
+  {
+   "minX": -2580,
+   "maxX": -1140,
+   "minZ": -720,
+   "maxZ": -704,
+   "name": "NW 36th St",
+   "kind": "arterial"
+  },
+  {
+   "minX": -2580,
+   "maxX": -1140,
+   "minZ": -220,
+   "maxZ": -204,
+   "name": "Flagler St West",
+   "kind": "arterial"
+  },
+  {
+   "minX": -3400,
+   "maxX": -1140,
+   "minZ": 480,
+   "maxZ": 496,
+   "name": "Calle Ocho / SW 8th St",
+   "kind": "arterial"
   }
  ],
  "northSouthRoads": [
@@ -296,6 +336,55 @@
    "maxZ": 880,
    "halfWidth": 7.2,
    "name": "Ocean Drive"
+  },
+  {
+   "x": -1450,
+   "minZ": -2280,
+   "maxZ": 980,
+   "halfWidth": 7.2,
+   "name": "NW/SW 17th Ave"
+  },
+  {
+   "x": -1900,
+   "minZ": -2280,
+   "maxZ": 1180,
+   "halfWidth": 7.2,
+   "name": "NW/SW 27th Ave"
+  },
+  {
+   "x": -2300,
+   "minZ": -2280,
+   "maxZ": 1296,
+   "halfWidth": 7.2,
+   "name": "NW/SW 37th Ave / Douglas Rd"
+  },
+  {
+   "x": -2580,
+   "minZ": -2280,
+   "maxZ": 1296,
+   "halfWidth": 7.6,
+   "name": "LeJeune Rd / NW 42nd Ave"
+  },
+  {
+   "x": -2450,
+   "minZ": 760,
+   "maxZ": 1296,
+   "halfWidth": 6.8,
+   "name": "Ponce de Leon Blvd"
+  },
+  {
+   "x": -3050,
+   "minZ": -80,
+   "maxZ": 1240,
+   "halfWidth": 7.0,
+   "name": "SW 57th Ave"
+  },
+  {
+   "x": -3300,
+   "minZ": 100,
+   "maxZ": 1000,
+   "halfWidth": 6.4,
+   "name": "SW 67th Ave"
   }
  ],
  "roadPolylines": [
@@ -372,16 +461,40 @@
    "halfWidth": 6.8,
    "points": [
     [
-     -160,
+     -148,
+     700
+    ],
+    [
+     -300,
      748
     ],
     [
-     -1060,
-     748
+     -560,
+     830
     ],
     [
-     -1140,
-     820
+     -900,
+     875
+    ],
+    [
+     -1250,
+     895
+    ],
+    [
+     -1700,
+     905
+    ],
+    [
+     -2100,
+     900
+    ],
+    [
+     -2450,
+     895
+    ],
+    [
+     -2580,
+     890
     ]
    ]
   },
@@ -463,6 +576,646 @@
     [
      1920,
      -1750
+    ]
+   ]
+  },
+  {
+   "name": "SR-836 Dolphin Expressway",
+   "kind": "expressway",
+   "halfWidth": 8.5,
+   "points": [
+    [
+     -2580,
+     -520
+    ],
+    [
+     -2300,
+     -575
+    ],
+    [
+     -1900,
+     -610
+    ],
+    [
+     -1500,
+     -625
+    ],
+    [
+     -1060,
+     -640
+    ],
+    [
+     -820,
+     -560
+    ],
+    [
+     -650,
+     -430
+    ],
+    [
+     -560,
+     -300
+    ]
+   ]
+  },
+  {
+   "name": "Granada Blvd",
+   "kind": "arterial",
+   "halfWidth": 6.4,
+   "points": [
+    [
+     -2580,
+     760
+    ],
+    [
+     -2300,
+     980
+    ],
+    [
+     -2050,
+     1180
+    ],
+    [
+     -1900,
+     1296
+    ]
+   ]
+  },
+  {
+   "name": "MIA Terminal Loop",
+   "kind": "arterial",
+   "halfWidth": 6.4,
+   "points": [
+    [
+     -2580,
+     -520
+    ],
+    [
+     -2750,
+     -500
+    ],
+    [
+     -2920,
+     -430
+    ],
+    [
+     -3050,
+     -430
+    ],
+    [
+     -3120,
+     -540
+    ],
+    [
+     -3050,
+     -650
+    ],
+    [
+     -2900,
+     -660
+    ],
+    [
+     -2750,
+     -600
+    ],
+    [
+     -2580,
+     -560
+    ]
+   ]
+  },
+  {
+   "name": "Alhambra Circle",
+   "kind": "local",
+   "halfWidth": 6.0,
+   "points": [
+    [
+     -2160.0,
+     1050.0
+    ],
+    [
+     -2165.4,
+     1080.8
+    ],
+    [
+     -2181.1,
+     1107.9
+    ],
+    [
+     -2205.0,
+     1127.9
+    ],
+    [
+     -2234.4,
+     1138.6
+    ],
+    [
+     -2265.6,
+     1138.6
+    ],
+    [
+     -2295.0,
+     1127.9
+    ],
+    [
+     -2318.9,
+     1107.9
+    ],
+    [
+     -2334.6,
+     1080.8
+    ],
+    [
+     -2340.0,
+     1050.0
+    ],
+    [
+     -2334.6,
+     1019.2
+    ],
+    [
+     -2318.9,
+     992.1
+    ],
+    [
+     -2295.0,
+     972.1
+    ],
+    [
+     -2265.6,
+     961.4
+    ],
+    [
+     -2234.4,
+     961.4
+    ],
+    [
+     -2205.0,
+     972.1
+    ],
+    [
+     -2181.1,
+     992.1
+    ],
+    [
+     -2165.4,
+     1019.2
+    ],
+    [
+     -2160.0,
+     1050.0
+    ]
+   ]
+  },
+  {
+   "name": "Sevilla Ave",
+   "kind": "local",
+   "halfWidth": 5.8,
+   "points": [
+    [
+     -2450,
+     760
+    ],
+    [
+     -2250,
+     900
+    ],
+    [
+     -2050,
+     1040
+    ]
+   ]
+  },
+  {
+   "name": "Palermo Ave",
+   "kind": "local",
+   "halfWidth": 5.8,
+   "points": [
+    [
+     -1900,
+     760
+    ],
+    [
+     -2100,
+     920
+    ],
+    [
+     -2300,
+     1080
+    ]
+   ]
+  },
+  {
+   "name": "Coral Way Circle",
+   "kind": "local",
+   "halfWidth": 6.0,
+   "points": [
+    [
+     -2420.0,
+     895.0
+    ],
+    [
+     -2421.8,
+     905.3
+    ],
+    [
+     -2427.0,
+     914.3
+    ],
+    [
+     -2435.0,
+     921.0
+    ],
+    [
+     -2444.8,
+     924.5
+    ],
+    [
+     -2455.2,
+     924.5
+    ],
+    [
+     -2465.0,
+     921.0
+    ],
+    [
+     -2473.0,
+     914.3
+    ],
+    [
+     -2478.2,
+     905.3
+    ],
+    [
+     -2480.0,
+     895.0
+    ],
+    [
+     -2478.2,
+     884.7
+    ],
+    [
+     -2473.0,
+     875.7
+    ],
+    [
+     -2465.0,
+     869.0
+    ],
+    [
+     -2455.2,
+     865.5
+    ],
+    [
+     -2444.8,
+     865.5
+    ],
+    [
+     -2435.0,
+     869.0
+    ],
+    [
+     -2427.0,
+     875.7
+    ],
+    [
+     -2421.8,
+     884.7
+    ],
+    [
+     -2420.0,
+     895.0
+    ]
+   ]
+  },
+  {
+   "name": "MIA Runway 12/30",
+   "kind": "runway",
+   "halfWidth": 19,
+   "points": [
+    [
+     -3360,
+     -1020
+    ],
+    [
+     -2720,
+     -300
+    ]
+   ]
+  },
+  {
+   "name": "The Roads NW-SE 1",
+   "kind": "local",
+   "halfWidth": 5.5,
+   "points": [
+    [
+     -1020,
+     970
+    ],
+    [
+     -830,
+     1160
+    ]
+   ]
+  },
+  {
+   "name": "The Roads NW-SE 2",
+   "kind": "local",
+   "halfWidth": 5.5,
+   "points": [
+    [
+     -1020,
+     815
+    ],
+    [
+     -675,
+     1160
+    ]
+   ]
+  },
+  {
+   "name": "The Roads NW-SE 3",
+   "kind": "local",
+   "halfWidth": 5.5,
+   "points": [
+    [
+     -880,
+     800
+    ],
+    [
+     -520,
+     1160
+    ]
+   ]
+  },
+  {
+   "name": "The Roads NW-SE 4",
+   "kind": "local",
+   "halfWidth": 5.5,
+   "points": [
+    [
+     -380,
+     1145
+    ],
+    [
+     -725,
+     800
+    ]
+   ]
+  },
+  {
+   "name": "The Roads NW-SE 5",
+   "kind": "local",
+   "halfWidth": 5.5,
+   "points": [
+    [
+     -380,
+     990
+    ],
+    [
+     -570,
+     800
+    ]
+   ]
+  },
+  {
+   "name": "The Roads NE-SW 1",
+   "kind": "local",
+   "halfWidth": 5.5,
+   "points": [
+    [
+     -1020,
+     960
+    ],
+    [
+     -860,
+     800
+    ]
+   ]
+  },
+  {
+   "name": "The Roads NE-SW 2",
+   "kind": "local",
+   "halfWidth": 5.5,
+   "points": [
+    [
+     -1020,
+     1115
+    ],
+    [
+     -705,
+     800
+    ]
+   ]
+  },
+  {
+   "name": "The Roads NE-SW 3",
+   "kind": "local",
+   "halfWidth": 5.5,
+   "points": [
+    [
+     -550,
+     800
+    ],
+    [
+     -910,
+     1160
+    ]
+   ]
+  },
+  {
+   "name": "The Roads NE-SW 4",
+   "kind": "local",
+   "halfWidth": 5.5,
+   "points": [
+    [
+     -395,
+     800
+    ],
+    [
+     -755,
+     1160
+    ]
+   ]
+  },
+  {
+   "name": "The Roads NE-SW 5",
+   "kind": "local",
+   "halfWidth": 5.5,
+   "points": [
+    [
+     -380,
+     940
+    ],
+    [
+     -600,
+     1160
+    ]
+   ]
+  },
+  {
+   "name": "The Roads Circle",
+   "kind": "local",
+   "halfWidth": 5.5,
+   "points": [
+    [
+     -670.0,
+     980.0
+    ],
+    [
+     -671.8,
+     990.3
+    ],
+    [
+     -677.0,
+     999.3
+    ],
+    [
+     -685.0,
+     1006.0
+    ],
+    [
+     -694.8,
+     1009.5
+    ],
+    [
+     -705.2,
+     1009.5
+    ],
+    [
+     -715.0,
+     1006.0
+    ],
+    [
+     -723.0,
+     999.3
+    ],
+    [
+     -728.2,
+     990.3
+    ],
+    [
+     -730.0,
+     980.0
+    ],
+    [
+     -728.2,
+     969.7
+    ],
+    [
+     -723.0,
+     960.7
+    ],
+    [
+     -715.0,
+     954.0
+    ],
+    [
+     -705.2,
+     950.5
+    ],
+    [
+     -694.8,
+     950.5
+    ],
+    [
+     -685.0,
+     954.0
+    ],
+    [
+     -677.0,
+     960.7
+    ],
+    [
+     -671.8,
+     969.7
+    ],
+    [
+     -670.0,
+     980.0
+    ]
+   ]
+  },
+  {
+   "name": "The Roads South Circle",
+   "kind": "local",
+   "halfWidth": 5.5,
+   "points": [
+    [
+     -829.0,
+     905.0
+    ],
+    [
+     -830.6,
+     913.9
+    ],
+    [
+     -835.1,
+     921.7
+    ],
+    [
+     -842.0,
+     927.5
+    ],
+    [
+     -850.5,
+     930.6
+    ],
+    [
+     -859.5,
+     930.6
+    ],
+    [
+     -868.0,
+     927.5
+    ],
+    [
+     -874.9,
+     921.7
+    ],
+    [
+     -879.4,
+     913.9
+    ],
+    [
+     -881.0,
+     905.0
+    ],
+    [
+     -879.4,
+     896.1
+    ],
+    [
+     -874.9,
+     888.3
+    ],
+    [
+     -868.0,
+     882.5
+    ],
+    [
+     -859.5,
+     879.4
+    ],
+    [
+     -850.5,
+     879.4
+    ],
+    [
+     -842.0,
+     882.5
+    ],
+    [
+     -835.1,
+     888.3
+    ],
+    [
+     -830.6,
+     896.1
+    ],
+    [
+     -829.0,
+     905.0
     ]
    ]
   }
@@ -767,6 +1520,78 @@
    "maxZ": -1820,
    "name": "Miami Beach Golf Club",
    "kind": "park"
+  },
+  {
+   "minX": -1690,
+   "maxX": -1590,
+   "minZ": 375,
+   "maxZ": 460,
+   "name": "Domino Park",
+   "kind": "park"
+  },
+  {
+   "minX": -2380,
+   "maxX": -2260,
+   "minZ": 580,
+   "maxZ": 700,
+   "name": "Little Havana Park",
+   "kind": "park"
+  },
+  {
+   "minX": -1980,
+   "maxX": -1800,
+   "minZ": 980,
+   "maxZ": 1120,
+   "name": "Coral Gables Canopy Park",
+   "kind": "park"
+  },
+  {
+   "minX": -2220,
+   "maxX": -2080,
+   "minZ": 1080,
+   "maxZ": 1190,
+   "name": "Venetian Pool Gardens",
+   "kind": "park"
+  },
+  {
+   "minX": -3436,
+   "maxX": -2620,
+   "minZ": -1240,
+   "maxZ": -180,
+   "name": "MIA Airfield",
+   "kind": "park"
+  },
+  {
+   "minX": -3436,
+   "maxX": -2620,
+   "minZ": -2416,
+   "maxZ": -1300,
+   "name": "MIA North Cargo Field",
+   "kind": "park"
+  },
+  {
+   "minX": -2080,
+   "maxX": -1960,
+   "minZ": -1280,
+   "maxZ": -1160,
+   "name": "Allapattah Park",
+   "kind": "park"
+  },
+  {
+   "minX": -3150,
+   "maxX": -3000,
+   "minZ": 760,
+   "maxZ": 900,
+   "name": "Flagami Park",
+   "kind": "park"
+  },
+  {
+   "minX": -1020,
+   "maxX": -920,
+   "minZ": 60,
+   "maxZ": 180,
+   "name": "Overtown Park",
+   "kind": "park"
   }
  ],
  "beaches": [
@@ -826,6 +1651,54 @@
    "minZ": -1750,
    "maxZ": -1140,
    "name": "Edgewater Baywalk",
+   "kind": "promenade"
+  },
+  {
+   "minX": -1870,
+   "maxX": -1570,
+   "minZ": -200,
+   "maxZ": 75,
+   "name": "Marlins Park Parking",
+   "kind": "promenade"
+  },
+  {
+   "minX": -3240,
+   "maxX": -2760,
+   "minZ": -720,
+   "maxZ": -360,
+   "name": "MIA Apron",
+   "kind": "promenade"
+  },
+  {
+   "minX": -3380,
+   "maxX": -2660,
+   "minZ": -1000,
+   "maxZ": -962,
+   "name": "MIA Runway 8L/26R",
+   "kind": "promenade"
+  },
+  {
+   "minX": -3380,
+   "maxX": -2660,
+   "minZ": -850,
+   "maxZ": -812,
+   "name": "MIA Runway 8R/26L",
+   "kind": "promenade"
+  },
+  {
+   "minX": -3380,
+   "maxX": -2660,
+   "minZ": -300,
+   "maxZ": -262,
+   "name": "MIA Runway 9/27",
+   "kind": "promenade"
+  },
+  {
+   "minX": -2560,
+   "maxX": -1140,
+   "minZ": 462,
+   "maxZ": 478,
+   "name": "Calle Ocho Walk of Fame",
    "kind": "promenade"
   }
  ],
@@ -914,15 +1787,6 @@
   {
    "minX": -1046.0,
    "maxX": -945.0,
-   "minZ": -690.0,
-   "maxZ": -588.0,
-   "height": 24.1,
-   "style": "deco",
-   "district": "midtown"
-  },
-  {
-   "minX": -1046.0,
-   "maxX": -945.0,
    "minZ": -578.0,
    "maxZ": -476.0,
    "height": 24.1,
@@ -968,15 +1832,6 @@
   {
    "minX": -935.0,
    "maxX": -834.0,
-   "minZ": -432.0,
-   "maxZ": -338.0,
-   "height": 75.5,
-   "style": "downtown",
-   "district": "downtown"
-  },
-  {
-   "minX": -935.0,
-   "maxX": -834.0,
    "minZ": -328.0,
    "maxZ": -234.0,
    "height": 83.0,
@@ -1004,54 +1859,9 @@
   {
    "minX": -935.0,
    "maxX": -834.0,
-   "minZ": -190.0,
-   "maxZ": -104.9,
-   "height": 76.0,
-   "style": "downtown",
-   "district": "downtown"
-  },
-  {
-   "minX": -935.0,
-   "maxX": -834.0,
    "minZ": -94.9,
    "maxZ": -9.8,
    "height": 76.0,
-   "style": "downtown",
-   "district": "downtown"
-  },
-  {
-   "minX": -1046.0,
-   "maxX": -945.0,
-   "minZ": 30.8,
-   "maxZ": 119.4,
-   "height": 79.9,
-   "style": "downtown",
-   "district": "downtown"
-  },
-  {
-   "minX": -1046.0,
-   "maxX": -945.0,
-   "minZ": 129.4,
-   "maxZ": 218.0,
-   "height": 56.2,
-   "style": "downtown",
-   "district": "downtown"
-  },
-  {
-   "minX": -935.0,
-   "maxX": -834.0,
-   "minZ": 30.8,
-   "maxZ": 119.4,
-   "height": 72.0,
-   "style": "downtown",
-   "district": "downtown"
-  },
-  {
-   "minX": -935.0,
-   "maxX": -834.0,
-   "minZ": 129.4,
-   "maxZ": 218.0,
-   "height": 48.2,
    "style": "downtown",
    "district": "downtown"
   },
@@ -1106,60 +1916,6 @@
    "minZ": 623.0,
    "maxZ": 726.0,
    "height": 144.0,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -1046.0,
-   "maxX": -945.0,
-   "minZ": 770.0,
-   "maxZ": 873.0,
-   "height": 115.4,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -1046.0,
-   "maxX": -945.0,
-   "minZ": 883.0,
-   "maxZ": 986.0,
-   "height": 126.9,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -935.0,
-   "maxX": -834.0,
-   "minZ": 770.0,
-   "maxZ": 873.0,
-   "height": 126.9,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -935.0,
-   "maxX": -834.0,
-   "minZ": 883.0,
-   "maxZ": 986.0,
-   "height": 138.3,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -1046.0,
-   "maxX": -945.0,
-   "minZ": 1030.0,
-   "maxZ": 1146.0,
-   "height": 86.6,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -935.0,
-   "maxX": -834.0,
-   "minZ": 1030.0,
-   "maxZ": 1146.0,
-   "height": 95.2,
    "style": "downtown",
    "district": "brickell"
   },
@@ -1256,15 +2012,6 @@
   {
    "minX": -685.0,
    "maxX": -574.0,
-   "minZ": -432.0,
-   "maxZ": -338.0,
-   "height": 45.6,
-   "style": "downtown",
-   "district": "downtown"
-  },
-  {
-   "minX": -685.0,
-   "maxX": -574.0,
    "minZ": -328.0,
    "maxZ": -234.0,
    "height": 53.0,
@@ -1276,15 +2023,6 @@
    "maxX": -695.0,
    "minZ": -190.0,
    "maxZ": -104.9,
-   "height": 84.4,
-   "style": "downtown",
-   "district": "downtown"
-  },
-  {
-   "minX": -806.0,
-   "maxX": -695.0,
-   "minZ": -94.9,
-   "maxZ": -9.8,
    "height": 84.4,
    "style": "downtown",
    "district": "downtown"
@@ -1394,60 +2132,6 @@
    "minZ": 623.0,
    "maxZ": 726.0,
    "height": 105.0,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -806.0,
-   "maxX": -695.0,
-   "minZ": 770.0,
-   "maxZ": 873.0,
-   "height": 115.4,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -806.0,
-   "maxX": -695.0,
-   "minZ": 883.0,
-   "maxZ": 986.0,
-   "height": 126.9,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -685.0,
-   "maxX": -574.0,
-   "minZ": 770.0,
-   "maxZ": 873.0,
-   "height": 92.6,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -685.0,
-   "maxX": -574.0,
-   "minZ": 883.0,
-   "maxZ": 986.0,
-   "height": 104.0,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -806.0,
-   "maxX": -695.0,
-   "minZ": 1030.0,
-   "maxZ": 1146.0,
-   "height": 86.6,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -685.0,
-   "maxX": -574.0,
-   "minZ": 1030.0,
-   "maxZ": 1146.0,
-   "height": 69.4,
    "style": "downtown",
    "district": "brickell"
   },
@@ -1722,24 +2406,6 @@
    "district": "brickell"
   },
   {
-   "minX": -546.0,
-   "maxX": -435.0,
-   "minZ": 770.0,
-   "maxZ": 873.0,
-   "height": 104.0,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -546.0,
-   "maxX": -435.0,
-   "minZ": 883.0,
-   "maxZ": 986.0,
-   "height": 115.4,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
    "minX": -425.0,
    "maxX": -314.0,
    "minZ": 770.0,
@@ -1754,15 +2420,6 @@
    "minZ": 883.0,
    "maxZ": 986.0,
    "height": 92.6,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -546.0,
-   "maxX": -435.0,
-   "minZ": 1030.0,
-   "maxZ": 1146.0,
-   "height": 78.0,
    "style": "downtown",
    "district": "brickell"
   },
@@ -3756,29 +4413,11 @@
    "district": "wynwood"
   },
   {
-   "minX": -719.35,
-   "maxX": -666.63,
-   "minZ": 1149.91,
-   "maxZ": 1193.19,
-   "height": 10.8,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
    "minX": -805.9,
    "maxX": -788.74,
    "minZ": 1220.17,
    "maxZ": 1269.79,
    "height": 16.4,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
-   "minX": -514.89,
-   "maxX": -499.05,
-   "minZ": 1147.72,
-   "maxZ": 1176.98,
-   "height": 15.9,
    "style": "downtown",
    "district": "brickell"
   },
@@ -3844,15 +4483,6 @@
    "height": 10.8,
    "style": "deco",
    "district": "southBeach"
-  },
-  {
-   "minX": -860.92,
-   "maxX": -831.0,
-   "minZ": 1162.67,
-   "maxZ": 1180.82,
-   "height": 12.5,
-   "style": "downtown",
-   "district": "brickell"
   },
   {
    "minX": 2187.03,
@@ -4080,15 +4710,6 @@
    "district": "southBeach"
   },
   {
-   "minX": -610.35,
-   "maxX": -588.09,
-   "minZ": 1164.93,
-   "maxZ": 1181.56,
-   "height": 10.8,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
    "minX": 1500.14,
    "maxX": 1516.26,
    "minZ": -337.9,
@@ -4116,15 +4737,6 @@
    "district": "brickell"
   },
   {
-   "minX": -1151.49,
-   "maxX": -1141.45,
-   "minZ": 868.66,
-   "maxZ": 891.42,
-   "height": 10.8,
-   "style": "downtown",
-   "district": "brickell"
-  },
-  {
    "minX": -995.82,
    "maxX": -979.4,
    "minZ": -1204.68,
@@ -4132,15 +4744,6 @@
    "height": 11.0,
    "style": "brick",
    "district": "wynwood"
-  },
-  {
-   "minX": -758.66,
-   "maxX": -734.73,
-   "minZ": 1172.22,
-   "maxZ": 1184.16,
-   "height": 10.4,
-   "style": "downtown",
-   "district": "brickell"
   },
   {
    "minX": -561.55,
@@ -5842,6 +6445,3860 @@
    "height": 47.7,
    "style": "deco",
    "district": "midBeach"
+  },
+  {
+   "minX": -2560,
+   "maxX": -2530,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 22.2,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2516,
+   "maxX": -2486,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 17.5,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2472,
+   "maxX": -2442,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 12.9,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2428,
+   "maxX": -2398,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 22.5,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2252,
+   "maxX": -2222,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 19.9,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2208,
+   "maxX": -2178,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 15.3,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2164,
+   "maxX": -2134,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 24.9,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2120,
+   "maxX": -2090,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 20.2,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2032,
+   "maxX": -2002,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 11.0,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1856,
+   "maxX": -1826,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 22.6,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1812,
+   "maxX": -1782,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 18.0,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1504,
+   "maxX": -1474,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 15.8,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1416,
+   "maxX": -1386,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 20.7,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1372,
+   "maxX": -1342,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 16.1,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1328,
+   "maxX": -1298,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 11.4,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1284,
+   "maxX": -1254,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 22.8,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1240,
+   "maxX": -1210,
+   "minZ": 360,
+   "maxZ": 394,
+   "height": 18.2,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2498,
+   "maxX": -2468,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 23.6,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2454,
+   "maxX": -2424,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 17.2,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2278,
+   "maxX": -2248,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 14.6,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2190,
+   "maxX": -2160,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 19.6,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2146,
+   "maxX": -2116,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 15.0,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2102,
+   "maxX": -2072,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 10.3,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2058,
+   "maxX": -2028,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 21.7,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1882,
+   "maxX": -1852,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 17.4,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1838,
+   "maxX": -1808,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 12.7,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1398,
+   "maxX": -1368,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 10.8,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1354,
+   "maxX": -1324,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 22.2,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1310,
+   "maxX": -1280,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 17.5,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1266,
+   "maxX": -1236,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 12.9,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1222,
+   "maxX": -1192,
+   "minZ": 412,
+   "maxZ": 446,
+   "height": 22.5,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2560,
+   "maxX": -2530,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 13.2,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2516,
+   "maxX": -2486,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 24.6,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2472,
+   "maxX": -2442,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 19.9,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2428,
+   "maxX": -2398,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 15.3,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2252,
+   "maxX": -2222,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 11.0,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2208,
+   "maxX": -2178,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 22.3,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2120,
+   "maxX": -2090,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 11.3,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2076,
+   "maxX": -2046,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 22.6,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1944,
+   "maxX": -1914,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 24.7,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1856,
+   "maxX": -1826,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 13.7,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1636,
+   "maxX": -1606,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 20.7,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1592,
+   "maxX": -1562,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 16.1,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1548,
+   "maxX": -1518,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 11.4,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1504,
+   "maxX": -1474,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 22.8,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1416,
+   "maxX": -1386,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 13.5,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1372,
+   "maxX": -1342,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 23.1,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1328,
+   "maxX": -1298,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 18.5,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1284,
+   "maxX": -1254,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 13.8,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1240,
+   "maxX": -1210,
+   "minZ": 568,
+   "maxZ": 602,
+   "height": 25.2,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2542,
+   "maxX": -2512,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 19.3,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2498,
+   "maxX": -2468,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 14.6,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2234,
+   "maxX": -2204,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 17.0,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2102,
+   "maxX": -2072,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 17.4,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2058,
+   "maxX": -2028,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 12.7,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1882,
+   "maxX": -1852,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 24.4,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1838,
+   "maxX": -1808,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 19.8,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1662,
+   "maxX": -1632,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 15.4,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1618,
+   "maxX": -1588,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 10.8,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1574,
+   "maxX": -1544,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 22.2,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1530,
+   "maxX": -1500,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 17.5,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1354,
+   "maxX": -1324,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 13.2,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1310,
+   "maxX": -1280,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 24.6,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1266,
+   "maxX": -1236,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 19.9,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1222,
+   "maxX": -1192,
+   "minZ": 620,
+   "maxZ": 654,
+   "height": 15.3,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2516,
+   "maxX": -2486,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 12.1,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2472,
+   "maxX": -2442,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 23.4,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2428,
+   "maxX": -2398,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 18.8,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2208,
+   "maxX": -2178,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 25.8,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2120,
+   "maxX": -2090,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 14.8,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2076,
+   "maxX": -2046,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 10.2,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -2032,
+   "maxX": -2002,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 21.5,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1988,
+   "maxX": -1958,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 16.9,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1856,
+   "maxX": -1826,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 17.2,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1812,
+   "maxX": -1782,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 12.6,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1768,
+   "maxX": -1738,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 23.9,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1724,
+   "maxX": -1694,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 19.3,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1680,
+   "maxX": -1650,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 14.6,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1592,
+   "maxX": -1562,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 19.6,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1548,
+   "maxX": -1518,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 15.0,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1504,
+   "maxX": -1474,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 10.3,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1416,
+   "maxX": -1386,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 17.0,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1372,
+   "maxX": -1342,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 10.6,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1328,
+   "maxX": -1298,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 22.0,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1284,
+   "maxX": -1254,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 17.4,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1240,
+   "maxX": -1210,
+   "minZ": 672,
+   "maxZ": 706,
+   "height": 21.5,
+   "style": "brick",
+   "district": "littleHavana"
+  },
+  {
+   "minX": -1500,
+   "maxX": -1468,
+   "minZ": -600,
+   "maxZ": -562,
+   "height": 55.3,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1392,
+   "maxX": -1360,
+   "minZ": -600,
+   "maxZ": -562,
+   "height": 27.7,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1338,
+   "maxX": -1306,
+   "minZ": -600,
+   "maxZ": -562,
+   "height": 59.9,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1284,
+   "maxX": -1252,
+   "minZ": -600,
+   "maxZ": -562,
+   "height": 51.1,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1428,
+   "maxX": -1396,
+   "minZ": -534,
+   "maxZ": -496,
+   "height": 33.2,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1374,
+   "maxX": -1342,
+   "minZ": -534,
+   "maxZ": -496,
+   "height": 65.4,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1320,
+   "maxX": -1288,
+   "minZ": -534,
+   "maxZ": -496,
+   "height": 51.6,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1500,
+   "maxX": -1468,
+   "minZ": -468,
+   "maxZ": -430,
+   "height": 59.9,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1392,
+   "maxX": -1360,
+   "minZ": -468,
+   "maxZ": -430,
+   "height": 37.3,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1284,
+   "maxX": -1252,
+   "minZ": -468,
+   "maxZ": -430,
+   "height": 55.7,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1230,
+   "maxX": -1198,
+   "minZ": -468,
+   "maxZ": -430,
+   "height": 41.9,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1428,
+   "maxX": -1396,
+   "minZ": -402,
+   "maxZ": -364,
+   "height": 37.8,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1500,
+   "maxX": -1468,
+   "minZ": -336,
+   "maxZ": -298,
+   "height": 69.5,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1392,
+   "maxX": -1360,
+   "minZ": -336,
+   "maxZ": -298,
+   "height": 41.9,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1284,
+   "maxX": -1252,
+   "minZ": -336,
+   "maxZ": -298,
+   "height": 60.3,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1428,
+   "maxX": -1396,
+   "minZ": -270,
+   "maxZ": -232,
+   "height": 47.5,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1320,
+   "maxX": -1288,
+   "minZ": -270,
+   "maxZ": -232,
+   "height": 65.9,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1266,
+   "maxX": -1234,
+   "minZ": -270,
+   "maxZ": -232,
+   "height": 52.1,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1212,
+   "maxX": -1180,
+   "minZ": -270,
+   "maxZ": -232,
+   "height": 38.3,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1428,
+   "maxX": -1396,
+   "minZ": -138,
+   "maxZ": -100,
+   "height": 52.1,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1266,
+   "maxX": -1234,
+   "minZ": -138,
+   "maxZ": -100,
+   "height": 56.7,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1212,
+   "maxX": -1180,
+   "minZ": -138,
+   "maxZ": -100,
+   "height": 42.9,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1500,
+   "maxX": -1468,
+   "minZ": -72,
+   "maxZ": -34,
+   "height": 32.7,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1392,
+   "maxX": -1360,
+   "minZ": -72,
+   "maxZ": -34,
+   "height": 56.2,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1338,
+   "maxX": -1306,
+   "minZ": -72,
+   "maxZ": -34,
+   "height": 42.4,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1284,
+   "maxX": -1252,
+   "minZ": -72,
+   "maxZ": -34,
+   "height": 28.6,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1230,
+   "maxX": -1198,
+   "minZ": -72,
+   "maxZ": -34,
+   "height": 60.8,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1428,
+   "maxX": -1396,
+   "minZ": -6,
+   "maxZ": 32,
+   "height": 56.7,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1374,
+   "maxX": -1342,
+   "minZ": -6,
+   "maxZ": 32,
+   "height": 42.9,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1320,
+   "maxX": -1288,
+   "minZ": -6,
+   "maxZ": 32,
+   "height": 34.1,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1212,
+   "maxX": -1180,
+   "minZ": -6,
+   "maxZ": 32,
+   "height": 52.5,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1500,
+   "maxX": -1468,
+   "minZ": 60,
+   "maxZ": 98,
+   "height": 42.4,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1392,
+   "maxX": -1360,
+   "minZ": 60,
+   "maxZ": 98,
+   "height": 60.8,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -1338,
+   "maxX": -1306,
+   "minZ": 60,
+   "maxZ": 98,
+   "height": 47.0,
+   "style": "downtown",
+   "district": "civicCenter"
+  },
+  {
+   "minX": -2560,
+   "maxX": -2528,
+   "minZ": -1820,
+   "maxZ": -1784,
+   "height": 23.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2480,
+   "maxX": -2448,
+   "minZ": -1820,
+   "maxZ": -1784,
+   "height": 26.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2080,
+   "maxX": -2048,
+   "minZ": -1820,
+   "maxZ": -1784,
+   "height": 24.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2000,
+   "maxX": -1968,
+   "minZ": -1820,
+   "maxZ": -1784,
+   "height": 27.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1840,
+   "maxX": -1808,
+   "minZ": -1820,
+   "maxZ": -1784,
+   "height": 13.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1760,
+   "maxX": -1728,
+   "minZ": -1820,
+   "maxZ": -1784,
+   "height": 16.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1680,
+   "maxX": -1648,
+   "minZ": -1820,
+   "maxZ": -1784,
+   "height": 21.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1600,
+   "maxX": -1568,
+   "minZ": -1820,
+   "maxZ": -1784,
+   "height": 23.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1520,
+   "maxX": -1488,
+   "minZ": -1820,
+   "maxZ": -1784,
+   "height": 26.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1360,
+   "maxX": -1328,
+   "minZ": -1820,
+   "maxZ": -1784,
+   "height": 14.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1280,
+   "maxX": -1248,
+   "minZ": -1820,
+   "maxZ": -1784,
+   "height": 17.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2542,
+   "maxX": -2510,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 17.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2462,
+   "maxX": -2430,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 20.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2382,
+   "maxX": -2350,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 25.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2222,
+   "maxX": -2190,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 11.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2142,
+   "maxX": -2110,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 13.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2062,
+   "maxX": -2030,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 18.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1982,
+   "maxX": -1950,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 21.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1822,
+   "maxX": -1790,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 27.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1742,
+   "maxX": -1710,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 12.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1662,
+   "maxX": -1630,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 15.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1582,
+   "maxX": -1550,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 17.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1502,
+   "maxX": -1470,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 20.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1422,
+   "maxX": -1390,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 23.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1342,
+   "maxX": -1310,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 28.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1262,
+   "maxX": -1230,
+   "minZ": -1726,
+   "maxZ": -1690,
+   "height": 11.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2560,
+   "maxX": -2528,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 23.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2480,
+   "maxX": -2448,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 25.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2400,
+   "maxX": -2368,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 28.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2240,
+   "maxX": -2208,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 16.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2160,
+   "maxX": -2128,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 19.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2080,
+   "maxX": -2048,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 22.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2000,
+   "maxX": -1968,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 27.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1840,
+   "maxX": -1808,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 12.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1760,
+   "maxX": -1728,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 15.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1680,
+   "maxX": -1648,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 18.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1600,
+   "maxX": -1568,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 23.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1520,
+   "maxX": -1488,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 26.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1360,
+   "maxX": -1328,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 11.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1280,
+   "maxX": -1248,
+   "minZ": -1632,
+   "maxZ": -1596,
+   "height": 16.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2222,
+   "maxX": -2190,
+   "minZ": -1538,
+   "maxZ": -1502,
+   "height": 10.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2142,
+   "maxX": -2110,
+   "minZ": -1538,
+   "maxZ": -1502,
+   "height": 13.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2062,
+   "maxX": -2030,
+   "minZ": -1538,
+   "maxZ": -1502,
+   "height": 16.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1982,
+   "maxX": -1950,
+   "minZ": -1538,
+   "maxZ": -1502,
+   "height": 21.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1822,
+   "maxX": -1790,
+   "minZ": -1538,
+   "maxZ": -1502,
+   "height": 26.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1582,
+   "maxX": -1550,
+   "minZ": -1538,
+   "maxZ": -1502,
+   "height": 17.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1502,
+   "maxX": -1470,
+   "minZ": -1538,
+   "maxZ": -1502,
+   "height": 20.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1422,
+   "maxX": -1390,
+   "minZ": -1538,
+   "maxZ": -1502,
+   "height": 22.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1342,
+   "maxX": -1310,
+   "minZ": -1538,
+   "maxZ": -1502,
+   "height": 25.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1262,
+   "maxX": -1230,
+   "minZ": -1538,
+   "maxZ": -1502,
+   "height": 10.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2560,
+   "maxX": -2528,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 22.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2480,
+   "maxX": -2448,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 25.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2400,
+   "maxX": -2368,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 28.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2240,
+   "maxX": -2208,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 15.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2160,
+   "maxX": -2128,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 18.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2080,
+   "maxX": -2048,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 21.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2000,
+   "maxX": -1968,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 24.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1840,
+   "maxX": -1808,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 12.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1760,
+   "maxX": -1728,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 14.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1680,
+   "maxX": -1648,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 17.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1600,
+   "maxX": -1568,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 20.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1520,
+   "maxX": -1488,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 25.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1360,
+   "maxX": -1328,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 11.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1280,
+   "maxX": -1248,
+   "minZ": -1444,
+   "maxZ": -1408,
+   "height": 13.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2542,
+   "maxX": -2510,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 16.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2462,
+   "maxX": -2430,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 19.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2382,
+   "maxX": -2350,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 22.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2222,
+   "maxX": -2190,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 29.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2142,
+   "maxX": -2110,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 12.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2062,
+   "maxX": -2030,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 15.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1982,
+   "maxX": -1950,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 18.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1822,
+   "maxX": -1790,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 26.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1742,
+   "maxX": -1710,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 28.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1662,
+   "maxX": -1630,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 11.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1582,
+   "maxX": -1550,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 16.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1502,
+   "maxX": -1470,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 19.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1422,
+   "maxX": -1390,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 22.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1342,
+   "maxX": -1310,
+   "minZ": -1350,
+   "maxZ": -1314,
+   "height": 25.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2480,
+   "maxX": -2448,
+   "minZ": -1256,
+   "maxZ": -1220,
+   "height": 24.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2400,
+   "maxX": -2368,
+   "minZ": -1256,
+   "maxZ": -1220,
+   "height": 27.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2240,
+   "maxX": -2208,
+   "minZ": -1256,
+   "maxZ": -1220,
+   "height": 13.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2160,
+   "maxX": -2128,
+   "minZ": -1256,
+   "maxZ": -1220,
+   "height": 18.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1520,
+   "maxX": -1488,
+   "minZ": -1256,
+   "maxZ": -1220,
+   "height": 24.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1360,
+   "maxX": -1328,
+   "minZ": -1256,
+   "maxZ": -1220,
+   "height": 10.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1280,
+   "maxX": -1248,
+   "minZ": -1256,
+   "maxZ": -1220,
+   "height": 13.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2462,
+   "maxX": -2430,
+   "minZ": -1162,
+   "maxZ": -1126,
+   "height": 18.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2382,
+   "maxX": -2350,
+   "minZ": -1162,
+   "maxZ": -1126,
+   "height": 21.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2222,
+   "maxX": -2190,
+   "minZ": -1162,
+   "maxZ": -1126,
+   "height": 29.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2142,
+   "maxX": -2110,
+   "minZ": -1162,
+   "maxZ": -1126,
+   "height": 12.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1822,
+   "maxX": -1790,
+   "minZ": -1162,
+   "maxZ": -1126,
+   "height": 25.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1742,
+   "maxX": -1710,
+   "minZ": -1162,
+   "maxZ": -1126,
+   "height": 28.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1662,
+   "maxX": -1630,
+   "minZ": -1162,
+   "maxZ": -1126,
+   "height": 11.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1582,
+   "maxX": -1550,
+   "minZ": -1162,
+   "maxZ": -1126,
+   "height": 13.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1502,
+   "maxX": -1470,
+   "minZ": -1162,
+   "maxZ": -1126,
+   "height": 18.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1422,
+   "maxX": -1390,
+   "minZ": -1162,
+   "maxZ": -1126,
+   "height": 21.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1342,
+   "maxX": -1310,
+   "minZ": -1162,
+   "maxZ": -1126,
+   "height": 24.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1262,
+   "maxX": -1230,
+   "minZ": -1162,
+   "maxZ": -1126,
+   "height": 27.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2480,
+   "maxX": -2448,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 24.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2400,
+   "maxX": -2368,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 26.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2240,
+   "maxX": -2208,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 12.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2160,
+   "maxX": -2128,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 17.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2080,
+   "maxX": -2048,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 20.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2000,
+   "maxX": -1968,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 23.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1840,
+   "maxX": -1808,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 28.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1760,
+   "maxX": -1728,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 13.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1680,
+   "maxX": -1648,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 16.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1600,
+   "maxX": -1568,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 19.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1520,
+   "maxX": -1488,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 22.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1360,
+   "maxX": -1328,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 29.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1280,
+   "maxX": -1248,
+   "minZ": -1068,
+   "maxZ": -1032,
+   "height": 12.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2400,
+   "maxX": -2368,
+   "minZ": -880,
+   "maxZ": -844,
+   "height": 26.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2240,
+   "maxX": -2208,
+   "minZ": -880,
+   "maxZ": -844,
+   "height": 11.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2000,
+   "maxX": -1968,
+   "minZ": -880,
+   "maxZ": -844,
+   "height": 22.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1840,
+   "maxX": -1808,
+   "minZ": -880,
+   "maxZ": -844,
+   "height": 28.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1760,
+   "maxX": -1728,
+   "minZ": -880,
+   "maxZ": -844,
+   "height": 10.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1600,
+   "maxX": -1568,
+   "minZ": -880,
+   "maxZ": -844,
+   "height": 18.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1520,
+   "maxX": -1488,
+   "minZ": -880,
+   "maxZ": -844,
+   "height": 21.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1360,
+   "maxX": -1328,
+   "minZ": -880,
+   "maxZ": -844,
+   "height": 29.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1280,
+   "maxX": -1248,
+   "minZ": -880,
+   "maxZ": -844,
+   "height": 12.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2462,
+   "maxX": -2430,
+   "minZ": -786,
+   "maxZ": -750,
+   "height": 17.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2382,
+   "maxX": -2350,
+   "minZ": -786,
+   "maxZ": -750,
+   "height": 20.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2222,
+   "maxX": -2190,
+   "minZ": -786,
+   "maxZ": -750,
+   "height": 25.8,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2062,
+   "maxX": -2030,
+   "minZ": -786,
+   "maxZ": -750,
+   "height": 13.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1822,
+   "maxX": -1790,
+   "minZ": -786,
+   "maxZ": -750,
+   "height": 22.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1742,
+   "maxX": -1710,
+   "minZ": -786,
+   "maxZ": -750,
+   "height": 27.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1582,
+   "maxX": -1550,
+   "minZ": -786,
+   "maxZ": -750,
+   "height": 12.6,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1502,
+   "maxX": -1470,
+   "minZ": -786,
+   "maxZ": -750,
+   "height": 15.4,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1422,
+   "maxX": -1390,
+   "minZ": -786,
+   "maxZ": -750,
+   "height": 18.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1342,
+   "maxX": -1310,
+   "minZ": -786,
+   "maxZ": -750,
+   "height": 23.2,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1262,
+   "maxX": -1230,
+   "minZ": -786,
+   "maxZ": -750,
+   "height": 26.0,
+   "style": "brick",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2560,
+   "maxX": -2528,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 18.5,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2480,
+   "maxX": -2448,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 20.7,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2400,
+   "maxX": -2368,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 24.7,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2320,
+   "maxX": -2288,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 11.0,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2240,
+   "maxX": -2208,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 13.2,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2160,
+   "maxX": -2128,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 15.4,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2080,
+   "maxX": -2048,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 19.4,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2000,
+   "maxX": -1968,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 21.7,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1920,
+   "maxX": -1888,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 23.9,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1840,
+   "maxX": -1808,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 10.2,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1760,
+   "maxX": -1728,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 12.4,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1680,
+   "maxX": -1648,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 16.4,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1600,
+   "maxX": -1568,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 18.6,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1520,
+   "maxX": -1488,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 20.9,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1440,
+   "maxX": -1408,
+   "minZ": -2380,
+   "maxZ": -2344,
+   "height": 23.1,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2542,
+   "maxX": -2510,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 13.7,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2462,
+   "maxX": -2430,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 17.7,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2382,
+   "maxX": -2350,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 19.9,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2222,
+   "maxX": -2190,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 24.4,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2142,
+   "maxX": -2110,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 10.6,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2062,
+   "maxX": -2030,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 14.6,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1982,
+   "maxX": -1950,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 16.9,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1822,
+   "maxX": -1790,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 21.4,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1742,
+   "maxX": -1710,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 25.4,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1662,
+   "maxX": -1630,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 11.6,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1582,
+   "maxX": -1550,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 13.8,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1502,
+   "maxX": -1470,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 16.1,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1422,
+   "maxX": -1390,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 18.3,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1342,
+   "maxX": -1310,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 22.3,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1262,
+   "maxX": -1230,
+   "minZ": -2286,
+   "maxZ": -2250,
+   "height": 24.6,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2560,
+   "maxX": -2528,
+   "minZ": -2192,
+   "maxZ": -2156,
+   "height": 18.0,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2480,
+   "maxX": -2448,
+   "minZ": -2192,
+   "maxZ": -2156,
+   "height": 20.2,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2400,
+   "maxX": -2368,
+   "minZ": -2192,
+   "maxZ": -2156,
+   "height": 22.5,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2240,
+   "maxX": -2208,
+   "minZ": -2192,
+   "maxZ": -2156,
+   "height": 12.7,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2000,
+   "maxX": -1968,
+   "minZ": -2192,
+   "maxZ": -2156,
+   "height": 21.2,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1840,
+   "maxX": -1808,
+   "minZ": -2192,
+   "maxZ": -2156,
+   "height": 25.7,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1760,
+   "maxX": -1728,
+   "minZ": -2192,
+   "maxZ": -2156,
+   "height": 11.9,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1680,
+   "maxX": -1648,
+   "minZ": -2192,
+   "maxZ": -2156,
+   "height": 15.9,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1600,
+   "maxX": -1568,
+   "minZ": -2192,
+   "maxZ": -2156,
+   "height": 18.2,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1520,
+   "maxX": -1488,
+   "minZ": -2192,
+   "maxZ": -2156,
+   "height": 20.4,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1360,
+   "maxX": -1328,
+   "minZ": -2192,
+   "maxZ": -2156,
+   "height": 24.9,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -1280,
+   "maxX": -1248,
+   "minZ": -2192,
+   "maxZ": -2156,
+   "height": 12.9,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2560,
+   "maxX": -2528,
+   "minZ": -2004,
+   "maxZ": -1968,
+   "height": 17.5,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2480,
+   "maxX": -2448,
+   "minZ": -2004,
+   "maxZ": -1968,
+   "height": 19.8,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -2400,
+   "maxX": -2368,
+   "minZ": -2004,
+   "maxZ": -1968,
+   "height": 22.0,
+   "style": "deco",
+   "district": "allapattah"
+  },
+  {
+   "minX": -3380,
+   "maxX": -3348,
+   "minZ": -60,
+   "maxZ": -24,
+   "height": 17.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3300,
+   "maxX": -3268,
+   "minZ": -60,
+   "maxZ": -24,
+   "height": 21.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3220,
+   "maxX": -3188,
+   "minZ": -60,
+   "maxZ": -24,
+   "height": 24.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3140,
+   "maxX": -3108,
+   "minZ": -60,
+   "maxZ": -24,
+   "height": 26.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2980,
+   "maxX": -2948,
+   "minZ": -60,
+   "maxZ": -24,
+   "height": 15.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2900,
+   "maxX": -2868,
+   "minZ": -60,
+   "maxZ": -24,
+   "height": 18.5,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2820,
+   "maxX": -2788,
+   "minZ": -60,
+   "maxZ": -24,
+   "height": 21.0,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3362,
+   "maxX": -3330,
+   "minZ": 34,
+   "maxZ": 70,
+   "height": 14.0,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3282,
+   "maxX": -3250,
+   "minZ": 34,
+   "maxZ": 70,
+   "height": 16.5,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3202,
+   "maxX": -3170,
+   "minZ": 34,
+   "maxZ": 70,
+   "height": 19.0,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3122,
+   "maxX": -3090,
+   "minZ": 34,
+   "maxZ": 70,
+   "height": 21.5,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2962,
+   "maxX": -2930,
+   "minZ": 34,
+   "maxZ": 70,
+   "height": 10.5,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2882,
+   "maxX": -2850,
+   "minZ": 34,
+   "maxZ": 70,
+   "height": 13.1,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2802,
+   "maxX": -2770,
+   "minZ": 34,
+   "maxZ": 70,
+   "height": 15.6,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2722,
+   "maxX": -2690,
+   "minZ": 34,
+   "maxZ": 70,
+   "height": 18.1,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3380,
+   "maxX": -3348,
+   "minZ": 128,
+   "maxZ": 164,
+   "height": 16.8,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3140,
+   "maxX": -3108,
+   "minZ": 128,
+   "maxZ": 164,
+   "height": 26.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2980,
+   "maxX": -2948,
+   "minZ": 128,
+   "maxZ": 164,
+   "height": 13.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2900,
+   "maxX": -2868,
+   "minZ": 128,
+   "maxZ": 164,
+   "height": 17.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2820,
+   "maxX": -2788,
+   "minZ": 128,
+   "maxZ": 164,
+   "height": 20.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2740,
+   "maxX": -2708,
+   "minZ": 128,
+   "maxZ": 164,
+   "height": 23.0,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3362,
+   "maxX": -3330,
+   "minZ": 222,
+   "maxZ": 258,
+   "height": 11.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3282,
+   "maxX": -3250,
+   "minZ": 222,
+   "maxZ": 258,
+   "height": 15.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3202,
+   "maxX": -3170,
+   "minZ": 222,
+   "maxZ": 258,
+   "height": 18.5,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3122,
+   "maxX": -3090,
+   "minZ": 222,
+   "maxZ": 258,
+   "height": 21.0,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3220,
+   "maxX": -3188,
+   "minZ": 316,
+   "maxZ": 352,
+   "height": 23.3,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3140,
+   "maxX": -3108,
+   "minZ": 316,
+   "maxZ": 352,
+   "height": 25.8,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2980,
+   "maxX": -2948,
+   "minZ": 316,
+   "maxZ": 352,
+   "height": 12.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2900,
+   "maxX": -2868,
+   "minZ": 316,
+   "maxZ": 352,
+   "height": 15.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2820,
+   "maxX": -2788,
+   "minZ": 316,
+   "maxZ": 352,
+   "height": 19.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2740,
+   "maxX": -2708,
+   "minZ": 316,
+   "maxZ": 352,
+   "height": 22.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3362,
+   "maxX": -3330,
+   "minZ": 410,
+   "maxZ": 446,
+   "height": 10.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3282,
+   "maxX": -3250,
+   "minZ": 410,
+   "maxZ": 446,
+   "height": 13.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3202,
+   "maxX": -3170,
+   "minZ": 410,
+   "maxZ": 446,
+   "height": 17.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3122,
+   "maxX": -3090,
+   "minZ": 410,
+   "maxZ": 446,
+   "height": 20.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2722,
+   "maxX": -2690,
+   "minZ": 410,
+   "maxZ": 446,
+   "height": 17.0,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3362,
+   "maxX": -3330,
+   "minZ": 598,
+   "maxZ": 634,
+   "height": 10.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3122,
+   "maxX": -3090,
+   "minZ": 598,
+   "maxZ": 634,
+   "height": 19.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2882,
+   "maxX": -2850,
+   "minZ": 598,
+   "maxZ": 634,
+   "height": 27.5,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2802,
+   "maxX": -2770,
+   "minZ": 598,
+   "maxZ": 634,
+   "height": 14.0,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2722,
+   "maxX": -2690,
+   "minZ": 598,
+   "maxZ": 634,
+   "height": 16.5,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3380,
+   "maxX": -3348,
+   "minZ": 692,
+   "maxZ": 728,
+   "height": 15.2,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3220,
+   "maxX": -3188,
+   "minZ": 692,
+   "maxZ": 728,
+   "height": 20.3,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3140,
+   "maxX": -3108,
+   "minZ": 692,
+   "maxZ": 728,
+   "height": 22.8,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2980,
+   "maxX": -2948,
+   "minZ": 692,
+   "maxZ": 728,
+   "height": 11.8,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2900,
+   "maxX": -2868,
+   "minZ": 692,
+   "maxZ": 728,
+   "height": 14.3,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2820,
+   "maxX": -2788,
+   "minZ": 692,
+   "maxZ": 728,
+   "height": 16.8,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2740,
+   "maxX": -2708,
+   "minZ": 692,
+   "maxZ": 728,
+   "height": 19.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3362,
+   "maxX": -3330,
+   "minZ": 786,
+   "maxZ": 822,
+   "height": 27.8,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3282,
+   "maxX": -3250,
+   "minZ": 786,
+   "maxZ": 822,
+   "height": 12.3,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3202,
+   "maxX": -3170,
+   "minZ": 786,
+   "maxZ": 822,
+   "height": 14.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2962,
+   "maxX": -2930,
+   "minZ": 786,
+   "maxZ": 822,
+   "height": 24.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2882,
+   "maxX": -2850,
+   "minZ": 786,
+   "maxZ": 822,
+   "height": 26.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2802,
+   "maxX": -2770,
+   "minZ": 786,
+   "maxZ": 822,
+   "height": 11.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2722,
+   "maxX": -2690,
+   "minZ": 786,
+   "maxZ": 822,
+   "height": 15.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3380,
+   "maxX": -3348,
+   "minZ": 880,
+   "maxZ": 916,
+   "height": 12.7,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3220,
+   "maxX": -3188,
+   "minZ": 880,
+   "maxZ": 916,
+   "height": 19.7,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3362,
+   "maxX": -3330,
+   "minZ": 974,
+   "maxZ": 1010,
+   "height": 27.3,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3282,
+   "maxX": -3250,
+   "minZ": 974,
+   "maxZ": 1010,
+   "height": 11.8,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3202,
+   "maxX": -3170,
+   "minZ": 974,
+   "maxZ": 1010,
+   "height": 14.3,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3122,
+   "maxX": -3090,
+   "minZ": 974,
+   "maxZ": 1010,
+   "height": 16.8,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2962,
+   "maxX": -2930,
+   "minZ": 974,
+   "maxZ": 1010,
+   "height": 23.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2882,
+   "maxX": -2850,
+   "minZ": 974,
+   "maxZ": 1010,
+   "height": 26.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2802,
+   "maxX": -2770,
+   "minZ": 974,
+   "maxZ": 1010,
+   "height": 10.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2722,
+   "maxX": -2690,
+   "minZ": 974,
+   "maxZ": 1010,
+   "height": 13.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3380,
+   "maxX": -3348,
+   "minZ": 1068,
+   "maxZ": 1104,
+   "height": 12.2,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3300,
+   "maxX": -3268,
+   "minZ": 1068,
+   "maxZ": 1104,
+   "height": 16.7,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3220,
+   "maxX": -3188,
+   "minZ": 1068,
+   "maxZ": 1104,
+   "height": 19.2,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3140,
+   "maxX": -3108,
+   "minZ": 1068,
+   "maxZ": 1104,
+   "height": 21.7,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2980,
+   "maxX": -2948,
+   "minZ": 1068,
+   "maxZ": 1104,
+   "height": 26.7,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2900,
+   "maxX": -2868,
+   "minZ": 1068,
+   "maxZ": 1104,
+   "height": 13.2,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2820,
+   "maxX": -2788,
+   "minZ": 1068,
+   "maxZ": 1104,
+   "height": 15.8,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2740,
+   "maxX": -2708,
+   "minZ": 1068,
+   "maxZ": 1104,
+   "height": 18.3,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -3362,
+   "maxX": -3330,
+   "minZ": 1162,
+   "maxZ": 1198,
+   "height": 24.8,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2962,
+   "maxX": -2930,
+   "minZ": 1162,
+   "maxZ": 1198,
+   "height": 23.3,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2882,
+   "maxX": -2850,
+   "minZ": 1162,
+   "maxZ": 1198,
+   "height": 25.8,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2802,
+   "maxX": -2770,
+   "minZ": 1162,
+   "maxZ": 1198,
+   "height": 10.4,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2722,
+   "maxX": -2690,
+   "minZ": 1162,
+   "maxZ": 1198,
+   "height": 12.9,
+   "style": "deco",
+   "district": "flagami"
+  },
+  {
+   "minX": -2192,
+   "maxX": -2162,
+   "minZ": 780,
+   "maxZ": 814,
+   "height": 18.2,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -2146,
+   "maxX": -2116,
+   "minZ": 780,
+   "maxZ": 814,
+   "height": 28.8,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -1778,
+   "maxX": -1748,
+   "minZ": 780,
+   "maxZ": 814,
+   "height": 27.0,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -2404,
+   "maxX": -2374,
+   "minZ": 834,
+   "maxZ": 868,
+   "height": 22.6,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -1944,
+   "maxX": -1914,
+   "minZ": 834,
+   "maxZ": 868,
+   "height": 22.0,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -1806,
+   "maxX": -1776,
+   "minZ": 834,
+   "maxZ": 868,
+   "height": 31.6,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -1760,
+   "maxX": -1730,
+   "minZ": 834,
+   "maxZ": 868,
+   "height": 22.2,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -2542,
+   "maxX": -2512,
+   "minZ": 942,
+   "maxZ": 976,
+   "height": 12.6,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -2496,
+   "maxX": -2466,
+   "minZ": 942,
+   "maxZ": 976,
+   "height": 21.0,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -2560,
+   "maxX": -2530,
+   "minZ": 996,
+   "maxZ": 1030,
+   "height": 17.0,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -2514,
+   "maxX": -2484,
+   "minZ": 996,
+   "maxZ": 1030,
+   "height": 25.4,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -2422,
+   "maxX": -2392,
+   "minZ": 996,
+   "maxZ": 1030,
+   "height": 26.6,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -2542,
+   "maxX": -2512,
+   "minZ": 1050,
+   "maxZ": 1084,
+   "height": 30.0,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -2496,
+   "maxX": -2466,
+   "minZ": 1050,
+   "maxZ": 1084,
+   "height": 20.6,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -1760,
+   "maxX": -1730,
+   "minZ": 1050,
+   "maxZ": 1084,
+   "height": 22.6,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -2560,
+   "maxX": -2530,
+   "minZ": 1104,
+   "maxZ": 1138,
+   "height": 14.4,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -2514,
+   "maxX": -2484,
+   "minZ": 1104,
+   "maxZ": 1138,
+   "height": 25.0,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -2054,
+   "maxX": -2024,
+   "minZ": 1104,
+   "maxZ": 1138,
+   "height": 24.4,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -1778,
+   "maxX": -1748,
+   "minZ": 1104,
+   "maxZ": 1138,
+   "height": 18.2,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -1990,
+   "maxX": -1960,
+   "minZ": 1158,
+   "maxZ": 1192,
+   "height": 13.8,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -1852,
+   "maxX": -1822,
+   "minZ": 1158,
+   "maxZ": 1192,
+   "height": 24.2,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -1806,
+   "maxX": -1776,
+   "minZ": 1158,
+   "maxZ": 1192,
+   "height": 13.6,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -1760,
+   "maxX": -1730,
+   "minZ": 1158,
+   "maxZ": 1192,
+   "height": 25.2,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
+   "minX": -957.5,
+   "maxX": -937.5,
+   "minZ": 838.0,
+   "maxZ": 858.0,
+   "height": 22,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -997.0,
+   "maxX": -977.0,
+   "minZ": 1032.5,
+   "maxZ": 1052.5,
+   "height": 27,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -995.5,
+   "maxX": -975.5,
+   "minZ": 955.0,
+   "maxZ": 975.0,
+   "height": 16,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -957.5,
+   "maxX": -937.5,
+   "minZ": 917.0,
+   "maxZ": 937.0,
+   "height": 15,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -919.5,
+   "maxX": -899.5,
+   "minZ": 955.0,
+   "maxZ": 975.0,
+   "height": 15,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -995.5,
+   "maxX": -975.5,
+   "minZ": 1110.0,
+   "maxZ": 1130.0,
+   "height": 27,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -957.5,
+   "maxX": -937.5,
+   "minZ": 1072.0,
+   "maxZ": 1092.0,
+   "height": 25,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -880.0,
+   "maxX": -860.0,
+   "minZ": 1070.5,
+   "maxZ": 1090.5,
+   "height": 14,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -802.5,
+   "maxX": -782.5,
+   "minZ": 917.0,
+   "maxZ": 937.0,
+   "height": 16,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -764.5,
+   "maxX": -744.5,
+   "minZ": 955.0,
+   "maxZ": 975.0,
+   "height": 17,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -763.0,
+   "maxX": -743.0,
+   "minZ": 877.5,
+   "maxZ": 897.5,
+   "height": 22,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -725.0,
+   "maxX": -705.0,
+   "minZ": 915.5,
+   "maxZ": 935.5,
+   "height": 22,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -687.0,
+   "maxX": -667.0,
+   "minZ": 877.5,
+   "maxZ": 897.5,
+   "height": 20,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -802.5,
+   "maxX": -782.5,
+   "minZ": 1072.0,
+   "maxZ": 1092.0,
+   "height": 27,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -725.0,
+   "maxX": -705.0,
+   "minZ": 1070.5,
+   "maxZ": 1090.5,
+   "height": 16,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -687.0,
+   "maxX": -667.0,
+   "minZ": 1032.5,
+   "maxZ": 1052.5,
+   "height": 15,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -647.5,
+   "maxX": -627.5,
+   "minZ": 917.0,
+   "maxZ": 937.0,
+   "height": 18,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -609.5,
+   "maxX": -589.5,
+   "minZ": 955.0,
+   "maxZ": 975.0,
+   "height": 18,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -608.0,
+   "maxX": -588.0,
+   "minZ": 877.5,
+   "maxZ": 897.5,
+   "height": 24,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -532.0,
+   "maxX": -512.0,
+   "minZ": 877.5,
+   "maxZ": 897.5,
+   "height": 22,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -492.5,
+   "maxX": -472.5,
+   "minZ": 838.0,
+   "maxZ": 858.0,
+   "height": 12,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -685.5,
+   "maxX": -665.5,
+   "minZ": 1110.0,
+   "maxZ": 1130.0,
+   "height": 14,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -532.0,
+   "maxX": -512.0,
+   "minZ": 1032.5,
+   "maxZ": 1052.5,
+   "height": 16,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -530.5,
+   "maxX": -510.5,
+   "minZ": 955.0,
+   "maxZ": 975.0,
+   "height": 22,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -492.5,
+   "maxX": -472.5,
+   "minZ": 917.0,
+   "maxZ": 937.0,
+   "height": 20,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -454.5,
+   "maxX": -434.5,
+   "minZ": 955.0,
+   "maxZ": 975.0,
+   "height": 20,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -453.0,
+   "maxX": -433.0,
+   "minZ": 877.5,
+   "maxZ": 897.5,
+   "height": 26,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -530.5,
+   "maxX": -510.5,
+   "minZ": 1110.0,
+   "maxZ": 1130.0,
+   "height": 16,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
+  },
+  {
+   "minX": -454.5,
+   "maxX": -434.5,
+   "minZ": 1110.0,
+   "maxZ": 1130.0,
+   "height": 14,
+   "style": "deco",
+   "district": "theRoads",
+   "yaw": 0.7853981633974483
   }
  ],
  "skylineTowers": [
@@ -6148,6 +10605,70 @@
    "d": 30,
    "h": 60,
    "tint": null
+  },
+  {
+   "x": -1320,
+   "z": -540,
+   "w": 30,
+   "d": 30,
+   "h": 52,
+   "tint": null
+  },
+  {
+   "x": -1720,
+   "z": -260,
+   "w": 30,
+   "d": 30,
+   "h": 34,
+   "tint": null
+  },
+  {
+   "x": -2250,
+   "z": 840,
+   "w": 30,
+   "d": 30,
+   "h": 38,
+   "tint": null
+  },
+  {
+   "x": -2380,
+   "z": 1180,
+   "w": 30,
+   "d": 30,
+   "h": 44,
+   "tint": null
+  },
+  {
+   "x": -3050,
+   "z": -760,
+   "w": 30,
+   "d": 30,
+   "h": 42,
+   "tint": null
+  },
+  {
+   "x": -2100,
+   "z": -900,
+   "w": 30,
+   "d": 30,
+   "h": 30,
+   "tint": null
+  },
+  {
+   "x": -1750,
+   "z": 560,
+   "w": 30,
+   "d": 30,
+   "h": 28,
+   "tint": null
+  },
+  {
+   "x": -880,
+   "z": -220,
+   "w": 30,
+   "d": 30,
+   "h": 36,
+   "tint": null
   }
  ],
  "pins": [
@@ -6254,6 +10775,90 @@
    "name": "Julia Tuttle Causeway",
    "x": 855,
    "z": -1760,
+   "kind": "plaza"
+  },
+  {
+   "id": "littleHavana",
+   "name": "Little Havana",
+   "x": -1750,
+   "z": 488,
+   "kind": "plaza"
+  },
+  {
+   "id": "marlinsPark",
+   "name": "Marlins Park",
+   "x": -1720,
+   "z": -80,
+   "kind": "stadium"
+  },
+  {
+   "id": "dominoPark",
+   "name": "Domino Park",
+   "x": -1640,
+   "z": 420,
+   "kind": "plaza"
+  },
+  {
+   "id": "coralGables",
+   "name": "Coral Gables",
+   "x": -2250,
+   "z": 900,
+   "kind": "plaza"
+  },
+  {
+   "id": "biltmore",
+   "name": "Biltmore Hotel",
+   "x": -2380,
+   "z": 1120,
+   "kind": "plaza"
+  },
+  {
+   "id": "theRoads",
+   "name": "The Roads",
+   "x": -700,
+   "z": 980,
+   "kind": "plaza"
+  },
+  {
+   "id": "mia",
+   "name": "Miami Intl Airport",
+   "x": -3050,
+   "z": -540,
+   "kind": "plaza"
+  },
+  {
+   "id": "overtown",
+   "name": "Overtown",
+   "x": -880,
+   "z": -140,
+   "kind": "plaza"
+  },
+  {
+   "id": "civicCenter",
+   "name": "Civic Center",
+   "x": -1320,
+   "z": -380,
+   "kind": "plaza"
+  },
+  {
+   "id": "allapattah",
+   "name": "Allapattah",
+   "x": -2100,
+   "z": -820,
+   "kind": "plaza"
+  },
+  {
+   "id": "flagami",
+   "name": "Flagami",
+   "x": -3000,
+   "z": 488,
+   "kind": "plaza"
+  },
+  {
+   "id": "sr836",
+   "name": "SR-836 Dolphin Expy",
+   "x": -1900,
+   "z": -610,
    "kind": "plaza"
   }
  ],
@@ -6417,6 +11022,126 @@
    "z": 760,
    "yaw": 0.6,
    "title": "CORAL WAY"
+  },
+  {
+   "x": -1160,
+   "z": 462,
+   "yaw": 1.5707963267948966,
+   "title": "LITTLE HAVANA"
+  },
+  {
+   "x": -1640,
+   "z": 462,
+   "yaw": 0.0,
+   "title": "CALLE OCHO"
+  },
+  {
+   "x": -1640,
+   "z": 368,
+   "yaw": 0.0,
+   "title": "DOMINO PARK"
+  },
+  {
+   "x": -1950,
+   "z": 462,
+   "yaw": 0.0,
+   "title": "TOWER THEATER"
+  },
+  {
+   "x": -1720,
+   "z": 88,
+   "yaw": 0.0,
+   "title": "MARLINS PARK"
+  },
+  {
+   "x": -1900,
+   "z": -582,
+   "yaw": 0.0,
+   "title": "SR-836 DOLPHIN EXPY"
+  },
+  {
+   "x": -2600,
+   "z": -470,
+   "yaw": 1.5707963267948966,
+   "title": "MIA AIRPORT"
+  },
+  {
+   "x": -3050,
+   "z": -352,
+   "yaw": 0.0,
+   "title": "MIAMI INTERNATIONAL"
+  },
+  {
+   "x": -2100,
+   "z": 868,
+   "yaw": 0.0,
+   "title": "MIRACLE MILE"
+  },
+  {
+   "x": -2450,
+   "z": 800,
+   "yaw": 0.0,
+   "title": "CORAL GABLES"
+  },
+  {
+   "x": -2380,
+   "z": 1064,
+   "yaw": 0.0,
+   "title": "BILTMORE"
+  },
+  {
+   "x": -2150,
+   "z": 1072,
+   "yaw": 0.0,
+   "title": "VENETIAN POOL"
+  },
+  {
+   "x": -700,
+   "z": 812,
+   "yaw": 0.7853981633974483,
+   "title": "THE ROADS"
+  },
+  {
+   "x": -1250,
+   "z": 868,
+   "yaw": 0.0,
+   "title": "CORAL WAY"
+  },
+  {
+   "x": -880,
+   "z": -196,
+   "yaw": 0.0,
+   "title": "OVERTOWN"
+  },
+  {
+   "x": -1320,
+   "z": -452,
+   "yaw": 0.0,
+   "title": "CIVIC CENTER"
+  },
+  {
+   "x": -2100,
+   "z": -748,
+   "yaw": 0.0,
+   "title": "ALLAPATTAH"
+  },
+  {
+   "x": -3000,
+   "z": 462,
+   "yaw": 0.0,
+   "title": "FLAGAMI"
+  },
+  {
+   "x": -2564,
+   "z": 820,
+   "yaw": 1.5707963267948966,
+   "title": "LEJEUNE RD"
+  },
+  {
+   "x": -2434,
+   "z": 980,
+   "yaw": 1.5707963267948966,
+   "title": "PONCE DE LEON"
   }
  ],
  "waterPolygons": [
@@ -6455,6 +11180,18 @@
    "kind": "river",
    "points": [
     [
+     -3436,
+     -1972
+    ],
+    [
+     -2600,
+     -1962
+    ],
+    [
+     -1800,
+     -1978
+    ],
+    [
      -1200,
      -1978
     ],
@@ -6489,6 +11226,200 @@
     [
      -1200,
      -1922
+    ],
+    [
+     -1800,
+     -1922
+    ],
+    [
+     -2600,
+     -1908
+    ],
+    [
+     -3436,
+     -1918
+    ]
+   ]
+  },
+  {
+   "name": "Miami River Bend",
+   "kind": "river",
+   "points": [
+    [
+     -1196,
+     273
+    ],
+    [
+     -1450,
+     198
+    ],
+    [
+     -1750,
+     103
+    ],
+    [
+     -2050,
+     18
+    ],
+    [
+     -2350,
+     -52
+    ],
+    [
+     -2650,
+     -107
+    ],
+    [
+     -2950,
+     -142
+    ],
+    [
+     -3436,
+     -172
+    ],
+    [
+     -3436,
+     -118
+    ],
+    [
+     -2950,
+     -88
+    ],
+    [
+     -2650,
+     -53
+    ],
+    [
+     -2350,
+     2
+    ],
+    [
+     -2050,
+     72
+    ],
+    [
+     -1750,
+     157
+    ],
+    [
+     -1450,
+     252
+    ],
+    [
+     -1196,
+     327
+    ]
+   ]
+  },
+  {
+   "name": "Tamiami Canal",
+   "kind": "river",
+   "points": [
+    [
+     -3436,
+     518
+    ],
+    [
+     -1140,
+     518
+    ],
+    [
+     -1140,
+     546
+    ],
+    [
+     -3436,
+     546
+    ]
+   ]
+  },
+  {
+   "name": "MIA Perimeter Canal",
+   "kind": "river",
+   "points": [
+    [
+     -2565,
+     -1240
+    ],
+    [
+     -2535,
+     -1240
+    ],
+    [
+     -2535,
+     -160
+    ],
+    [
+     -2565,
+     -160
+    ]
+   ]
+  },
+  {
+   "name": "Coral Gables Waterway",
+   "kind": "river",
+   "points": [
+    [
+     -2620,
+     1142
+    ],
+    [
+     -2300,
+     1177
+    ],
+    [
+     -2000,
+     1207
+    ],
+    [
+     -1700,
+     1237
+    ],
+    [
+     -1400,
+     1278
+    ],
+    [
+     -1400,
+     1296
+    ],
+    [
+     -1700,
+     1273
+    ],
+    [
+     -2000,
+     1243
+    ],
+    [
+     -2300,
+     1213
+    ],
+    [
+     -2620,
+     1178
+    ]
+   ]
+  },
+  {
+   "name": "Venetian Pool",
+   "kind": "river",
+   "points": [
+    [
+     -2195,
+     1105
+    ],
+    [
+     -2105,
+     1105
+    ],
+    [
+     -2105,
+     1165
+    ],
+    [
+     -2195,
+     1165
     ]
    ]
   }
@@ -6525,6 +11456,28 @@
     [
      -1196,
      -2420
+    ]
+   ]
+  },
+  {
+   "name": "West Miami",
+   "kind": "mainland",
+   "points": [
+    [
+     -3436,
+     -2416
+    ],
+    [
+     -1196,
+     -2416
+    ],
+    [
+     -1196,
+     1296
+    ],
+    [
+     -3436,
+     1296
     ]
    ]
   }
@@ -6574,6 +11527,195 @@
    "bx": 1470,
    "bz": -462,
    "halfWidth": 14
+  },
+  {
+   "name": "Little River Bridge -1450",
+   "kind": "bridge",
+   "ax": -1450,
+   "az": -2005,
+   "bx": -1450,
+   "bz": -1895,
+   "halfWidth": 11
+  },
+  {
+   "name": "Little River Bridge -1900",
+   "kind": "bridge",
+   "ax": -1900,
+   "az": -2005,
+   "bx": -1900,
+   "bz": -1895,
+   "halfWidth": 11
+  },
+  {
+   "name": "Little River Bridge -2300",
+   "kind": "bridge",
+   "ax": -2300,
+   "az": -2005,
+   "bx": -2300,
+   "bz": -1895,
+   "halfWidth": 11
+  },
+  {
+   "name": "Little River Bridge -2580",
+   "kind": "bridge",
+   "ax": -2580,
+   "az": -2005,
+   "bx": -2580,
+   "bz": -1895,
+   "halfWidth": 11
+  },
+  {
+   "name": "Miami River Bridge -1450",
+   "kind": "bridge",
+   "ax": -1450,
+   "az": 167,
+   "bx": -1450,
+   "bz": 283,
+   "halfWidth": 11
+  },
+  {
+   "name": "Miami River Bridge -1900",
+   "kind": "bridge",
+   "ax": -1900,
+   "az": 30,
+   "bx": -1900,
+   "bz": 146,
+   "halfWidth": 11
+  },
+  {
+   "name": "Miami River Bridge -2300",
+   "kind": "bridge",
+   "ax": -2300,
+   "az": -71,
+   "bx": -2300,
+   "bz": 45,
+   "halfWidth": 11
+  },
+  {
+   "name": "Miami River Bridge -2580",
+   "kind": "bridge",
+   "ax": -2580,
+   "az": -126,
+   "bx": -2580,
+   "bz": -10,
+   "halfWidth": 11
+  },
+  {
+   "name": "Tamiami Canal Bridge -3050",
+   "kind": "bridge",
+   "ax": -3050,
+   "az": 498,
+   "bx": -3050,
+   "bz": 566,
+   "halfWidth": 11
+  },
+  {
+   "name": "Tamiami Canal Bridge -2580",
+   "kind": "bridge",
+   "ax": -2580,
+   "az": 498,
+   "bx": -2580,
+   "bz": 566,
+   "halfWidth": 11
+  },
+  {
+   "name": "Tamiami Canal Bridge -2300",
+   "kind": "bridge",
+   "ax": -2300,
+   "az": 498,
+   "bx": -2300,
+   "bz": 566,
+   "halfWidth": 11
+  },
+  {
+   "name": "Tamiami Canal Bridge -1900",
+   "kind": "bridge",
+   "ax": -1900,
+   "az": 498,
+   "bx": -1900,
+   "bz": 566,
+   "halfWidth": 11
+  },
+  {
+   "name": "Tamiami Canal Bridge -1450",
+   "kind": "bridge",
+   "ax": -1450,
+   "az": 498,
+   "bx": -1450,
+   "bz": 566,
+   "halfWidth": 11
+  },
+  {
+   "name": "Gables Waterway Bridge -2580",
+   "kind": "bridge",
+   "ax": -2580,
+   "az": 1108,
+   "bx": -2580,
+   "bz": 1212,
+   "halfWidth": 11
+  },
+  {
+   "name": "Gables Waterway Bridge -2450",
+   "kind": "bridge",
+   "ax": -2450,
+   "az": 1126,
+   "bx": -2450,
+   "bz": 1230,
+   "halfWidth": 11
+  },
+  {
+   "name": "Gables Waterway Bridge -2300",
+   "kind": "bridge",
+   "ax": -2300,
+   "az": 1143,
+   "bx": -2300,
+   "bz": 1247,
+   "halfWidth": 11
+  },
+  {
+   "name": "Granada Waterway Bridge",
+   "kind": "bridge",
+   "ax": -2075,
+   "az": 1150,
+   "bx": -1965,
+   "bz": 1290,
+   "halfWidth": 11
+  },
+  {
+   "name": "MIA Canal Bridge NW 26th",
+   "kind": "bridge",
+   "ax": -2595,
+   "az": -972,
+   "bx": -2505,
+   "bz": -972,
+   "halfWidth": 11
+  },
+  {
+   "name": "MIA Canal Bridge NW 36th",
+   "kind": "bridge",
+   "ax": -2595,
+   "az": -712,
+   "bx": -2505,
+   "bz": -712,
+   "halfWidth": 11
+  },
+  {
+   "name": "MIA Canal Bridge Flagler",
+   "kind": "bridge",
+   "ax": -2595,
+   "az": -212,
+   "bx": -2505,
+   "bz": -212,
+   "halfWidth": 11
+  },
+  {
+   "name": "SR-836 MIA Canal Bridge",
+   "kind": "bridge",
+   "ax": -2620,
+   "az": -512,
+   "bx": -2480,
+   "bz": -548,
+   "halfWidth": 13
   }
  ],
  "districtZones": [
@@ -6612,6 +11754,96 @@
    "minZ": -1800,
    "maxZ": -1100,
    "priority": 40
+  },
+  {
+   "id": "mia",
+   "name": "Miami International Airport",
+   "minX": -3440,
+   "maxX": -2580,
+   "minZ": -2420,
+   "maxZ": -120,
+   "priority": 60
+  },
+  {
+   "id": "marlinsPark",
+   "name": "loanDepot Park",
+   "minX": -1950,
+   "maxX": -1500,
+   "minZ": -340,
+   "maxZ": 180,
+   "priority": 55
+  },
+  {
+   "id": "coralGables",
+   "name": "Coral Gables",
+   "minX": -2620,
+   "maxX": -1680,
+   "minZ": 760,
+   "maxZ": 1300,
+   "priority": 50
+  },
+  {
+   "id": "theRoads",
+   "name": "The Roads",
+   "minX": -1080,
+   "maxX": -320,
+   "minZ": 760,
+   "maxZ": 1220,
+   "priority": 50
+  },
+  {
+   "id": "littleHavana",
+   "name": "Little Havana",
+   "minX": -2620,
+   "maxX": -1140,
+   "minZ": 180,
+   "maxZ": 760,
+   "priority": 45
+  },
+  {
+   "id": "civicCenter",
+   "name": "Civic Center",
+   "minX": -1520,
+   "maxX": -1140,
+   "minZ": -650,
+   "maxZ": 180,
+   "priority": 45
+  },
+  {
+   "id": "overtown",
+   "name": "Overtown",
+   "minX": -1140,
+   "maxX": -650,
+   "minZ": -650,
+   "maxZ": 260,
+   "priority": 45
+  },
+  {
+   "id": "allapattah",
+   "name": "Allapattah",
+   "minX": -2620,
+   "maxX": -1140,
+   "minZ": -1850,
+   "maxZ": -650,
+   "priority": 40
+  },
+  {
+   "id": "flagami",
+   "name": "Flagami",
+   "minX": -3440,
+   "maxX": -2620,
+   "minZ": -120,
+   "maxZ": 1300,
+   "priority": 40
+  },
+  {
+   "id": "allapattah",
+   "name": "Allapattah / Hialeah",
+   "minX": -2620,
+   "maxX": -1140,
+   "minZ": -2420,
+   "maxZ": -1850,
+   "priority": 35
   }
  ]
 }

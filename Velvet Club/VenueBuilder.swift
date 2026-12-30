@@ -393,6 +393,8 @@ enum VenueBuilder {
             let halfW = poly.halfWidth
             let fullW = halfW * 2.0
             let isCauseway = poly.kind == "causeway"
+            let isRunway = poly.kind == "runway"
+            let isExpressway = poly.kind == "expressway"
             let pts = poly.points
             guard pts.count >= 2 else { continue }
 
@@ -452,8 +454,10 @@ enum VenueBuilder {
 
                     guard detailed else { continue }
 
-                    // Raised stone curbs & flanking sidewalks on dry ground
-                    if !overWater && bridgeY <= 0.01 {
+                    // Raised stone curbs & flanking sidewalks on dry ground.
+                    // Runways and expressways get neither.
+                    if !overWater && bridgeY <= 0.01
+                        && !isRunway && !isExpressway {
                         for side: Float in [-1, 1] {
                             let curbOff = side * (halfW + 0.14)
                             let cx = midX + rightX * curbOff
@@ -483,7 +487,9 @@ enum VenueBuilder {
                     }
 
                     // Double-yellow center median clearly above wet asphalt
-                    for offset: Float in [-0.15, 0.15] {
+                    let medianOffsets: [Float] = isRunway
+                        ? [] : [-0.15, 0.15]
+                    for offset in medianOffsets {
                         let mx = midX + rightX * offset
                         let mz = midZ + rightZ * offset
                         let line = bank.entity(
@@ -509,8 +515,18 @@ enum VenueBuilder {
                         holder.addChild(shoulder)
                     }
 
+                    // Runway centreline dashes.
+                    if isRunway && (s % 2 == 0) {
+                        let dash = bank.entity(
+                            mesh: bank.box(SIMD3<Float>(0.5, 0.012, min(6.0, stepLen * 0.6))),
+                            material: bank.lanePaint,
+                            at: SIMD3<Float>(lx, deckY + 0.012, lz),
+                            name: "runwayCenterline")
+                        dash.orientation = qYaw
+                        holder.addChild(dash)
+                    }
                     // Dashed white lane dividers on 4-lane boulevards & arterials
-                    if halfW >= 6.0 && (s % 2 == 0) {
+                    if !isRunway && halfW >= 6.0 && (s % 2 == 0) {
                         for side: Float in [-1, 1] {
                             let laneOff = side * (halfW * 0.5)
                             let dxPos = midX + rightX * laneOff
@@ -526,7 +542,8 @@ enum VenueBuilder {
                     }
 
                     // Zebra crosswalk every 6th sub-segment (~84 m) on dry urban roads
-                    if !overWater && bridgeY <= 0.01 && s > 0 && (s % 6 == 0) {
+                    if !overWater && bridgeY <= 0.01 && s > 0 && (s % 6 == 0)
+                        && !isRunway && !isExpressway {
                         let crossSpan = halfW - 0.8
                         var lat: Float = -crossSpan
                         while lat <= crossSpan {
@@ -792,11 +809,7 @@ enum VenueBuilder {
         bank: CityMeshBank,
         full: Bool
     ) {
-        for lot in CityMap.lots {
-            let centerX = (lot.minX + lot.maxX) * 0.5
-            let centerZ = (lot.minZ + lot.maxZ) * 0.5
-            guard contains(origin: origin, x: centerX, z: centerZ)
-            else { continue }
+        for lot in CityMap.lots(inChunkAt: origin) {
             addLot(lot, to: holder, origin: origin, bank: bank, full: full)
         }
     }
@@ -2623,7 +2636,7 @@ enum VenueBuilder {
         if CityMap.isRoad(x: x, z: z) || CityMap.isWater(x: x, z: z) {
             return false
         }
-        for lot in CityMap.lots {
+        for lot in CityMap.lots(near: x, z: z) {
             if x >= lot.minX - pad && x <= lot.maxX + pad
                 && z >= lot.minZ - pad && z <= lot.maxZ + pad {
                 return false
@@ -2651,7 +2664,9 @@ enum VenueBuilder {
 
         // 1. Palms, glowing Art Deco streetlamps & benches along curved Miami roads
         for poly in CityMap.roadPolylines {
-            guard poly.kind != "causeway" else { continue }
+            guard poly.kind != "causeway"
+                && poly.kind != "runway"
+                && poly.kind != "expressway" else { continue }
             guard poly.bounds.maxX >= chunkMinX && poly.bounds.minX <= chunkMaxX
                 && poly.bounds.maxZ >= chunkMinZ && poly.bounds.minZ <= chunkMaxZ
             else { continue }

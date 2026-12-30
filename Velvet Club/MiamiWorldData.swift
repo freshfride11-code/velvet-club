@@ -173,17 +173,23 @@ enum MiamiWorldLoader {
             source: "fallback-miami",
             originLat: 25.7745,
             originLon: -80.1875,
-            bounds: .init(minX: -1200, maxX: 2400, minZ: -2420, maxZ: 1300, chunkSize: 160),
+            bounds: .init(minX: -3440, maxX: 2400, minZ: -2420, maxZ: 1300, chunkSize: 160),
             eastWestRoads: [
                 .init(minX: -1140, maxX: 2100, minZ: 4.2, maxZ: 16.8,
                       name: "Biscayne Blvd / MacArthur I-395", kind: "boulevard"),
                 .init(minX: -1140, maxX: 2100, minZ: -462, maxZ: -446,
-                      name: "Venetian Causeway", kind: "arterial")
+                      name: "Venetian Causeway", kind: "arterial"),
+                .init(minX: -3400, maxX: -1140, minZ: 480, maxZ: 496,
+                      name: "Calle Ocho / SW 8th St", kind: "arterial"),
+                .init(minX: -2580, maxX: -1140, minZ: -220, maxZ: -204,
+                      name: "Flagler St West", kind: "arterial")
             ],
             northSouthRoads: [
                 .init(x: -140, minZ: -1160, maxZ: 1160, halfWidth: 7.2, name: "Brickell Ave"),
                 .init(x: 60, minZ: -1160, maxZ: 1160, halfWidth: 7.4, name: "Biscayne Waterfront Ave"),
-                .init(x: 2088, minZ: -1140, maxZ: 880, halfWidth: 7.2, name: "Ocean Drive")
+                .init(x: 2088, minZ: -1140, maxZ: 880, halfWidth: 7.2, name: "Ocean Drive"),
+                .init(x: -1900, minZ: -2280, maxZ: 1180, halfWidth: 7.2, name: "NW/SW 27th Ave"),
+                .init(x: -2580, minZ: -2280, maxZ: 1296, halfWidth: 7.6, name: "LeJeune Rd")
             ],
             roadPolylines: [],
             waterRects: [
@@ -196,6 +202,7 @@ enum MiamiWorldLoader {
                 .init(minX: -1196, maxX: 250, minZ: 336, maxZ: 1296, name: "Brickell", kind: "mainland"),
                 .init(minX: 1460, maxX: 2254, minZ: -2420, maxZ: 920, name: "Miami Beach", kind: "island"),
                 .init(minX: -1196, maxX: 180, minZ: -2420, maxZ: -1296, name: "North Mainland", kind: "mainland"),
+                .init(minX: -3436, maxX: -1196, minZ: -2416, maxZ: 1296, name: "West Miami", kind: "mainland"),
                 .init(minX: 240, maxX: 1470, minZ: -1779, maxZ: -1735, name: "Julia Tuttle Causeway", kind: "causeway"),
                 .init(minX: 240, maxX: 1470, minZ: -2.5, maxZ: 23.5, name: "MacArthur Causeway", kind: "causeway"),
                 .init(minX: 240, maxX: 1470, minZ: -469, maxZ: -439, name: "Venetian Causeway", kind: "causeway")
@@ -237,7 +244,34 @@ enum MiamiWorldLoader {
                       minZ: -1800, maxZ: -1296, priority: 40),
                 .init(id: "edgewater", name: "Edgewater",
                       minX: -150, maxX: 260,
-                      minZ: -1800, maxZ: -1100, priority: 40)
+                      minZ: -1800, maxZ: -1100, priority: 40),
+                .init(id: "mia", name: "Miami International Airport",
+                      minX: -3440, maxX: -2580,
+                      minZ: -2420, maxZ: -120, priority: 60),
+                .init(id: "littleHavana", name: "Little Havana",
+                      minX: -2620, maxX: -1140,
+                      minZ: 180, maxZ: 760, priority: 45),
+                .init(id: "coralGables", name: "Coral Gables",
+                      minX: -2620, maxX: -1680,
+                      minZ: 760, maxZ: 1300, priority: 50),
+                .init(id: "theRoads", name: "The Roads",
+                      minX: -1080, maxX: -320,
+                      minZ: 760, maxZ: 1220, priority: 50),
+                .init(id: "overtown", name: "Overtown",
+                      minX: -1140, maxX: -650,
+                      minZ: -650, maxZ: 260, priority: 45),
+                .init(id: "civicCenter", name: "Civic Center",
+                      minX: -1520, maxX: -1140,
+                      minZ: -650, maxZ: 180, priority: 45),
+                .init(id: "allapattah", name: "Allapattah",
+                      minX: -2620, maxX: -1140,
+                      minZ: -2420, maxZ: -650, priority: 40),
+                .init(id: "flagami", name: "Flagami",
+                      minX: -3440, maxX: -2620,
+                      minZ: -120, maxZ: 1300, priority: 40),
+                .init(id: "marlinsPark", name: "loanDepot Park",
+                      minX: -1950, maxX: -1500,
+                      minZ: -340, maxZ: 180, priority: 55)
             ]
         )
     }

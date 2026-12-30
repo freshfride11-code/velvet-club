@@ -49,7 +49,7 @@ def in_poly(x, z, pts):
 def main():
     m = json.load(open(sys.argv[1]))
     b = m["bounds"]
-    check(b["minX"] <= -1200 and b["maxX"] >= 2400
+    check(b["minX"] <= -3440 and b["maxX"] >= 2400
           and b["minZ"] <= -2420 and b["maxZ"] >= 1300,
           f"bounds never shrink {b}")
 
@@ -112,13 +112,18 @@ def main():
                 return True
         return False
 
-    # New lots (north districts) clear of roads/water.
+    # New lots (north + west districts) clear.
     ew = [(r["minX"], r["maxX"], r["minZ"], r["maxZ"])
           for r in m["eastWestRoads"]]
     ns = [(r["x"] - r["halfWidth"], r["x"] + r["halfWidth"],
            r["minZ"], r["maxZ"])
           for r in m["northSouthRoads"]]
-    north = [l for l in m["lots"] if l["maxZ"] < -1100]
+    north = [l for l in m["lots"]
+             if l["maxZ"] < -1100 or l["minX"] < -1100
+             or l.get("district") in (
+                 "littleHavana", "civicCenter",
+                 "allapattah", "flagami",
+                 "coralGables", "theRoads")]
     bad = []
     for l in north:
         cx, cz = (l["minX"] + l["maxX"]) / 2, \
@@ -139,10 +144,10 @@ def main():
                 bad.append((l, "polyline overlap"))
                 break
     check(not bad,
-          f"north lots clear ({len(north)} lots, "
+          f"new lots clear ({len(north)} lots, "
           f"{len(bad)} bad {bad[:3]})")
 
-    # Lot-lot overlap in the north.
+    # Lot-lot overlap in new districts.
     bad = 0
     for i, a in enumerate(north):
         for c in north[i + 1:]:
@@ -150,7 +155,7 @@ def main():
                     and a["minZ"] < c["maxZ"] \
                     and a["maxZ"] > c["minZ"]:
                 bad += 1
-    check(bad == 0, f"north lot overlaps = {bad}")
+    check(bad == 0, f"new lot overlaps = {bad}")
 
     # Road graph: segments split at intersections, BFS.
     segs = []
@@ -160,6 +165,8 @@ def main():
     for r in m["northSouthRoads"]:
         segs.append(((r["x"], r["minZ"]), (r["x"], r["maxZ"])))
     for poly in m["roadPolylines"]:
+        if poly.get("kind") == "runway":
+            continue
         pts = [tuple(p) for p in poly["points"]]
         segs += list(zip(pts, pts[1:]))
 

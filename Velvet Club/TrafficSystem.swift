@@ -859,7 +859,11 @@ final class TrafficSystem {
 
     private func spawnPolyTraffic() {
         let generation = loadGeneration
-        let polys = CityMap.roadPolylines
+        // Diagonal traffic drives boulevards, causeways,
+        // arterials and the expressway. Local diagonal
+        // streets (The Roads, Gables circles) and the
+        // MIA runway never spawn follower cars.
+        let polys = Self.polyTrafficRoads
         guard !polys.isEmpty,
               VelvetPackStore.flag(
                 "traffic.polylineEnabled", true)
@@ -911,8 +915,14 @@ final class TrafficSystem {
         }
     }
 
+    private static let polyTrafficRoads:
+        [CityRoadPolyline] = CityMap.roadPolylines.filter {
+            ["boulevard", "causeway", "arterial",
+             "expressway"].contains($0.kind)
+        }
+
     private func placePolyCar(_ car: inout PolyCar) {
-        let poly = CityMap.roadPolylines[car.polyIndex]
+        let poly = Self.polyTrafficRoads[car.polyIndex]
         let sample = poly.sample(at: car.s)
         let forward = sample.tangent * car.direction
         // Right-hand lane: right of forward in xz.
@@ -955,7 +965,7 @@ final class TrafficSystem {
         }
         for index in polyCars.indices {
             var car = polyCars[index]
-            let poly = CityMap.roadPolylines[car.polyIndex]
+            let poly = Self.polyTrafficRoads[car.polyIndex]
             let sample = poly.sample(at: car.s)
             let forward = sample.tangent * car.direction
             var target = car.cruise

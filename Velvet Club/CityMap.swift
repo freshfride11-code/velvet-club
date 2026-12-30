@@ -41,6 +41,15 @@ enum CityDistrict: String, Sendable, CaseIterable {
     case designDistrict
     case littleHaiti
     case midBeach
+    case littleHavana
+    case marlinsPark
+    case coralGables
+    case theRoads
+    case mia
+    case overtown
+    case civicCenter
+    case allapattah
+    case flagami
 
     var displayName: String {
         switch self {
@@ -63,6 +72,15 @@ enum CityDistrict: String, Sendable, CaseIterable {
         case .designDistrict: return "Miami Design District"
         case .littleHaiti: return "Little Haiti"
         case .midBeach: return "Mid-Beach"
+        case .littleHavana: return "Little Havana · Calle Ocho"
+        case .marlinsPark: return "loanDepot Park · Marlins"
+        case .coralGables: return "Coral Gables"
+        case .theRoads: return "The Roads"
+        case .mia: return "Miami International Airport"
+        case .overtown: return "Overtown"
+        case .civicCenter: return "Civic Center · Health District"
+        case .allapattah: return "Allapattah"
+        case .flagami: return "Flagami"
         }
     }
 }
@@ -593,6 +611,43 @@ enum CityMap {
                 halfWidth: max(2, spec.halfWidth))
         }
 
+    /// Lots bucketed by chunk coord (ix, iz packed),
+    /// so chunk builds never scan the whole city.
+    static let lotsByChunk: [Int: [CityLot]] = {
+        var buckets: [Int: [CityLot]] = [:]
+        for lot in lots {
+            let cx = (lot.minX + lot.maxX) * 0.5
+            let cz = (lot.minZ + lot.maxZ) * 0.5
+            let ix = Int(floor((cx - minX) / chunkSize))
+            let iz = Int(floor((cz - minZ) / chunkSize))
+            buckets[ix * 4096 + iz, default: []].append(lot)
+        }
+        return buckets
+    }()
+
+    static func lots(inChunkAt origin: SIMD3<Float>)
+        -> [CityLot] {
+        let ix = Int(floor((origin.x - minX) / chunkSize))
+        let iz = Int(floor((origin.z - minZ) / chunkSize))
+        return lotsByChunk[ix * 4096 + iz] ?? []
+    }
+
+    /// Lots in the 3x3 chunks around a point, for
+    /// prop clearance without a whole-city scan.
+    static func lots(near x: Float, z: Float)
+        -> [CityLot] {
+        let ix = Int(floor((x - minX) / chunkSize))
+        let iz = Int(floor((z - minZ) / chunkSize))
+        var out: [CityLot] = []
+        for dx in -1...1 {
+            for dz in -1...1 {
+                out += lotsByChunk[
+                    (ix + dx) * 4096 + (iz + dz)] ?? []
+            }
+        }
+        return out
+    }
+
     static let districtZones:
         [MiamiWorldManifest.DistrictZoneSpec] =
         (manifest.districtZones ?? []).sorted {
@@ -678,6 +733,15 @@ enum CityMap {
             anchors.append(SIMD3<Float>(1912, 6.0, z))
             anchors.append(SIMD3<Float>(-132, 6.0, z))
             z += 72
+        }
+        var westX: Float = -3360
+        while westX <= -1180 {
+            // Calle Ocho, Flagler, Coral Way / Miracle Mile
+            anchors.append(SIMD3<Float>(westX, 6.0, 474))
+            anchors.append(SIMD3<Float>(westX + 24, 6.0, 502))
+            anchors.append(SIMD3<Float>(westX, 6.0, -226))
+            anchors.append(SIMD3<Float>(westX, 6.0, 884))
+            westX += 64
         }
         for venue in venues {
             anchors.append(SIMD3<Float>(
@@ -824,12 +888,39 @@ enum CityMap {
             BridgeSpan(minX: 140, maxX: 205, minZ: -1995, maxZ: -1905, alongX: false, apexHeight: 3.0),
             // Biscayne-Brickell dogleg over the Miami River
             BridgeSpan(minX: -130, maxX: 55, minZ: 255, maxZ: 345, alongX: false, apexHeight: 4.2),
+            // West NS avenues over Little River
+            BridgeSpan(minX: -1462, maxX: -1438, minZ: -2005, maxZ: -1895, alongX: false, apexHeight: 3.0),
+            BridgeSpan(minX: -1912, maxX: -1888, minZ: -2005, maxZ: -1895, alongX: false, apexHeight: 3.0),
+            BridgeSpan(minX: -2312, maxX: -2288, minZ: -2005, maxZ: -1895, alongX: false, apexHeight: 3.0),
+            BridgeSpan(minX: -2592, maxX: -2568, minZ: -2005, maxZ: -1895, alongX: false, apexHeight: 3.0),
+            // West NS avenues over the Miami River bend
+            BridgeSpan(minX: -1462, maxX: -1438, minZ: 167, maxZ: 283, alongX: false, apexHeight: 3.2),
+            BridgeSpan(minX: -1912, maxX: -1888, minZ: 30, maxZ: 146, alongX: false, apexHeight: 3.2),
+            BridgeSpan(minX: -2312, maxX: -2288, minZ: -71, maxZ: 45, alongX: false, apexHeight: 3.2),
+            BridgeSpan(minX: -2592, maxX: -2568, minZ: -126, maxZ: -10, alongX: false, apexHeight: 3.2),
+            // NS avenues over the Tamiami Canal
+            BridgeSpan(minX: -3062, maxX: -3038, minZ: 498, maxZ: 566, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -2592, maxX: -2568, minZ: 498, maxZ: 566, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -2312, maxX: -2288, minZ: 498, maxZ: 566, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -1912, maxX: -1888, minZ: 498, maxZ: 566, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -1462, maxX: -1438, minZ: 498, maxZ: 566, alongX: false, apexHeight: 2.6),
+            // NS avenues over the Coral Gables Waterway
+            BridgeSpan(minX: -2592, maxX: -2568, minZ: 1108, maxZ: 1212, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -2462, maxX: -2438, minZ: 1126, maxZ: 1230, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -2312, maxX: -2288, minZ: 1143, maxZ: 1247, alongX: false, apexHeight: 2.6),
+            // EW roads over the MIA perimeter canal
+            BridgeSpan(minX: -2595, maxX: -2505, minZ: -984, maxZ: -960, alongX: true, apexHeight: 2.6),
+            BridgeSpan(minX: -2595, maxX: -2505, minZ: -724, maxZ: -700, alongX: true, apexHeight: 2.6),
+            BridgeSpan(minX: -2595, maxX: -2505, minZ: -224, maxZ: -200, alongX: true, apexHeight: 2.6),
             // Island connector bridges (Watson -> Venetian West, Star -> Venetian East)
             BridgeSpan(minX: 588, maxX: 612, minZ: -322, maxZ: -148, alongX: false, apexHeight: 4.0),
             BridgeSpan(minX: 1048, maxX: 1072, minZ: -322, maxZ: -178, alongX: false, apexHeight: 4.0)
         ]
-        // Miami River bridges along every Mainland N-S avenue (z = 262..338)
-        for road in northSouthRoads where road.x <= 230 {
+        // Miami River bridges along every core Mainland
+        // N-S avenue (z = 262..338). West avenues cross
+        // the river bend at their own spans above.
+        for road in northSouthRoads
+        where road.x <= 230 && road.x >= -1200 {
             let hw = road.halfWidth + 4.0
             spans.append(BridgeSpan(
                 minX: road.x - hw, maxX: road.x + hw,
