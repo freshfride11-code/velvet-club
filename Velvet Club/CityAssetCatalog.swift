@@ -121,41 +121,31 @@ final class CityAssetCatalog {
 
         skyscrapers = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.skyscrapersPrefix", "city-skyscraper-")) }
 
-        // Verified 2K-PBR 3D skyscrapers, aqua balcony condos, Art Deco spires, and luxury hotels
-        let curatedSkyscrapers: [String] = VelvetPackStore.list(
-            "catalog.miamiSkyscrapers", [
-            "city-skyscraper-grab-highrise",
-            "city-skyscraper-grab-artdeco",
-            "city-skyscraper-grab-office",
-            "city-skyscraper-grab-modernoffice",
-            "city-skyscraper-grab-coralcondo",
-            "city-skyscraper-grab-classic",
-            "city-skyscraper-grab-hotel",
-            "city-skyscraper-grab-medtower"
-        ]).filter { found.contains($0) }
-        miamiSkyscrapers = curatedSkyscrapers.isEmpty ? skyscrapers : curatedSkyscrapers
+        // 8 realistic real-photo OpenUSD Miami skyscrapers & Brickell luxury balcony condo towers
+        let realMiamiSkyscrapers: [String] = [
+            "city-miami-real-brickell-condo",
+            "city-miami-real-aqua-glass",
+            "city-miami-real-obsidian-tower",
+            "city-miami-real-silver-spire",
+            "city-miami-real-white-terrace",
+            "city-miami-real-bronze-exec",
+            "city-miami-real-supertall-glass",
+            "city-miami-real-limestone-deco"
+        ].filter { found.contains($0) }
+        miamiSkyscrapers = realMiamiSkyscrapers.isEmpty ? skyscrapers : realMiamiSkyscrapers
 
-        // Verified 2K-PBR 3D Miami urban buildings, retro theaters, corner shops, cafes, and malls
-        let curatedArtDeco: [String] = VelvetPackStore.list(
-            "catalog.miamiArtDeco", [
-            "city-building-grab-mixed",
-            "city-building-grab-shoprow",
-            "city-building-grab-cafe",
-            "city-building-grab-cornershop",
-            "city-building-grab-deptstore",
-            "city-building-grab-mall",
-            "city-building-grab-theater",
-            "city-building-grab-cinema",
-            "city-building-grab-pizzeria",
-            "city-building-grab-pharmacy",
-            "city-building-grab-walkup",
-            "city-building-grab-block",
-            "city-building-grab-bank",
-            "city-building-grab-fitness",
-            "city-building-grab-dealership",
-            "city-building-grab-markethall"
-        ]).filter { found.contains($0) }
-        miamiArtDeco = curatedArtDeco.isEmpty ? buildings : curatedArtDeco
+        // 8 realistic real-photo OpenUSD Miami mid-rises, Art Deco hotels & commercial buildings
+        let realMiamiUrban: [String] = [
+            "city-miami-real-midrise-glass",
+            "city-miami-real-midrise-condo",
+            "city-miami-real-deco-hotel",
+            "city-miami-real-coral-deco",
+            "city-miami-real-plaza-tower",
+            "city-miami-real-historic-hotel",
+            "city-miami-real-silver-midrise",
+            "city-miami-real-gallery-loft"
+        ].filter { found.contains($0) }
+        miamiArtDeco = realMiamiUrban.isEmpty ? buildings : realMiamiUrban
 
         shops = sorted.filter { $0.hasPrefix(VelvetPackStore.text("catalog.shopsPrefix", "shop-")) }
         miamiSouthBeachShops = [

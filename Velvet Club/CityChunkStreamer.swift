@@ -1487,7 +1487,7 @@ final class CityChunkStreamer {
                         let sX = min(2.4, max(0.75, tw / ex))
                         let sZ = min(2.4, max(0.75, td / ez))
                         let sXZ = min(sX, sZ)
-                        let sY = min(3.2, max(1.0, targetH / ey))
+                        let sY = min(2.2, max(0.65, targetH / ey))
                         clone.scale = clone.scale * SIMD3<Float>(sXZ, sY, sXZ)
                         var pos = SIMD3<Float>(tx, 0, tz)
                         if b.min.y.isFinite && abs(b.min.y) > 0.02 {
