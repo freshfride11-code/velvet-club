@@ -1185,7 +1185,12 @@ final class TrafficSystem {
             // Keep north-south avenue traffic active around the player:
             // South Beach -> Collins Ave (1920) & Ocean Drive (2088);
             // Mainland -> Brickell Ave (-140) & Biscayne Waterfront Ave (60).
+            // Key Biscayne is also x > 1420; only the
+            // barrier island north of Government Cut
+            // uses the Collins/Ocean cross lanes. South
+            // diagonals are polyline-follower traffic.
             let inSouthBeach = playerPosition.x > 1420
+                && playerPosition.z < 1000
             let lanePair: (southX: Float, northX: Float)
             if inSouthBeach {
                 lanePair = index % 2 == 0

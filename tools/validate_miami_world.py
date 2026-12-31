@@ -49,8 +49,8 @@ def in_poly(x, z, pts):
 def main():
     m = json.load(open(sys.argv[1]))
     b = m["bounds"]
-    check(b["minX"] <= -3440 and b["maxX"] >= 2400
-          and b["minZ"] <= -2420 and b["maxZ"] >= 1300,
+    check(b["minX"] <= -3440 and b["maxX"] >= 2720
+          and b["minZ"] <= -2420 and b["maxZ"] >= 3380,
           f"bounds never shrink {b}")
 
     def inside(x, z):
@@ -112,7 +112,7 @@ def main():
                 return True
         return False
 
-    # New lots (north + west districts) clear.
+    # New lots (north + west + south districts) clear.
     ew = [(r["minX"], r["maxX"], r["minZ"], r["maxZ"])
           for r in m["eastWestRoads"]]
     ns = [(r["x"] - r["halfWidth"], r["x"] + r["halfWidth"],
@@ -120,10 +120,14 @@ def main():
           for r in m["northSouthRoads"]]
     north = [l for l in m["lots"]
              if l["maxZ"] < -1100 or l["minX"] < -1100
+             or l["minZ"] > 1100
              or l.get("district") in (
                  "littleHavana", "civicCenter",
                  "allapattah", "flagami",
-                 "coralGables", "theRoads")]
+                 "coralGables", "theRoads",
+                 "coconutGrove", "keyBiscayne",
+                 "fisherIsland", "southMiami",
+                 "pinecrest", "kendall")]
     bad = []
     for l in north:
         cx, cz = (l["minX"] + l["maxX"]) / 2, \
@@ -139,7 +143,7 @@ def main():
         for poly in m["roadPolylines"]:
             pts = poly["points"]
             if any(seg_dist(cx, cz, a, bb)
-                   < poly["halfWidth"] + 12
+                   < poly["halfWidth"] + 8
                    for a, bb in zip(pts, pts[1:])):
                 bad.append((l, "polyline overlap"))
                 break

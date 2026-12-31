@@ -50,6 +50,14 @@ enum CityDistrict: String, Sendable, CaseIterable {
     case civicCenter
     case allapattah
     case flagami
+    case coconutGrove
+    case vizcaya
+    case virginiaKey
+    case keyBiscayne
+    case fisherIsland
+    case southMiami
+    case pinecrest
+    case kendall
 
     var displayName: String {
         switch self {
@@ -81,6 +89,14 @@ enum CityDistrict: String, Sendable, CaseIterable {
         case .civicCenter: return "Civic Center · Health District"
         case .allapattah: return "Allapattah"
         case .flagami: return "Flagami"
+        case .coconutGrove: return "Coconut Grove"
+        case .vizcaya: return "Vizcaya Museum & Gardens"
+        case .virginiaKey: return "Virginia Key"
+        case .keyBiscayne: return "Key Biscayne"
+        case .fisherIsland: return "Fisher Island"
+        case .southMiami: return "South Miami"
+        case .pinecrest: return "Pinecrest"
+        case .kendall: return "Kendall"
         }
     }
 }
@@ -743,6 +759,24 @@ enum CityMap {
             anchors.append(SIMD3<Float>(westX, 6.0, 884))
             westX += 64
         }
+        // South diagonals: US-1, Bayshore/Old Cutler,
+        // Rickenbacker/Crandon, Grove village.
+        let southAnchors: [(Float, Float)] = [
+            (-420, 1480), (-680, 1600), (-950, 1740),
+            (-1250, 1880), (-1600, 2020), (-1950, 2180),
+            (-2350, 2380), (-2750, 2620), (-3150, 2900),
+            (-360, 1480), (-520, 1620), (-620, 1880),
+            (-850, 2020), (-1020, 2280), (-1180, 2580),
+            (-1320, 2920), (60, 1470), (360, 1580),
+            (650, 1720), (900, 1900), (1120, 2080),
+            (1280, 2280), (1380, 2480), (1450, 2700),
+            (1480, 2920), (1520, 3120), (-640, 1560),
+            (-700, 1600), (-260, 1380), (1600, 3260)
+        ]
+        for (ax, az) in southAnchors {
+            anchors.append(SIMD3<Float>(ax + 10, 6.0, az + 10))
+            anchors.append(SIMD3<Float>(ax - 10, 6.0, az - 10))
+        }
         for venue in venues {
             anchors.append(SIMD3<Float>(
                 venue.counter.x, 3.8, venue.counter.z))
@@ -912,6 +946,23 @@ enum CityMap {
             BridgeSpan(minX: -2595, maxX: -2505, minZ: -984, maxZ: -960, alongX: true, apexHeight: 2.6),
             BridgeSpan(minX: -2595, maxX: -2505, minZ: -724, maxZ: -700, alongX: true, apexHeight: 2.6),
             BridgeSpan(minX: -2595, maxX: -2505, minZ: -224, maxZ: -200, alongX: true, apexHeight: 2.6),
+            // Rickenbacker: William Powell Bridge arch
+            // over the bay channel + Bear Cut Bridge.
+            BridgeSpan(minX: -60, maxX: 420, minZ: 1410, maxZ: 1640, alongX: true, apexHeight: 12.0),
+            BridgeSpan(minX: 1040, maxX: 1360, minZ: 2020, maxZ: 2340, alongX: true, apexHeight: 8.0),
+            // South canal bridges: NS avenues over the
+            // Coral Gables Canal (z ~1750) and Snapper
+            // Creek, EW roads over the waterway/creek.
+            BridgeSpan(minX: -1912, maxX: -1888, minZ: 1715, maxZ: 1785, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -2312, maxX: -2288, minZ: 1715, maxZ: 1785, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -2462, maxX: -2438, minZ: 1715, maxZ: 1785, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -2592, maxX: -2568, minZ: 1715, maxZ: 1785, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -1462, maxX: -1438, minZ: 2490, maxZ: 2600, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -1912, maxX: -1888, minZ: 2420, maxZ: 2530, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -2312, maxX: -2288, minZ: 2370, maxZ: 2480, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -2592, maxX: -2568, minZ: 2340, maxZ: 2450, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -3062, maxX: -3038, minZ: 2300, maxZ: 2410, alongX: false, apexHeight: 2.6),
+            BridgeSpan(minX: -3312, maxX: -3288, minZ: 2280, maxZ: 2390, alongX: false, apexHeight: 2.6),
             // Island connector bridges (Watson -> Venetian West, Star -> Venetian East)
             BridgeSpan(minX: 588, maxX: 612, minZ: -322, maxZ: -148, alongX: false, apexHeight: 4.0),
             BridgeSpan(minX: 1048, maxX: 1072, minZ: -322, maxZ: -178, alongX: false, apexHeight: 4.0)

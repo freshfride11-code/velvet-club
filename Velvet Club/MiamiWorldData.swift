@@ -173,7 +173,7 @@ enum MiamiWorldLoader {
             source: "fallback-miami",
             originLat: 25.7745,
             originLon: -80.1875,
-            bounds: .init(minX: -3440, maxX: 2400, minZ: -2420, maxZ: 1300, chunkSize: 160),
+            bounds: .init(minX: -3440, maxX: 2720, minZ: -2420, maxZ: 3380, chunkSize: 160),
             eastWestRoads: [
                 .init(minX: -1140, maxX: 2100, minZ: 4.2, maxZ: 16.8,
                       name: "Biscayne Blvd / MacArthur I-395", kind: "boulevard"),
@@ -193,9 +193,9 @@ enum MiamiWorldLoader {
             ],
             roadPolylines: [],
             waterRects: [
-                .init(minX: 250, maxX: 1460, minZ: -2420, maxZ: 1300, name: "Biscayne Bay", kind: "bay"),
+                .init(minX: 250, maxX: 1460, minZ: -2420, maxZ: 3380, name: "Biscayne Bay", kind: "bay"),
                 .init(minX: -1200, maxX: 260, minZ: 264, maxZ: 336, name: "Miami River", kind: "river"),
-                .init(minX: 2255, maxX: 2400, minZ: -2420, maxZ: 1300, name: "Atlantic Ocean", kind: "ocean")
+                .init(minX: 2255, maxX: 2720, minZ: -2420, maxZ: 3380, name: "Atlantic Ocean", kind: "ocean")
             ],
             landAreas: [
                 .init(minX: -1196, maxX: 250, minZ: -1296, maxZ: 264, name: "Downtown", kind: "mainland"),
@@ -205,7 +205,10 @@ enum MiamiWorldLoader {
                 .init(minX: -3436, maxX: -1196, minZ: -2416, maxZ: 1296, name: "West Miami", kind: "mainland"),
                 .init(minX: 240, maxX: 1470, minZ: -1779, maxZ: -1735, name: "Julia Tuttle Causeway", kind: "causeway"),
                 .init(minX: 240, maxX: 1470, minZ: -2.5, maxZ: 23.5, name: "MacArthur Causeway", kind: "causeway"),
-                .init(minX: 240, maxX: 1470, minZ: -469, maxZ: -439, name: "Venetian Causeway", kind: "causeway")
+                .init(minX: 240, maxX: 1470, minZ: -469, maxZ: -439, name: "Venetian Causeway", kind: "causeway"),
+                .init(minX: -3436, maxX: 250, minZ: 1296, maxZ: 3376, name: "South Mainland", kind: "mainland"),
+                .init(minX: 580, maxX: 1240, minZ: 1680, maxZ: 2180, name: "Virginia Key", kind: "island"),
+                .init(minX: 1220, maxX: 1800, minZ: 2200, maxZ: 3370, name: "Key Biscayne", kind: "island")
             ],
             parks: [
                 .init(minX: 80, maxX: 236, minZ: 36, maxZ: 214, name: "Bayfront Park", kind: "park"),
@@ -271,7 +274,22 @@ enum MiamiWorldLoader {
                       minZ: -120, maxZ: 1300, priority: 40),
                 .init(id: "marlinsPark", name: "loanDepot Park",
                       minX: -1950, maxX: -1500,
-                      minZ: -340, maxZ: 180, priority: 55)
+                      minZ: -340, maxZ: 180, priority: 55),
+                .init(id: "coconutGrove", name: "Coconut Grove",
+                      minX: -1250, maxX: -300,
+                      minZ: 1296, maxZ: 2100, priority: 50),
+                .init(id: "virginiaKey", name: "Virginia Key",
+                      minX: 560, maxX: 1280,
+                      minZ: 1600, maxZ: 2200, priority: 55),
+                .init(id: "keyBiscayne", name: "Key Biscayne",
+                      minX: 1180, maxX: 1850,
+                      minZ: 2180, maxZ: 3380, priority: 55),
+                .init(id: "southMiami", name: "South Miami",
+                      minX: -2620, maxX: -1000,
+                      minZ: 2150, maxZ: 3380, priority: 45),
+                .init(id: "kendall", name: "Kendall",
+                      minX: -3440, maxX: -2620,
+                      minZ: 1300, maxZ: 3380, priority: 35)
             ]
         )
     }
