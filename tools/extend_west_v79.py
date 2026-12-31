@@ -24,9 +24,9 @@ import sys
 HERO_CLEARINGS = [
     (-1720, -80, 98),    # Marlins stadium
     (-3050, -540, 82),   # MIA terminal
-    (-2920, -540, 20),   # MIA control tower (shape)
-    (-2880, -500, 32),   # plane at gate
-    (-2880, -640, 32),   # plane at gate
+    (-3050, -380, 20),   # MIA control tower (shape)
+    (-2820, -520, 32),   # plane at gate
+    (-2840, -600, 32),   # plane at gate
     (-2700, -360, 40),   # MIA hotel
     (-2700, -700, 42),   # MIA rental car centre
     (-3250, -200, 44),   # MIA cargo south
@@ -50,15 +50,15 @@ HERO_CLEARINGS = [
     (-2250, 820, 42),    # Miracle Mile shopping
     (-2050, 820, 38),    # Miracle Mile department store
     (-1850, 820, 38),    # Coral Gables hotel
-    (-2520, 820, 38),    # Coral Gables City Hall
+    (-2480, 800, 38),    # Coral Gables City Hall
     (-2380, 1120, 42),   # Biltmore hotel
-    (-2050, 1020, 36),   # Gables villa
+    (-2020, 940, 36),   # Gables villa
     (-1850, 1080, 34),   # Gables townhouse
     (-1750, 960, 38),    # Gables apartment
     (-2100, -820, 44),   # Allapattah shopping
     (-1680, -820, 40),   # Allapattah department store
     (-1960, -760, 32),   # Allapattah gas station
-    (-2300, -1520, 44),  # Allapattah school
+    (-2380, -1520, 44),  # Allapattah school
     (-1680, -1520, 44),  # Allapattah university
     (-2100, -2150, 40),  # Hialeah edge library
     (-3000, 430, 36),    # Flagami store

@@ -9930,6 +9930,15 @@
    "district": "coralGables"
   },
   {
+   "minX": -2036,
+   "maxX": -2006,
+   "minZ": 1050,
+   "maxZ": 1084,
+   "height": 20.0,
+   "style": "deco",
+   "district": "coralGables"
+  },
+  {
    "minX": -1760,
    "maxX": -1730,
    "minZ": 1050,
