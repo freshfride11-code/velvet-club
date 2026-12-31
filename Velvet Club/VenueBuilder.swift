@@ -1165,6 +1165,46 @@ enum VenueBuilder {
             }
         }
 
+        // East-west avenues in every district: lamps
+        // and palms on the sidewalk slabs (addStreet-
+        // Details), alternating sides every 36 m,
+        // chunk-owned, clear of lots/water/bridges.
+        // Boulevard strip already dressed above.
+        var ewProps = 0
+        for road in CityMap.eastWestRoads
+        where road.width >= 240
+            && abs(road.centreZ - CityMap.boulevard.centreZ) > 20 {
+            var px = max(origin.x + 9,
+                         (floor(origin.x / 36) * 36) + 9)
+            while px < origin.x + CityMap.chunkSize
+                    && px < road.maxX - 8 {
+                defer { px += 36 }
+                guard px > road.minX + 8,
+                      ewProps < 10 else { continue }
+                let side: Float =
+                    Int(px / 36) % 2 == 0 ? -1 : 1
+                let wz = side < 0 ? road.minZ - 1.9
+                                  : road.maxZ + 1.9
+                guard wz >= origin.z,
+                      wz < origin.z + CityMap.chunkSize,
+                      isClearSidewalkPropSpot(
+                          x: px, z: wz, pad: 1.1),
+                      CityMap.bridgeHeight(x: px, z: wz)
+                          <= 0.01
+                else { continue }
+                if Int(px / 36) % 3 == 0 {
+                    addPalm(to: holder, origin: origin,
+                            world: SIMD3<Float>(px, 0, wz),
+                            bank: bank)
+                } else {
+                    addLamp(to: holder, origin: origin,
+                            world: SIMD3<Float>(px, 0, wz),
+                            bank: bank)
+                }
+                ewProps += 1
+            }
+        }
+
         // Bus shelters neatly along the curb strip (clear of showroom signs and pedestrian paths).
         if hasBusStop {
             for (bsx, bsz, yaw): (Float, Float, Float) in [
@@ -1391,6 +1431,54 @@ enum VenueBuilder {
     ) {
         let catalog = CityAssetCatalog.shared
         for venue in CityMap.venues where venue.id != "arena" {
+            // Stage 4 ticket / check-in / enrol /
+            // borrow / shop venues: the hero building
+            // is a pack spawn with a solid collider, so
+            // the interaction is a staffed counter on
+            // the plaza in front of it (downloaded
+            // tables, planters, prompt sign), matching
+            // the world counter collider and the order
+            // sheet prompt anchor. Staff NPC stands
+            // behind it (VenueLayout street cast).
+            if CityMap.diningGeometry(for: venue.id) == nil {
+                let counter = venue.counter
+                guard contains(origin: origin,
+                               x: counter.x, z: counter.z),
+                      !CityMap.isRoad(x: counter.x,
+                                      z: counter.z),
+                      !CityMap.isWater(x: counter.x,
+                                       z: counter.z)
+                else { continue }
+                func counterProp(_ name: String,
+                                 _ wx: Float, _ wz: Float,
+                                 scale: Float) {
+                    guard catalog.exists(name) else { return }
+                    upgradeWithUSDZ(
+                        named: name, into: holder,
+                        at: SIMD3<Float>(wx - origin.x, 0,
+                                         wz - origin.z),
+                        yaw: 0, uniformScale: scale,
+                        replacing: [])
+                }
+                for dx: Float in [-1.7, 0, 1.7] {
+                    counterProp("prop-outdoor-table",
+                                counter.x + dx, counter.z,
+                                scale: 0.8524)
+                }
+                for dx: Float in [-3.4, 3.4] {
+                    counterProp("prop-planter",
+                                counter.x + dx, counter.z,
+                                scale: 0.5)
+                }
+                addVenueNameSign(
+                    to: holder, origin: origin, bank: bank,
+                    title: venue.prompt.uppercased(),
+                    world: SIMD3<Float>(counter.x, 2.7,
+                                        counter.z + 0.4),
+                    pink: false,
+                    name: "venueCounterSign_\(venue.id)")
+                continue
+            }
             guard let geo = CityMap.diningGeometry(for: venue.id),
                   catalog.exists(geo.asset),
                   contains(origin: origin,
@@ -1832,15 +1920,13 @@ enum VenueBuilder {
                 else { continue }
                 let local = SIMD3<Float>(
                     spot.x - origin.x, 0, spot.y - origin.z)
+                // Downloaded cone only. The cylinder
+                // fallback read as a blob; no asset,
+                // no cone.
                 if let coneAsset {
                     upgradeWithUSDZ(
                         named: coneAsset, into: holder,
                         at: local, replacing: [])
-                } else {
-                    addProceduralCone(
-                        to: holder, origin: origin,
-                        world: SIMD3<Float>(spot.x, 0, spot.y),
-                        bank: bank)
                 }
             }
         }
@@ -2065,36 +2151,6 @@ enum VenueBuilder {
             worldCentre: SIMD2<Float>(world.x, world.z),
             radius: Float(VelvetPackStore.number(
                 "collision.signalRadius", 0.34)))
-    }
-
-    private static func addProceduralCone(
-        to holder: Entity,
-        origin: SIMD3<Float>,
-        world: SIMD3<Float>,
-        bank: CityMeshBank
-    ) {
-        let local = SIMD3<Float>(
-            world.x - origin.x, 0, world.z - origin.z)
-        holder.addChild(bank.entity(
-            mesh: bank.box(SIMD3<Float>(0.38, 0.05, 0.38)),
-            material: bank.coneOrange,
-            at: SIMD3<Float>(local.x, 0.025, local.z),
-            name: "trafficConeBase"))
-        holder.addChild(bank.entity(
-            mesh: bank.cylinder(height: 0.58, radius: 0.17),
-            material: bank.coneOrange,
-            at: SIMD3<Float>(local.x, 0.32, local.z),
-            name: "trafficCone"))
-        holder.addChild(bank.entity(
-            mesh: bank.cylinder(height: 0.13, radius: 0.185),
-            material: bank.lanePaint,
-            at: SIMD3<Float>(local.x, 0.36, local.z),
-            name: "trafficConeBand"))
-        registerDisc(
-            holder: holder,
-            worldCentre: SIMD2<Float>(world.x, world.z),
-            radius: Float(VelvetPackStore.number(
-                "collision.coneRadius", 0.22)))
     }
 
     /// Detailed rotating Bayfront wheel. Rotor and
@@ -2437,6 +2493,61 @@ enum VenueBuilder {
             // at y 5 with no pole mesh, so a disc here
             // blocked empty pavement invisibly.
         }
+        // Manifest district signposts. These used to
+        // exist only as invisible world colliders,
+        // some in road centres and water; QA moved
+        // those onto sidewalks and they now render
+        // as a pole, board and title matching the
+        // collider disc in CityMap.worldColliders.
+        for post in CityMap.signposts {
+            guard contains(origin: origin,
+                           x: post.position.x,
+                           z: post.position.z),
+                  !CityMap.isRoad(x: post.position.x,
+                                  z: post.position.z),
+                  !CityMap.isWater(x: post.position.x,
+                                   z: post.position.z)
+            else { continue }
+            let local = SIMD3<Float>(
+                post.position.x - origin.x, 0,
+                post.position.z - origin.z)
+            holder.addChild(bank.entity(
+                mesh: bank.cylinder(height: 3.2,
+                                    radius: 0.08),
+                material: bank.metal,
+                at: SIMD3<Float>(local.x, 1.6, local.z),
+                name: "districtSignPole"))
+            let root = Entity()
+            root.name = "districtSign_\(post.title)"
+            root.position = SIMD3<Float>(
+                local.x, 3.1, local.z)
+            root.orientation = simd_quatf(
+                angle: post.yaw,
+                axis: SIMD3<Float>(0, 1, 0))
+            let textMesh = MeshResource.generateText(
+                post.title,
+                extrusionDepth: 0.04,
+                font: .systemFont(ofSize: 0.34,
+                                  weight: .bold),
+                containerFrame: .zero,
+                alignment: .center,
+                lineBreakMode: .byClipping)
+            let bounds = textMesh.bounds
+            root.addChild(bank.entity(
+                mesh: bank.box(SIMD3<Float>(
+                    max(2.6, bounds.extents.x + 0.8),
+                    0.72, 0.12)),
+                material: bank.railing,
+                at: SIMD3<Float>(0, 0, -0.05),
+                name: "districtSignBoard"))
+            let label = ModelEntity(
+                mesh: textMesh,
+                materials: [bank.neonGold])
+            label.position = SIMD3<Float>(
+                -bounds.center.x, -bounds.center.y, 0.04)
+            root.addChild(label)
+            holder.addChild(root)
+        }
     }
 
     static func addLamp(
@@ -2445,10 +2556,17 @@ enum VenueBuilder {
         world: SIMD3<Float>,
         bank: CityMeshBank
     ) {
-        guard !CityMap.isRoad(x: world.x, z: world.z),
-              !CityMap.isWater(x: world.x, z: world.z) else { return }
+        // Causeway walkway lamps sit on the deck
+        // (world.y carries bridge height); street
+        // lamps pass y 0 and keep the road/water
+        // guard. A deck lamp is off asphalt by its
+        // walkway offset, checked by the caller.
+        let onDeck = world.y > 0.01
+        guard onDeck || (!CityMap.isRoad(x: world.x, z: world.z)
+              && !CityMap.isWater(x: world.x, z: world.z))
+        else { return }
         let local = SIMD3<Float>(
-            world.x - origin.x, 0, world.z - origin.z)
+            world.x - origin.x, world.y, world.z - origin.z)
         let catalog = CityAssetCatalog.shared
         let lampAsset = catalog.exists("prop-street-lamp-vintage") ? "prop-street-lamp-vintage" : "city-lamp"
         if catalog.exists(lampAsset) {
@@ -2463,12 +2581,12 @@ enum VenueBuilder {
         let pole = bank.entity(
             mesh: bank.cylinder(height: 5.2, radius: 0.08),
             material: bank.metal,
-            at: SIMD3<Float>(local.x, 2.6, local.z),
+            at: SIMD3<Float>(local.x, local.y + 2.6, local.z),
             name: "lampPole")
         let head = bank.entity(
             mesh: bank.box(SIMD3<Float>(0.36, 0.16, 0.36)),
             material: bank.lampGlow,
-            at: SIMD3<Float>(local.x, 5.28, local.z),
+            at: SIMD3<Float>(local.x, local.y + 5.28, local.z),
             name: "StreetLampHeads")
         holder.addChild(pole)
         holder.addChild(head)
@@ -2752,6 +2870,51 @@ enum VenueBuilder {
                     }
                     dist += spacing
                     slot += 1
+                }
+            }
+        }
+
+        // 1b. Causeway walkway lamps: Rickenbacker,
+        // MacArthur, Venetian, Julia Tuttle. Offset
+        // onto the walkway band (road halfWidth +
+        // 2.2, inside the 13 m deck capsule), deck
+        // height from bridgeHeight, every ~36 m
+        // alternating sides. No palms in the bay.
+        for poly in CityMap.roadPolylines
+        where poly.kind == "causeway" {
+            guard poly.bounds.maxX >= chunkMinX
+                    && poly.bounds.minX <= chunkMaxX
+                    && poly.bounds.maxZ >= chunkMinZ
+                    && poly.bounds.minZ <= chunkMaxZ
+            else { continue }
+            let pts = poly.points
+            guard pts.count >= 2 else { continue }
+            for segIdx in 0..<(pts.count - 1) {
+                let a = pts[segIdx]
+                let b = pts[segIdx + 1]
+                let dx = b.x - a.x
+                let dz = b.y - a.y
+                let totalLen = hypot(dx, dz)
+                guard totalLen >= 18 else { continue }
+                let dirX = dx / totalLen
+                let dirZ = dz / totalLen
+                var dist: Float = 12
+                var slot = 0
+                while dist < totalLen - 6 {
+                    defer { dist += 36; slot += 1 }
+                    let side: Float = slot % 2 == 0 ? 1 : -1
+                    let off = side * (poly.halfWidth + 2.2)
+                    let px = a.x + dirX * dist + dirZ * off
+                    let pz = a.y + dirZ * dist - dirX * off
+                    guard chunkRect.contains(x: px, z: pz)
+                    else { continue }
+                    let deckY = CityMap.bridgeHeight(
+                        x: px, z: pz)
+                    addLamp(
+                        to: holder, origin: origin,
+                        world: SIMD3<Float>(
+                            px, max(deckY, 0.02), pz),
+                        bank: bank)
                 }
             }
         }
@@ -3539,13 +3702,16 @@ enum VenueBuilder {
                     let sXZ: Float = (ex > limit.x || ez > limit.y)
                         ? max(Float(VelvetPackStore.number("venue.fitMinScale", 0.35)), min(1.0, min(limit.x / ex, limit.y / ez)))
                         : 1.0
-                    // Uniform fit: height scales with
-                    // footprint, never stretched back
-                    // to native while XZ shrinks.
-                    let sY: Float = sXZ * heightBoost
-                    clone.scale = clone.scale * SIMD3<Float>(sXZ, sY, sXZ)
+                    // Uniform fit only. heightBoost
+                    // used to stretch Y alone (molded
+                    // buildings); height variety comes
+                    // from the asset pool, never from a
+                    // non-uniform scale.
+                    _ = heightBoost
+                    clone.scale = clone.scale
+                        * SIMD3<Float>(repeating: sXZ)
                     if b.min.y.isFinite && abs(b.min.y) > 0.02 {
-                        placed.y -= b.min.y * sY
+                        placed.y -= b.min.y * sXZ
                     }
                 }
             } else if let targetHeight {
@@ -3569,7 +3735,8 @@ enum VenueBuilder {
                 }
             } else if heightBoost != 1.0 {
                 let b = clone.visualBounds(relativeTo: nil)
-                clone.scale = clone.scale * SIMD3<Float>(1, heightBoost, 1)
+                clone.scale = clone.scale
+                    * SIMD3<Float>(repeating: heightBoost)
                 if b.min.y.isFinite && abs(b.min.y) > 0.02 {
                     placed.y -= b.min.y * heightBoost
                 }

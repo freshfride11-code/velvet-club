@@ -243,6 +243,49 @@ def main():
         per[key] = per.get(key, 0) + 1
     print(f"chunks {cx}x{cz}={cx * cz} max lots/chunk "
           f"{max(per.values())}")
+    check(max(per.values()) <= 12,
+          "chunk lot budget <= 12")
+
+    # Stage 4 life/QA: venue counters and signposts
+    # stand on land, off asphalt (dining counters are
+    # interiors, checked on land only). Pins on land.
+    def road_clear(x, z, pad=0.5):
+        for r in ew + ns:
+            if r[0] - pad < x < r[1] + pad and \
+                    r[2] - pad < z < r[3] + pad:
+                return False
+        for poly in m["roadPolylines"]:
+            if poly.get("kind") == "runway":
+                continue
+            pts = poly["points"]
+            if any(seg_dist(x, z, a, bb)
+                   < poly["halfWidth"] + pad
+                   for a, bb in zip(pts, pts[1:])):
+                return False
+        return True
+
+    dining = {"cafe", "bistro", "burger",
+              "versailles", "flagamiCafe",
+              "noNameHarbor"}
+    bad = []
+    for v in m["venues"]:
+        if not is_land(v["cx"], v["cz"]) or \
+                is_water(v["cx"], v["cz"]):
+            bad.append((v["id"], "counter off land"))
+        elif v["id"] not in dining and \
+                v["id"] != "arena" and \
+                not road_clear(v["cx"], v["cz"]):
+            bad.append((v["id"], "counter on road"))
+    check(not bad, f"venue counters clear {bad}")
+    bad = [(s["title"],) for s in m["signposts"]
+           if not is_land(s["x"], s["z"])
+           or is_water(s["x"], s["z"])
+           or not road_clear(s["x"], s["z"], pad=1.5)]
+    check(not bad, f"signposts on sidewalk {bad}")
+    bad = [(p["id"],) for p in m["pins"]
+           if is_water(p["x"], p["z"])
+           or not is_land(p["x"], p["z"])]
+    check(not bad, f"pins on land {bad}")
 
     if len(sys.argv) > 2:
         pack = json.load(open(sys.argv[2]))

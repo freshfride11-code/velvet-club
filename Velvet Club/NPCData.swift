@@ -492,6 +492,150 @@ enum NPCData {
             "Order now, eat hot. Simple."
         ])
 
+    private static let baseMarlinsStaff = NPC(
+        id: "marlinsStaff", name: "Dre", role: "loanDepot Park tickets",
+        bodyColor: UIColor(red: 0.20, green: 0.42, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.07, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(-1720, 0, -10.5), facingYaw: 0,
+        model: .m1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Tickets here. First pitch soon, grab a seat.",
+            "The roof opens when the breeze is right."
+        ])
+
+    private static let baseMiaStaff = NPC(
+        id: "miaStaff", name: "Sofia", role: "MIA check-in",
+        bodyColor: UIColor(red: 0.20, green: 0.42, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.07, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(-3070, 0, -490.5), facingYaw: 0,
+        model: .f1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Check in here. Boarding pass and cafecito, in that order.",
+            "Gate closes fast in Miami. Do not wander."
+        ])
+
+    private static let baseSchoolStaff = NPC(
+        id: "schoolStaff", name: "Ms. Carter", role: "Civic Center School office",
+        bodyColor: UIColor(red: 0.20, green: 0.42, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.07, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(-1250, 0, 93.5), facingYaw: 0,
+        model: .f2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Enrolment and lunch trays at this desk.",
+            "Classes start on time here."
+        ])
+
+    private static let baseUniversityStaff = NPC(
+        id: "universityStaff", name: "Professor Leon", role: "Allapattah University registrar",
+        bodyColor: UIColor(red: 0.20, green: 0.42, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.07, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(-1680, 0, -1488.5), facingYaw: 0,
+        model: .m2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Course enrolment is open. Pick something hard.",
+            "The library coffee carries finals week."
+        ])
+
+    private static let baseVizcayaStaff = NPC(
+        id: "vizcayaStaff", name: "Elena", role: "Vizcaya Museum tickets",
+        bodyColor: UIColor(red: 0.20, green: 0.42, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.07, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(-120, 0, 1455.5), facingYaw: 0,
+        model: .f1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "House and gardens, one ticket. The stone barge is worth it.",
+            "Go slow in the gardens. Everyone rushes."
+        ])
+
+    private static let baseMuseumStaff = NPC(
+        id: "museumStaff", name: "Noah", role: "Design District Museum desk",
+        bodyColor: UIColor(red: 0.20, green: 0.42, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.07, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(-215, 0, -1598.5), facingYaw: 0,
+        model: .m1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "All galleries open. Start upstairs.",
+            "The new exhibition print is nearly gone."
+        ])
+
+    private static let baseLibraryStaff = NPC(
+        id: "libraryStaff", name: "Manouchka", role: "Little Haiti Library desk",
+        bodyColor: UIColor(red: 0.20, green: 0.42, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.07, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(-700, 0, -2130.5), facingYaw: 0,
+        model: .f2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Library cards and books, right here.",
+            "Try the Creole cookbook. Trust me."
+        ])
+
+    private static let baseCocoWalkStaff = NPC(
+        id: "cocoWalkStaff", name: "Valentina", role: "CocoWalk concierge",
+        bodyColor: UIColor(red: 0.20, green: 0.42, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.07, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(-625, 0, 1649.5), facingYaw: 0,
+        model: .f1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Shops, smoothies, cinema. CocoWalk has the afternoon sorted.",
+            "Main Highway at golden hour is the move."
+        ])
+
+    private static let baseLighthouseStaff = NPC(
+        id: "lighthouseStaff", name: "Ranger Tom", role: "Cape Florida Lighthouse ranger",
+        bodyColor: UIColor(red: 0.20, green: 0.42, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.07, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(1600, 0, 3275.5), facingYaw: 0,
+        model: .m2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Climb tickets here. 109 steps to the best bay view.",
+            "Wind picks up at the top. Hold the rail."
+        ])
+
+    private static let baseVersaillesCashier = NPC(
+        id: "versaillesCashier", name: "Yamila", role: "Versailles cashier",
+        bodyColor: UIColor(red: 0.20, green: 0.42, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.07, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(-2350, 0, 420.3), facingYaw: 0,
+        model: .f2, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Cubano and cafecito? Order here, sit inside.",
+            "The ventana line moves fast, do not worry."
+        ])
+
+    private static let baseFlagamiCashier = NPC(
+        id: "flagamiCashier", name: "Orlando", role: "Flagami Cafe cashier",
+        bodyColor: UIColor(red: 0.20, green: 0.42, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.07, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(-2820, 0, 421.8), facingYaw: 0,
+        model: .m1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Tostada and cafe con leche, coming up.",
+            "Guava pastelitos just came out."
+        ])
+
+    private static let baseNoNameCashier = NPC(
+        id: "noNameCashier", name: "Captain Rosa", role: "No Name Harbor counter",
+        bodyColor: UIColor(red: 0.20, green: 0.42, blue: 0.55, alpha: 1),
+        skinColor: UIColor(red: 0.66, green: 0.46, blue: 0.34, alpha: 1),
+        hairColor: UIColor(red: 0.10, green: 0.07, blue: 0.06, alpha: 1),
+        homePosition: SIMD3<Float>(1445, 0, 3112.3), facingYaw: 0,
+        model: .f1, dancesOnFloor: false, carriesSign: false,
+        replies: [
+            "Grilled catch today. Order here, watch the harbor.",
+            "Calm water tonight. Good mooring."
+        ])
+
     // Venue cast with pack overrides applied, same
     // names and types the layouts already read.
     static var streetWalkerA: NPC {
@@ -577,6 +721,42 @@ enum NPCData {
     static var burgerCashier: NPC {
         applyingOverride(baseBurgerCashier)
     }
+    static var marlinsStaff: NPC {
+        applyingOverride(baseMarlinsStaff)
+    }
+    static var miaStaff: NPC {
+        applyingOverride(baseMiaStaff)
+    }
+    static var schoolStaff: NPC {
+        applyingOverride(baseSchoolStaff)
+    }
+    static var universityStaff: NPC {
+        applyingOverride(baseUniversityStaff)
+    }
+    static var vizcayaStaff: NPC {
+        applyingOverride(baseVizcayaStaff)
+    }
+    static var museumStaff: NPC {
+        applyingOverride(baseMuseumStaff)
+    }
+    static var libraryStaff: NPC {
+        applyingOverride(baseLibraryStaff)
+    }
+    static var cocoWalkStaff: NPC {
+        applyingOverride(baseCocoWalkStaff)
+    }
+    static var lighthouseStaff: NPC {
+        applyingOverride(baseLighthouseStaff)
+    }
+    static var versaillesCashier: NPC {
+        applyingOverride(baseVersaillesCashier)
+    }
+    static var flagamiCashier: NPC {
+        applyingOverride(baseFlagamiCashier)
+    }
+    static var noNameCashier: NPC {
+        applyingOverride(baseNoNameCashier)
+    }
 
     /// Every venue NPC, for relationship score loading.
     static var venueAll: [NPC] {
@@ -589,7 +769,8 @@ enum NPCData {
             boutiqueShopper, boutiqueStaff,
             apartmentResident,
             chapelPartnerA, chapelPartnerB, chapelOfficiant,
-            cafeCashier, bistroCashier, burgerCashier
+            cafeCashier, bistroCashier, burgerCashier,
+            marlinsStaff, miaStaff, schoolStaff, universityStaff, vizcayaStaff, museumStaff, libraryStaff, cocoWalkStaff, lighthouseStaff, versaillesCashier, flagamiCashier, noNameCashier
         ]
     }
 }

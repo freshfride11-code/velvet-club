@@ -134,6 +134,43 @@ final class StreetCrowdSystem {
         WalkCorridor(name: "Wynwood Walls Plaza South", startX: -765, startZ: -510, endX: -610, endZ: -510, lateralHalfWidth: 1.4, allowJogger: false),
         WalkCorridor(name: "Wynwood Walls Plaza Center", startX: -765, startZ: -615, endX: -610, endZ: -615, lateralHalfWidth: 1.4, allowJogger: false),
         WalkCorridor(name: "Wynwood NW 2nd Ave Walk", startX: -809, startZ: -680, endX: -809, endZ: -485, lateralHalfWidth: 0.7, allowJogger: false),
+        // Stage 4: every extension district gets a
+        // sidewalk/plaza/beach corridor (offset off
+        // asphalt, sampled clear of water in QA).
+        // Relocation already picks the nearest
+        // corridors, so the same pool populates
+        // whichever district the player is in.
+        WalkCorridor(name: "Edgewater Baywalk", startX: 168, startZ: -1680, endX: 132, endZ: -1380, lateralHalfWidth: 0.8, allowJogger: true),
+        WalkCorridor(name: "Design District NE 29th", startX: -540, startZ: -1438, endX: -340, endZ: -1438, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Little Haiti NE 54th", startX: -980, startZ: -2038, endX: -600, endZ: -2038, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Mid-Beach Collins North", startX: 1930, startZ: -2240, endX: 1930, endZ: -1780, lateralHalfWidth: 0.8, allowJogger: true),
+        WalkCorridor(name: "Mid-Beach 41st", startX: 1560, startZ: -1738, endX: 1880, endZ: -1738, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Overtown NW 2nd", startX: -810, startZ: -420, endX: -810, endZ: -260, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Civic Center 17th", startX: -1440, startZ: -560, endX: -1440, endZ: -280, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Allapattah NW 36th", startX: -2380, startZ: -700, endX: -1680, endZ: -700, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Allapattah University Walk", startX: -1800, startZ: -1486, endX: -1560, endZ: -1486, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Marlins Park Plaza", startX: -1860, startZ: -8, endX: -1580, endZ: -8, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Little Havana Calle Ocho", startX: -1860, startZ: 500, endX: -1480, endZ: 500, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Domino Park Walk", startX: -1720, startZ: 460, endX: -1560, endZ: 460, lateralHalfWidth: 0.8, allowJogger: true),
+        WalkCorridor(name: "Coral Gables Miracle Mile", startX: -2400, startZ: 916, endX: -2050, endZ: 916, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Coral Gables Ponce", startX: -2440, startZ: 960, endX: -2440, endZ: 1240, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "The Roads Diagonal", startX: -900, startZ: 900, endX: -680, endZ: 1120, lateralHalfWidth: 0.8, allowJogger: true),
+        WalkCorridor(name: "MIA Terminal Front", startX: -3160, startZ: -488, endX: -2980, endZ: -488, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Flagami Calle Ocho", startX: -3200, startZ: 500, endX: -2860, endZ: 500, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Grove Main Highway", startX: -709, startZ: 1595, endX: -649, endZ: 1495, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "CocoWalk Plaza", startX: -640, startZ: 1652, endX: -550, endZ: 1652, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Vizcaya Gardens Walk", startX: -220, startZ: 1458, endX: -40, endZ: 1458, lateralHalfWidth: 0.8, allowJogger: true),
+        WalkCorridor(name: "Dinner Key Baywalk", startX: -511, startZ: 1624, endX: -565, endZ: 1764, lateralHalfWidth: 0.8, allowJogger: true),
+        WalkCorridor(name: "US-1 Dixie Sidewalk", startX: -766, startZ: 1624, endX: -956, endZ: 1719, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Rickenbacker Walkway", startX: 56, startZ: 1480, endX: 356, endZ: 1590, lateralHalfWidth: 0.8, allowJogger: true),
+        WalkCorridor(name: "Virginia Key Beach Path", startX: 760, startZ: 1780, endX: 1040, endZ: 1780, lateralHalfWidth: 0.8, allowJogger: true),
+        WalkCorridor(name: "Crandon Park Path", startX: 1420, startZ: 2400, endX: 1680, endZ: 2400, lateralHalfWidth: 0.8, allowJogger: true),
+        WalkCorridor(name: "Key Biscayne Village Green", startX: 1380, startZ: 2848, endX: 1640, endZ: 2848, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Bill Baggs Lighthouse Path", startX: 1536, startZ: 3120, endX: 1592, endZ: 3250, lateralHalfWidth: 0.8, allowJogger: true),
+        WalkCorridor(name: "Fisher Island Walk", startX: 1540, startZ: 1098, endX: 1620, endZ: 1098, lateralHalfWidth: 0.8, allowJogger: true),
+        WalkCorridor(name: "South Miami Sunset", startX: -2380, startZ: 2474, endX: -2220, endZ: 2474, lateralHalfWidth: 0.8, allowJogger: false),
+        WalkCorridor(name: "Pinecrest Old Cutler", startX: -1080, startZ: 2480, endX: -1160, endZ: 2620, lateralHalfWidth: 0.8, allowJogger: true),
+        WalkCorridor(name: "Kendall Drive Walk", startX: -3180, startZ: 2924, endX: -2720, endZ: 2924, lateralHalfWidth: 0.8, allowJogger: false),
     ]
 
     let root = Entity()

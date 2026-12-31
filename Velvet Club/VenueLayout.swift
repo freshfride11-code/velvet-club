@@ -623,6 +623,22 @@ enum VenueLayout {
             NPCPlacement(npc: NPCData.cafeCashier, behaviour: .idle, waypoints: [], scale: 1),
             NPCPlacement(npc: NPCData.bistroCashier, behaviour: .idle, waypoints: [], scale: 1.02),
             NPCPlacement(npc: NPCData.burgerCashier, behaviour: .idle, waypoints: [], scale: 0.99),
+            // Stage 4 district venue staff, idle behind
+            // their counters. Street rigs stream by
+            // distance (280 m), so the far cast costs
+            // nothing until the player is in district.
+            NPCPlacement(npc: NPCData.marlinsStaff, behaviour: .idle, waypoints: [], scale: 1),
+            NPCPlacement(npc: NPCData.miaStaff, behaviour: .idle, waypoints: [], scale: 1),
+            NPCPlacement(npc: NPCData.schoolStaff, behaviour: .idle, waypoints: [], scale: 1),
+            NPCPlacement(npc: NPCData.universityStaff, behaviour: .idle, waypoints: [], scale: 1),
+            NPCPlacement(npc: NPCData.vizcayaStaff, behaviour: .idle, waypoints: [], scale: 1),
+            NPCPlacement(npc: NPCData.museumStaff, behaviour: .idle, waypoints: [], scale: 1),
+            NPCPlacement(npc: NPCData.libraryStaff, behaviour: .idle, waypoints: [], scale: 1),
+            NPCPlacement(npc: NPCData.cocoWalkStaff, behaviour: .idle, waypoints: [], scale: 1),
+            NPCPlacement(npc: NPCData.lighthouseStaff, behaviour: .idle, waypoints: [], scale: 1),
+            NPCPlacement(npc: NPCData.versaillesCashier, behaviour: .idle, waypoints: [], scale: 1),
+            NPCPlacement(npc: NPCData.flagamiCashier, behaviour: .idle, waypoints: [], scale: 1),
+            NPCPlacement(npc: NPCData.noNameCashier, behaviour: .idle, waypoints: [], scale: 1),
         ])
 
     // MARK: - Rooftop, 36 by 24

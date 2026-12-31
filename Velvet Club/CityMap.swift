@@ -777,6 +777,37 @@ enum CityMap {
             anchors.append(SIMD3<Float>(ax + 10, 6.0, az + 10))
             anchors.append(SIMD3<Float>(ax - 10, 6.0, az - 10))
         }
+        // Every district: anchors sampled off the
+        // manifest roads themselves (sidewalk offset,
+        // 128 m step) so the real-light pool has a
+        // nearest lamp in the north, west and south
+        // extensions, not only the core corridors
+        // authored above. Sorting ~700 anchors per
+        // atmosphere update is trivial.
+        for road in eastWestRoads where road.width >= 240 {
+            var ax = road.minX + 64
+            while ax < road.maxX {
+                anchors.append(SIMD3<Float>(
+                    ax, 6.0, road.maxZ + 1.9))
+                ax += 128
+            }
+        }
+        for road in northSouthRoads
+        where road.maxZ - road.minZ >= 240 {
+            var az = road.minZ + 64
+            while az < road.maxZ {
+                anchors.append(SIMD3<Float>(
+                    road.x + road.halfWidth + 1.9, 6.0, az))
+                az += 128
+            }
+        }
+        for poly in roadPolylines where poly.kind != "runway" {
+            for point in poly.points {
+                anchors.append(SIMD3<Float>(
+                    point.x + poly.halfWidth + 1.9,
+                    6.0, point.y))
+            }
+        }
         for venue in venues {
             anchors.append(SIMD3<Float>(
                 venue.counter.x, 3.8, venue.counter.z))
@@ -1133,6 +1164,23 @@ enum CityMap {
                 asset: "dining-restaurant-building",
                 uniformScale: 15,
                 width: 28.74, depth: 20.66, height: 15.57)
+        // Stage 4 walk-in restaurants in the new
+        // districts. Same downloaded building at
+        // uniform scale to each authored footprint
+        // (native 1.916 x 1.038 x 1.377 m); the pack
+        // no longer spawns these three heroes, so the
+        // door gap, interior and counter here are the
+        // only copy and never double-clip.
+        case "versailles":
+            return DiningVenueGeometry(
+                asset: "dining-restaurant-building",
+                uniformScale: 18.789,
+                width: 36, depth: 25.87, height: 19.5)
+        case "flagamiCafe", "noNameHarbor":
+            return DiningVenueGeometry(
+                asset: "dining-restaurant-building",
+                uniformScale: 16.701,
+                width: 32, depth: 23, height: 17.34)
         default:
             return nil
         }

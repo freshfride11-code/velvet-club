@@ -859,10 +859,15 @@ final class TrafficSystem {
 
     private func spawnPolyTraffic() {
         let generation = loadGeneration
-        // Diagonal traffic drives boulevards, causeways,
-        // arterials and the expressway. Local diagonal
-        // streets (The Roads, Gables circles) and the
-        // MIA runway never spawn follower cars.
+        // Diagonal traffic drives every manifest
+        // polyline except the MIA runway: boulevards,
+        // causeways, arterials, expressway and the
+        // local diagonals (Grove winding streets, The
+        // Roads, Gables circles, Key Biscayne lanes).
+        // Spawn spreads one car per road first, then
+        // the opposite direction, and updatePolyTraffic
+        // relocates far cars onto roads near the
+        // player, so the same cap covers all districts.
         let polys = Self.polyTrafficRoads
         guard !polys.isEmpty,
               VelvetPackStore.flag(
@@ -877,8 +882,8 @@ final class TrafficSystem {
                 .filter { !VelvetPackStore.isBannedCar($0) }
             guard !kinds.isEmpty else { return }
             var made = 0
-            for (index, poly) in polys.enumerated() {
-                for direction: Float in [1, -1] {
+            for direction: Float in [1, -1] {
+                for (index, poly) in polys.enumerated() {
                     guard made < cap,
                           generation == self.loadGeneration
                     else { return }
@@ -917,8 +922,7 @@ final class TrafficSystem {
 
     private static let polyTrafficRoads:
         [CityRoadPolyline] = CityMap.roadPolylines.filter {
-            ["boulevard", "causeway", "arterial",
-             "expressway"].contains($0.kind)
+            $0.kind != "runway"
         }
 
     private func placePolyCar(_ car: inout PolyCar) {
@@ -965,6 +969,44 @@ final class TrafficSystem {
         }
         for index in polyCars.indices {
             var car = polyCars[index]
+            // District coverage at fixed budget: a car
+            // far from the player reassigns to the
+            // nearest polyline road, entering 70-150 m
+            // away so it never pops in on camera. One
+            // relocation check per car per frame over
+            // ~39 roads is cheap; most cars are near.
+            let distToPlayer = hypot(
+                car.x - playerPosition.x,
+                car.z - playerPosition.z)
+            if distToPlayer > 520 {
+                var bestIndex: Int?
+                var bestS: Float = 0
+                var bestDist: Float = 300
+                for (pi, road) in Self.polyTrafficRoads
+                    .enumerated() {
+                    let dist = road.distanceToCenterline(
+                        x: playerPosition.x,
+                        z: playerPosition.z)
+                    if dist < bestDist {
+                        bestDist = dist
+                        bestIndex = pi
+                        bestS = road.nearestArcLength(
+                            x: playerPosition.x,
+                            z: playerPosition.z)
+                    }
+                }
+                if let bestIndex {
+                    let road = Self.polyTrafficRoads[bestIndex]
+                    car.polyIndex = bestIndex
+                    car.direction = index % 2 == 0 ? 1 : -1
+                    let entry = bestS + car.direction
+                        * Float(80 + (index % 4) * 22)
+                    car.s = min(max(entry, 4),
+                                max(4, road.totalLength - 4))
+                    car.speed = car.cruise
+                    placePolyCar(&car)
+                }
+            }
             let poly = Self.polyTrafficRoads[car.polyIndex]
             let sample = poly.sample(at: car.s)
             let forward = sample.tangent * car.direction
@@ -1182,28 +1224,37 @@ final class TrafficSystem {
                 car.speed = max(0, car.speed)
             }
             car.z += car.direction * car.speed * dt
-            // Keep north-south avenue traffic active around the player:
-            // South Beach -> Collins Ave (1920) & Ocean Drive (2088);
-            // Mainland -> Brickell Ave (-140) & Biscayne Waterfront Ave (60).
-            // Key Biscayne is also x > 1420; only the
-            // barrier island north of Government Cut
-            // uses the Collins/Ocean cross lanes. South
-            // diagonals are polyline-follower traffic.
-            let inSouthBeach = playerPosition.x > 1420
-                && playerPosition.z < 1000
+            // Keep north-south avenue traffic active
+            // around the player in every district: the
+            // two manifest NS avenues nearest the player
+            // whose span covers the player, right-hand
+            // lanes (southbound west, northbound east).
+            // Falls back to the Brickell/Biscayne pair
+            // where no avenue covers the player (Key
+            // Biscayne, Grove diagonals: polyline cars
+            // carry those roads).
+            let covering = CityMap.northSouthRoads.filter {
+                playerPosition.z >= $0.minZ - 40
+                    && playerPosition.z <= $0.maxZ + 40
+            }.sorted {
+                abs($0.x - playerPosition.x)
+                    < abs($1.x - playerPosition.x)
+            }
             let lanePair: (southX: Float, northX: Float)
-            if inSouthBeach {
-                lanePair = index % 2 == 0
-                    ? (1917.4, 1922.6)
-                    : (2085.4, 2090.6)
+            if covering.count >= 2 {
+                let road = covering[index % 2]
+                lanePair = (road.x - 2.6, road.x + 2.6)
+            } else if covering.count == 1 {
+                lanePair = (covering[0].x - 2.6,
+                            covering[0].x + 2.6)
             } else {
                 lanePair = index % 2 == 0
                     ? (Self.southboundLaneX, Self.northboundLaneX)
                     : (Self.stadiumSouthLaneX, Self.stadiumNorthLaneX)
             }
             let desiredX = car.direction > 0 ? lanePair.southX : lanePair.northX
-            let zMinBound: Float = inSouthBeach ? -1100 : minZ
-            let zMaxBound: Float = inSouthBeach ? 840 : maxZ
+            let zMinBound: Float = minZ
+            let zMaxBound: Float = maxZ
             if abs(car.x - desiredX) > 20 || abs(car.z - playerPosition.z) > 260
                 || car.z > zMaxBound || car.z < zMinBound {
                 let offset: Float = (index % 2 == 0 ? -1 : 1) * (120 + Float(index % 4) * 28)

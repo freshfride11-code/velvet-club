@@ -15699,21 +15699,21 @@
    "id": "vizcaya",
    "name": "Vizcaya Museum",
    "x": -120,
-   "z": 1420,
+   "z": 1430,
    "kind": "plaza"
   },
   {
    "id": "coconutGrove",
    "name": "Coconut Grove",
-   "x": -640,
-   "z": 1560,
+   "x": -625,
+   "z": 1620,
    "kind": "plaza"
   },
   {
    "id": "dinnerKey",
    "name": "Dinner Key Marina",
-   "x": -480,
-   "z": 1680,
+   "x": -500,
+   "z": 1640,
    "kind": "plaza"
   },
   {
@@ -15782,8 +15782,8 @@
   {
    "id": "mathesonHammock",
    "name": "Matheson Hammock",
-   "x": -1150,
-   "z": 2720,
+   "x": -1155,
+   "z": 2725,
    "kind": "beach"
   },
   {
@@ -15796,7 +15796,7 @@
   {
    "id": "crandonGolf",
    "name": "Crandon Golf",
-   "x": 1330,
+   "x": 1280,
    "z": 2450,
    "kind": "plaza"
   }
@@ -15845,6 +15845,138 @@
    "cz": -250,
    "yaw": 3.141592653589793,
    "district": "stadium"
+  },
+  {
+   "id": "marlinsPark",
+   "name": "loanDepot Park",
+   "prompt": "Buy Ticket",
+   "bx": -1720,
+   "bz": -80,
+   "cx": -1720,
+   "cz": -8,
+   "yaw": 0.0,
+   "district": "marlinsPark"
+  },
+  {
+   "id": "miaTerminal",
+   "name": "MIA Terminal",
+   "prompt": "Check In",
+   "bx": -3070,
+   "bz": -540,
+   "cx": -3070,
+   "cz": -488,
+   "yaw": 0.0,
+   "district": "mia"
+  },
+  {
+   "id": "civicSchool",
+   "name": "Civic Center School",
+   "prompt": "Enrol",
+   "bx": -1250,
+   "bz": 60,
+   "cx": -1250,
+   "cz": 96,
+   "yaw": 0.0,
+   "district": "civicCenter"
+  },
+  {
+   "id": "allapattahUniversity",
+   "name": "Allapattah University",
+   "prompt": "Enrol",
+   "bx": -1680,
+   "bz": -1520,
+   "cx": -1680,
+   "cz": -1486,
+   "yaw": 0.0,
+   "district": "allapattah"
+  },
+  {
+   "id": "vizcaya",
+   "name": "Vizcaya Museum",
+   "prompt": "Buy Ticket",
+   "bx": -120,
+   "bz": 1430,
+   "cx": -120,
+   "cz": 1458,
+   "yaw": 0.0,
+   "district": "vizcaya"
+  },
+  {
+   "id": "designMuseum",
+   "name": "Design District Museum",
+   "prompt": "Buy Ticket",
+   "bx": -215,
+   "bz": -1620,
+   "cx": -215,
+   "cz": -1596,
+   "yaw": 0.0,
+   "district": "designDistrict"
+  },
+  {
+   "id": "littleHaitiLibrary",
+   "name": "Little Haiti Library",
+   "prompt": "Borrow Book",
+   "bx": -700,
+   "bz": -2150,
+   "cx": -700,
+   "cz": -2128,
+   "yaw": 0.0,
+   "district": "littleHaiti"
+  },
+  {
+   "id": "cocoWalk",
+   "name": "CocoWalk",
+   "prompt": "Shop",
+   "bx": -625,
+   "bz": 1620,
+   "cx": -625,
+   "cz": 1652,
+   "yaw": 0.0,
+   "district": "coconutGrove"
+  },
+  {
+   "id": "lighthouse",
+   "name": "Cape Florida Lighthouse",
+   "prompt": "Buy Ticket",
+   "bx": 1600,
+   "bz": 3260,
+   "cx": 1600,
+   "cz": 3278,
+   "yaw": 0.0,
+   "district": "keyBiscayne"
+  },
+  {
+   "id": "versailles",
+   "name": "Versailles Restaurant",
+   "prompt": "Order",
+   "bx": -2350,
+   "bz": 430,
+   "cx": -2350,
+   "cz": 422,
+   "yaw": 0.0,
+   "district": "littleHavana"
+  },
+  {
+   "id": "flagamiCafe",
+   "name": "Flagami Cafe",
+   "prompt": "Order",
+   "bx": -2820,
+   "bz": 430,
+   "cx": -2820,
+   "cz": 423.5,
+   "yaw": 0.0,
+   "district": "flagami"
+  },
+  {
+   "id": "noNameHarbor",
+   "name": "No Name Harbor",
+   "prompt": "Order",
+   "bx": 1445,
+   "bz": 3120,
+   "cx": 1445,
+   "cz": 3114,
+   "yaw": 0.0,
+   "district": "keyBiscayne"
   }
  ],
  "signposts": [
@@ -15868,19 +16000,19 @@
   },
   {
    "x": 580,
-   "z": -4,
+   "z": -12,
    "yaw": 0.0,
    "title": "WATSON ISLAND MARINA"
   },
   {
-   "x": 1040,
-   "z": -4,
+   "x": 1044,
+   "z": -20,
    "yaw": 0.0,
    "title": "STAR ISLAND"
   },
   {
    "x": 1480,
-   "z": -4,
+   "z": -16,
    "yaw": 1.5707963267948966,
    "title": "WELCOME TO SOUTH BEACH"
   },
@@ -15951,8 +16083,8 @@
    "title": "41ST ST / JULIA TUTTLE"
   },
   {
-   "x": 226,
-   "z": -1732,
+   "x": 246,
+   "z": -1736,
    "yaw": -1.5707963267948966,
    "title": "JULIA TUTTLE -> MIAMI BEACH"
   },
@@ -15993,7 +16125,7 @@
    "title": "MARLINS PARK"
   },
   {
-   "x": -1900,
+   "x": -1916,
    "z": -582,
    "yaw": 0.0,
    "title": "SR-836 DOLPHIN EXPY"
@@ -16017,7 +16149,7 @@
    "title": "MIRACLE MILE"
   },
   {
-   "x": -2450,
+   "x": -2466,
    "z": 800,
    "yaw": 0.0,
    "title": "CORAL GABLES"
@@ -16090,7 +16222,7 @@
   },
   {
    "x": -300,
-   "z": 1420,
+   "z": 1424,
    "yaw": 0.8,
    "title": "US-1 SOUTH DIXIE"
   },
@@ -16102,7 +16234,7 @@
   },
   {
    "x": -640,
-   "z": 1510,
+   "z": 1522,
    "yaw": 0.0,
    "title": "COCOWALK"
   },
@@ -16126,13 +16258,13 @@
   },
   {
    "x": 360,
-   "z": 1530,
+   "z": 1546,
    "yaw": 0.6,
    "title": "HOBIE ISLAND"
   },
   {
    "x": 650,
-   "z": 1670,
+   "z": 1686,
    "yaw": 0.6,
    "title": "VIRGINIA KEY"
   },
@@ -16161,7 +16293,7 @@
    "title": "VILLAGE GREEN"
   },
   {
-   "x": 1520,
+   "x": 1528,
    "z": 3070,
    "yaw": 1.5707963267948966,
    "title": "BILL BAGGS PARK"
@@ -16174,7 +16306,7 @@
   },
   {
    "x": 1720,
-   "z": 1090,
+   "z": 1098,
    "yaw": 0.0,
    "title": "FISHER ISLAND"
   },
@@ -16186,7 +16318,7 @@
   },
   {
    "x": -1150,
-   "z": 2670,
+   "z": 2650,
    "yaw": 0.0,
    "title": "MATHESON HAMMOCK"
   },
@@ -16210,7 +16342,7 @@
   },
   {
    "x": -820,
-   "z": 1630,
+   "z": 1638,
    "yaw": 0.7853981633974483,
    "title": "MAIN HIGHWAY"
   }

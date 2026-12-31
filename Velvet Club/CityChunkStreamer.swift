@@ -1491,14 +1491,18 @@ final class CityChunkStreamer {
                     let ey = max(b.extents.y, 0.1)
                     let ez = max(b.extents.z, 0.1)
                     if ex.isFinite && ey.isFinite && ez.isFinite {
+                        // Uniform scale only: fit the
+                        // footprint, height follows. The
+                        // old sY stretch molded towers.
                         let sX = min(2.4, max(0.75, tw / ex))
                         let sZ = min(2.4, max(0.75, td / ez))
                         let sXZ = min(sX, sZ)
-                        let sY = min(2.2, max(0.65, targetH / ey))
-                        clone.scale = clone.scale * SIMD3<Float>(sXZ, sY, sXZ)
+                        _ = targetH
+                        clone.scale = clone.scale
+                            * SIMD3<Float>(repeating: sXZ)
                         var pos = SIMD3<Float>(tx, 0, tz)
                         if b.min.y.isFinite && abs(b.min.y) > 0.02 {
-                            pos.y -= b.min.y * sY
+                            pos.y -= b.min.y * sXZ
                         }
                         clone.position = pos
                     } else {
